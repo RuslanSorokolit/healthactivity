@@ -12,9 +12,11 @@ export default function JoinPage({ searchParams }: PageProps<"/join">) {
   return (
     <>
       <PageHeader title="Приглашение" />
-      <Suspense fallback={<PageSkeleton />}>
-        <Join searchParams={searchParams} />
-      </Suspense>
+      <div className="lg:max-w-xl">
+        <Suspense fallback={<PageSkeleton />}>
+          <Join searchParams={searchParams} />
+        </Suspense>
+      </div>
     </>
   );
 }
