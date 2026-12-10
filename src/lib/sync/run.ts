@@ -273,12 +273,23 @@ export async function recomputeScores(db: SupabaseClient, userId: string, from: 
 /**
  * The 7:00 run writes the recommendation only once last night's sleep has arrived
  * (the watch may not have synced yet); the 9:00 retry and manual runs write it anyway.
+ * A plan written without the night's sleep is replaced once when the sleep shows up before 13:00.
  */
 async function maybeRecommend(db: SupabaseClient, profile: Profile, today: string, trigger: SyncTrigger): Promise<string> {
   if (!hasAiKey()) return "no_ai_key";
+  const hasSleepToday = async () => {
+    const { data: sleep } = await db
+      .from("sleep_sessions")
+      .select("date")
+      .eq("user_id", profile.id)
+      .eq("date", today)
+      .limit(1);
+    return Boolean(sleep?.length);
+  };
+
   const { data: existing } = await db
     .from("recommendations")
-    .select("id, created_at")
+    .select("id, created_at, had_sleep")
     .eq("user_id", profile.id)
     .eq("date", today)
     .eq("kind", "daily")
@@ -290,20 +301,26 @@ async function maybeRecommend(db: SupabaseClient, profile: Profile, today: strin
     const writtenInNight =
       localDate(profile.timezone, writtenAt) === today && localHour(profile.timezone, writtenAt) < profile.sync_hour;
     const morningRun = trigger === "cron" || trigger === "cron_retry" || trigger === "push";
-    if (!(writtenInNight && morningRun)) return "exists";
+    // A morning plan written before the watch synced the night is replaced once the sleep arrives.
+    const sleepArrived =
+      existing.had_sleep === false &&
+      trigger !== "cron_refresh" &&
+      localHour(profile.timezone) < 13 &&
+      (await hasSleepToday());
+    if (!(writtenInNight && morningRun) && !sleepArrived) return "exists";
+    if (sleepArrived) {
+      try {
+        await writeRecommendation(db, profile, today);
+        return "replaced_with_sleep";
+      } catch (err) {
+        return `error: ${describeAiError(err)}`;
+      }
+    }
   }
 
   // Nightly syncs only store data; the day's plan waits for the morning.
   if ((trigger === "push" || trigger === "manual") && localHour(profile.timezone) < profile.sync_hour) return "too_early";
-  if (trigger === "cron" || trigger === "push") {
-    const { data: sleep } = await db
-      .from("sleep_sessions")
-      .select("date")
-      .eq("user_id", profile.id)
-      .eq("date", today)
-      .limit(1);
-    if (!sleep?.length) return "waiting_for_sleep";
-  }
+  if ((trigger === "cron" || trigger === "push") && !(await hasSleepToday())) return "waiting_for_sleep";
 
   try {
     await writeRecommendation(db, profile, today);
@@ -404,7 +421,16 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
   });
 
   const { error } = await db.from("recommendations").upsert(
-    { user_id: userId, date: today, kind: "daily", model, content, task_state: {}, created_at: new Date().toISOString() },
+    {
+      user_id: userId,
+      date: today,
+      kind: "daily",
+      model,
+      content,
+      task_state: {},
+      had_sleep: days.some((d) => d.date === today && d.sleep != null),
+      created_at: new Date().toISOString(),
+    },
     { onConflict: "user_id,date,kind" },
   );
   if (error) throw new Error(`recommendations: ${error.message}`);
