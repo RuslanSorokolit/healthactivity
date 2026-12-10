@@ -10,6 +10,13 @@ const DAILY_COLUMNS = [
   "spo2_avg", "respiration_avg",
 ] as const;
 
+/** Columns stored as Postgres int: Garmin sometimes sends fractional values for them. */
+const INT_COLUMNS = new Set<string>([
+  "steps", "step_goal", "active_kcal", "total_kcal", "intensity_moderate_min", "intensity_vigorous_min", "floors",
+  "resting_hr", "min_hr", "max_hr", "stress_avg", "body_battery_high", "body_battery_low", "body_battery_charged",
+  "body_battery_drained",
+]);
+
 function chunks<T>(rows: T[], size = 300): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size));
@@ -63,7 +70,8 @@ export async function persistBatch(db: SupabaseClient, userId: string, source: S
       const row: Record<string, unknown> = { user_id: userId, date: d.date, source, updated_at: now };
       for (const col of DAILY_COLUMNS) {
         const v = d[col];
-        row[col] = v !== null && v !== undefined ? v : (prev[col] ?? null);
+        const value = v !== null && v !== undefined ? v : (prev[col] ?? null);
+        row[col] = INT_COLUMNS.has(col) && typeof value === "number" ? Math.round(value) : value;
       }
       row.extras = { ...((prev.extras as object) ?? {}), ...(d.extras ?? {}) };
       return row;
