@@ -1,15 +1,204 @@
 import type { Metadata } from "next";
-import { Card, PageHeader } from "@/components/ui";
+import Link from "next/link";
+import { Suspense } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { requireUser } from "@/lib/auth";
+import type { Recommendation } from "@/lib/ai/recommendation";
+import { addDays, formatDayRu, formatTimeIn, isIsoDate } from "@/lib/utils/dates";
+import { fmt } from "@/lib/utils/num";
+import { Card, Notice, PageHeader, PageSkeleton } from "@/components/ui";
+import { Spinner } from "@/components/submit-button";
+import { AutoRefresh } from "../today-client";
+import { AddItemForm, AddMealForm, DeleteItemButton, GramsInput, MealActions } from "./food-client";
 
 export const metadata: Metadata = { title: "Еда" };
+// Claude analyses the photo inside the server action.
+export const maxDuration = 120;
 
-export default function FoodPage() {
+export default function FoodPage({ searchParams }: PageProps<"/food">) {
   return (
     <>
-      <PageHeader title="Еда" />
-      <Card>
-        <p className="text-sm text-ink-2">Фото-дневник питания появится здесь в ближайшем обновлении.</p>
-      </Card>
+      <PageHeader title="Еда" subtitle="Фото тарелки → калории и БЖУ. Граммовку можно поправить." />
+      <Suspense fallback={<PageSkeleton />}>
+        <Food searchParams={searchParams} />
+      </Suspense>
     </>
+  );
+}
+
+const MEAL_LABEL: Record<string, string> = { breakfast: "Завтрак", lunch: "Обед", dinner: "Ужин", snack: "Перекус" };
+
+interface MealRow {
+  id: string;
+  eaten_at: string;
+  meal_type: string | null;
+  title: string | null;
+  note: string | null;
+  photo_path: string | null;
+  status: string;
+  ai_comment: string | null;
+  ai_confidence: number | null;
+  error: string | null;
+  kcal: number;
+  protein_g: number;
+  fat_g: number;
+  carbs_g: number;
+  fiber_g: number;
+  meal_items: Array<{ id: string; name: string; grams: number; kcal_per_100g: number; protein_per_100g: number; confidence: number | null; edited: boolean; position: number }>;
+}
+
+async function Food({ searchParams }: { searchParams: PageProps<"/food">["searchParams"] }) {
+  const { supabase, userId, today, profile } = await requireUser();
+  const sp = await searchParams;
+  const raw = typeof sp.date === "string" ? sp.date : "";
+  const date = isIsoDate(raw) && raw <= today && raw >= addDays(today, -30) ? raw : today;
+  const isToday = date === today;
+
+  const [mealsRes, recRes] = await Promise.all([
+    supabase
+      .from("meals")
+      .select("id, eaten_at, meal_type, title, note, photo_path, status, ai_comment, ai_confidence, error, kcal, protein_g, fat_g, carbs_g, fiber_g, meal_items(id, name, grams, kcal_per_100g, protein_per_100g, confidence, edited, position)")
+      .eq("user_id", userId)
+      .eq("local_date", date)
+      .order("eaten_at", { ascending: true }),
+    supabase.from("recommendations").select("content").eq("user_id", userId).eq("date", date).eq("kind", "daily").maybeSingle(),
+  ]);
+  const meals = (mealsRes.data ?? []) as unknown as MealRow[];
+  const target = (recRes.data?.content as Recommendation | undefined)?.nutrition;
+
+  const paths = meals.map((m) => m.photo_path).filter((p): p is string => Boolean(p));
+  const urls = new Map<string, string>();
+  if (paths.length) {
+    const { data } = await supabase.storage.from("meal-photos").createSignedUrls(paths, 3600);
+    for (const s of data ?? []) if (s.path && s.signedUrl) urls.set(s.path, s.signedUrl);
+  }
+
+  const ready = meals.filter((m) => m.status === "ready");
+  const total = {
+    kcal: ready.reduce((s, m) => s + Number(m.kcal), 0),
+    protein: ready.reduce((s, m) => s + Number(m.protein_g), 0),
+    fat: ready.reduce((s, m) => s + Number(m.fat_g), 0),
+    carbs: ready.reduce((s, m) => s + Number(m.carbs_g), 0),
+  };
+  const analyzing = meals.some((m) => m.status === "analyzing");
+
+  return (
+    <div className="space-y-4">
+      {analyzing && <AutoRefresh seconds={5} maxMinutes={3} />}
+      <nav aria-label="День" className="flex items-center justify-between">
+        <Link href={`/food?date=${addDays(date, -1)}`} aria-label="Предыдущий день" className="flex size-10 items-center justify-center rounded-xl border border-line bg-surface">
+          <ChevronLeft className="size-5" />
+        </Link>
+        <span className="font-medium">{isToday ? "Сегодня" : formatDayRu(date, { weekday: true })}</span>
+        {isToday ? (
+          <span className="size-10" />
+        ) : (
+          <Link href={addDays(date, 1) >= today ? "/food" : `/food?date=${addDays(date, 1)}`} aria-label="Следующий день" className="flex size-10 items-center justify-center rounded-xl border border-line bg-surface">
+            <ChevronRight className="size-5" />
+          </Link>
+        )}
+      </nav>
+
+      <Card title="Итого за день">
+        <div className="space-y-3">
+          <Meter label="Калории" value={total.kcal} target={target?.kcal_target} unit="ккал" />
+          <Meter label="Белок" value={total.protein} target={target?.protein_g} unit="г" />
+          <p className="text-sm text-ink-2">
+            Жиры {fmt(total.fat)} г · углеводы {fmt(total.carbs)} г
+            {!target && " · цель по калориям появится вместе с утренним советом"}
+          </p>
+        </div>
+      </Card>
+
+      <Card title="Добавить еду">
+        <AddMealForm date={date} isToday={isToday} />
+      </Card>
+
+      {meals.map((m) => (
+        <Card key={m.id}>
+          <div className="flex gap-3">
+            {m.photo_path && urls.get(m.photo_path) && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={urls.get(m.photo_path)} alt={m.title ?? "Фото еды"} className="size-20 shrink-0 rounded-xl object-cover" />
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs text-ink-2">
+                    {m.meal_type ? MEAL_LABEL[m.meal_type] : "Приём пищи"} · {formatTimeIn(profile.timezone, m.eaten_at)}
+                  </div>
+                  <div className="truncate font-medium">{m.title ?? m.note ?? "Без названия"}</div>
+                </div>
+                <MealActions mealId={m.id} canRetry={m.status !== "analyzing" && Boolean(m.photo_path || m.note)} />
+              </div>
+              {m.status === "ready" && (
+                <div className="tabular mt-1 text-sm">
+                  <span className="font-semibold">{fmt(m.kcal)} ккал</span>
+                  <span className="text-ink-2">
+                    {" "}
+                    · Б {fmt(m.protein_g)} · Ж {fmt(m.fat_g)} · У {fmt(m.carbs_g)}
+                  </span>
+                </div>
+              )}
+              {m.status === "analyzing" && (
+                <p className="mt-1 flex items-center gap-2 text-sm text-ink-2">
+                  <Spinner /> Claude считает…
+                </p>
+              )}
+            </div>
+          </div>
+          {m.status === "failed" && m.error && (
+            <div className="mt-2">
+              <Notice tone="warn">{m.error}</Notice>
+            </div>
+          )}
+          {m.meal_items.length > 0 && (
+            <ul className="mt-3 divide-y divide-line">
+              {[...m.meal_items]
+                .sort((a, b) => a.position - b.position)
+                .map((i) => (
+                  <li key={i.id} className="flex items-center gap-2 py-1.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm">
+                        {i.name}
+                        {i.confidence != null && i.confidence < 0.5 && !i.edited && <span className="ml-1 text-xs text-ink-2">(проверьте)</span>}
+                      </div>
+                      <div className="tabular text-xs text-ink-2">
+                        {fmt((Number(i.grams) * Number(i.kcal_per_100g)) / 100)} ккал · белок {fmt((Number(i.grams) * Number(i.protein_per_100g)) / 100)} г
+                      </div>
+                    </div>
+                    <GramsInput itemId={i.id} grams={Number(i.grams)} />
+                    <DeleteItemButton itemId={i.id} />
+                  </li>
+                ))}
+            </ul>
+          )}
+          {m.ai_comment && m.status === "ready" && <p className="mt-2 text-xs text-ink-2">{m.ai_comment}</p>}
+          {m.status !== "analyzing" && <AddItemForm mealId={m.id} />}
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function Meter({ label, value, target, unit }: { label: string; value: number; target?: number | null; unit: string }) {
+  const frac = target ? Math.min(1, value / target) : null;
+  const over = target != null && value > target * 1.05;
+  return (
+    <div>
+      <div className="flex items-baseline justify-between text-sm">
+        <span>{label}</span>
+        <span className="tabular">
+          <span className="font-semibold">{fmt(value)}</span>
+          {target ? <span className="text-ink-2"> из {fmt(target)} {unit}</span> : <span className="text-ink-2"> {unit}</span>}
+        </span>
+      </div>
+      {frac != null && (
+        <div className="mt-1 h-2 overflow-hidden rounded-full bg-accent-wash" role="img" aria-label={`${label}: ${fmt(value)} из ${fmt(target)} ${unit}${over ? ", больше цели" : ""}`}>
+          <div className="h-full rounded-full" style={{ width: `${Math.max(2, frac * 100)}%`, background: over ? "var(--serious)" : "var(--accent)" }} />
+        </div>
+      )}
+      {over && <p className="mt-1 text-xs text-ink-2">⚠️ Больше цели на {fmt(value - target!)} {unit}</p>}
+    </div>
   );
 }
