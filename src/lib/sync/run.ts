@@ -278,14 +278,23 @@ async function maybeRecommend(db: SupabaseClient, profile: Profile, today: strin
   if (!hasAiKey()) return "no_ai_key";
   const { data: existing } = await db
     .from("recommendations")
-    .select("id")
+    .select("id, created_at")
     .eq("user_id", profile.id)
     .eq("date", today)
     .eq("kind", "daily")
     .maybeSingle();
-  if (existing) return "exists";
+  if (existing) {
+    // A plan written in the night (e.g. "Обновить" after midnight) knew nothing about the night's
+    // sleep and the morning. The morning runs replace it once; their new plan is dated after sync_hour.
+    const writtenAt = new Date(existing.created_at);
+    const writtenInNight =
+      localDate(profile.timezone, writtenAt) === today && localHour(profile.timezone, writtenAt) < profile.sync_hour;
+    const morningRun = trigger === "cron" || trigger === "cron_retry" || trigger === "push";
+    if (!(writtenInNight && morningRun)) return "exists";
+  }
 
-  if (trigger === "push" && localHour(profile.timezone) < profile.sync_hour) return "too_early";
+  // Nightly syncs only store data; the day's plan waits for the morning.
+  if ((trigger === "push" || trigger === "manual") && localHour(profile.timezone) < profile.sync_hour) return "too_early";
   if (trigger === "cron" || trigger === "push") {
     const { data: sleep } = await db
       .from("sleep_sessions")
