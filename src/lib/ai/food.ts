@@ -35,7 +35,7 @@ export interface Correction {
 export async function analyzeFoodPhoto(input: {
   userId: string;
   settings: AiSettings | null | undefined;
-  image: { base64: string; mediaType: "image/jpeg" | "image/png" | "image/webp" };
+  image?: { base64: string; mediaType: "image/jpeg" | "image/png" | "image/webp" } | null;
   note?: string | null;
   localTime: string;
   corrections: Correction[];
@@ -61,10 +61,12 @@ export async function analyzeFoodPhoto(input: {
     effort: "high",
     schema: FoodAnalysisSchema,
     maxTokens: 8000,
-    content: [
-      { type: "image", source: { type: "base64", media_type: input.image.mediaType, data: input.image.base64 } },
-      { type: "text", text: `${context}\n\nОцени еду на фото.` },
-    ],
+    content: input.image
+      ? [
+          { type: "image", source: { type: "base64", media_type: input.image.mediaType, data: input.image.base64 } },
+          { type: "text", text: `${context}\n\nОцени еду на фото.` },
+        ]
+      : [{ type: "text", text: `${context}\n\nФото нет: оцени еду по описанию пользователя.` }],
   });
   return { analysis: sanitize(data), model, costUsd };
 }

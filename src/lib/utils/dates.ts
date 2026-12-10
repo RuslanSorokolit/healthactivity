@@ -100,3 +100,8 @@ export function formatMinutes(min: number | null | undefined): string {
   if (h === 0) return `${m} мин`;
   return m === 0 ? `${h} ч` : `${h} ч ${m} мин`;
 }
+
+/** Current time in ms. Server components render once per request, so reading the clock there is fine. */
+export function nowMs(): number {
+  return Date.now();
+}

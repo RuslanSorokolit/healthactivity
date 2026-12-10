@@ -1,0 +1,65 @@
+"use server";
+
+import { refresh, revalidatePath } from "next/cache";
+import { requireUser } from "@/lib/auth";
+import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
+import { runUserSync, writeRecommendation } from "@/lib/sync/run";
+import { describeAiError } from "@/lib/ai/client";
+import { isIsoDate } from "@/lib/utils/dates";
+import type { FormState } from "./auth";
+
+/** "Обновить": pull fresh tracker data now. */
+export async function syncNow(_prev: FormState, _formData: FormData): Promise<FormState> {
+  const { userId } = await requireUser();
+  if (!hasAdminKey()) return { error: "Сервер ещё не настроен: нет SUPABASE_SECRET_KEY в Vercel." };
+  const outcome = await runUserSync(userId, "manual");
+  revalidatePath("/", "layout");
+  if (outcome.status === "error") return { error: outcome.message ?? "Синхронизация не удалась." };
+  if (outcome.status === "skipped") return { error: outcome.message ?? "Синхронизация пропущена." };
+  const warn = (outcome.stats?.warnings as string[] | undefined)?.length;
+  return { ok: warn ? "Данные обновлены, но часть разделов Garmin не ответила." : "Данные обновлены." };
+}
+
+/** Writes (or rewrites) today's recommendation with Claude. */
+export async function generateRecommendation(_prev: FormState, _formData: FormData): Promise<FormState> {
+  const { userId, profile, today } = await requireUser();
+  if (!hasAdminKey()) return { error: "Сервер ещё не настроен: нет SUPABASE_SECRET_KEY в Vercel." };
+  try {
+    await writeRecommendation(createAdminClient(), { ...profile, id: userId }, today);
+  } catch (err) {
+    return { error: describeAiError(err) };
+  }
+  refresh();
+  return { ok: "Совет готов." };
+}
+
+export async function toggleTask(date: string, taskId: string, done: boolean): Promise<void> {
+  const { supabase, userId } = await requireUser();
+  if (!isIsoDate(date) || !/^t\d{1,2}$/.test(taskId)) return;
+  const { data } = await supabase
+    .from("recommendations")
+    .select("id, task_state")
+    .eq("user_id", userId)
+    .eq("date", date)
+    .eq("kind", "daily")
+    .maybeSingle();
+  if (!data) return;
+  const state = { ...((data.task_state as Record<string, boolean>) ?? {}), [taskId]: done };
+  await supabase.from("recommendations").update({ task_state: state }).eq("id", data.id);
+}
+
+export async function saveCheckin(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase, userId, today } = await requireUser();
+  const score = (k: string) => {
+    const v = Number(formData.get(k));
+    return Number.isInteger(v) && v >= 1 && v <= 5 ? v : null;
+  };
+  const note = String(formData.get("note") ?? "").trim().slice(0, 500) || null;
+  const { error } = await supabase.from("checkins").upsert(
+    { user_id: userId, date: today, energy: score("energy"), mood: score("mood"), focus: score("focus"), note },
+    { onConflict: "user_id,date" },
+  );
+  if (error) return { error: error.message };
+  refresh();
+  return { ok: "Сохранено." };
+}

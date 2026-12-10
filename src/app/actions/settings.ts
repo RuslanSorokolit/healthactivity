@@ -1,0 +1,121 @@
+"use server";
+
+import { randomBytes } from "node:crypto";
+import { headers } from "next/headers";
+import { after } from "next/server";
+import { refresh, revalidatePath } from "next/cache";
+import { z } from "zod";
+import { requireUser } from "@/lib/auth";
+import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
+import { GarminApiError, GarminAuthError, GarminClient } from "@/lib/sources/garmin/client";
+import { runUserSync } from "@/lib/sync/run";
+import { AI_MODELS, AI_TASKS, isAiModel, type AiSettings, type AiTask } from "@/lib/ai/models";
+import { isIsoDate, isValidTimeZone } from "@/lib/utils/dates";
+import type { FormState } from "./auth";
+
+const optNum = (min: number, max: number) =>
+  z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number().min(min).max(max).nullable());
+
+const ProfileSchema = z.object({
+  display_name: z.string().trim().min(1).max(60),
+  timezone: z.string().refine(isValidTimeZone, "Неизвестный часовой пояс"),
+  sex: z.preprocess((v) => (v === "" ? null : v), z.enum(["male", "female"]).nullable()),
+  birth_year: optNum(1920, new Date().getFullYear() - 10),
+  height_cm: optNum(100, 250),
+  sync_hour: z.coerce.number().int().min(4).max(11),
+});
+
+export async function updateProfile(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase, userId } = await requireUser();
+  const parsed = ProfileSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Проверьте поля." };
+  const { error } = await supabase.from("profiles").update(parsed.data).eq("id", userId);
+  if (error) return { error: error.message };
+  revalidatePath("/", "layout");
+  return { ok: "Профиль сохранён." };
+}
+
+export async function connectGarmin(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { userId } = await requireUser();
+  if (!hasAdminKey()) return { error: "Сервер ещё не настроен: нет SUPABASE_SECRET_KEY в Vercel." };
+  const key = String(formData.get("api_key") ?? "").trim();
+  const expires = String(formData.get("expires_on") ?? "").trim();
+  if (key.length < 16) return { error: "Вставьте ключ целиком." };
+  if (expires && !isIsoDate(expires)) return { error: "Проверьте дату окончания ключа." };
+
+  try {
+    await new GarminClient(key).verify();
+  } catch (err) {
+    if (err instanceof GarminAuthError) return { error: "Garmin не принял ключ. Проверьте, что скопировали его полностью, и что он не отозван." };
+    if (err instanceof GarminApiError) return { error: `Garmin не ответил (${err.status || "сеть"}). Попробуйте через минуту.` };
+    return { error: String(err) };
+  }
+
+  const admin = createAdminClient();
+  const { error } = await admin.rpc("set_source_secret", {
+    p_user: userId,
+    p_source: "garmin",
+    p_secret: key,
+    p_expires_on: expires || null,
+  });
+  if (error) return { error: `Не удалось сохранить ключ: ${error.message}` };
+
+  // Load the last 90 days in the background; the page shows progress from sync_runs.
+  after(() => runUserSync(userId, "connect"));
+  revalidatePath("/", "layout");
+  return { ok: "Garmin подключён. Загружаю историю за 90 дней, это займёт около минуты." };
+}
+
+export async function disconnectGarmin(_prev: FormState, _formData: FormData): Promise<FormState> {
+  const { userId } = await requireUser();
+  if (!hasAdminKey()) return { error: "Сервер ещё не настроен." };
+  const { error } = await createAdminClient().rpc("delete_source_secret", { p_user: userId, p_source: "garmin" });
+  if (error) return { error: error.message };
+  revalidatePath("/", "layout");
+  return { ok: "Garmin отключён, ключ удалён. Загруженные данные остались." };
+}
+
+export async function updateAiSettings(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase, userId } = await requireUser();
+  const models: Partial<Record<AiTask, keyof typeof AI_MODELS>> = {};
+  for (const task of Object.keys(AI_TASKS) as AiTask[]) {
+    const v = formData.get(`model_${task}`);
+    if (isAiModel(v)) models[task] = v;
+  }
+  const budget = Number(formData.get("daily_budget_usd"));
+  if (!Number.isFinite(budget) || budget < 0.1 || budget > 50) return { error: "Лимит: от $0.10 до $50 в день." };
+  const settings: AiSettings = { models, daily_budget_usd: Math.round(budget * 100) / 100 };
+  const { error } = await supabase.from("profiles").update({ ai_settings: settings }).eq("id", userId);
+  if (error) return { error: error.message };
+  refresh();
+  return { ok: "Настройки Claude сохранены." };
+}
+
+async function appOrigin(): Promise<string> {
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
+  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+  return `${proto}://${host}`;
+}
+
+export async function createInvite(_prev: FormState & { link?: string }, formData: FormData): Promise<FormState & { link?: string }> {
+  const { userId, profile } = await requireUser();
+  if (!profile.is_admin) return { error: "Приглашать может только администратор." };
+  if (!hasAdminKey()) return { error: "Сервер ещё не настроен." };
+  const email = String(formData.get("email") ?? "").trim().toLowerCase() || null;
+  const note = String(formData.get("note") ?? "").trim().slice(0, 80) || null;
+  if (email && !z.string().email().safeParse(email).success) return { error: "Проверьте email." };
+
+  const code = randomBytes(18).toString("base64url");
+  const { error } = await createAdminClient().from("invites").insert({ code, email, note, created_by: userId });
+  if (error) return { error: error.message };
+  refresh();
+  return { ok: "Приглашение создано. Отправьте ссылку человеку, она действует 14 дней.", link: `${await appOrigin()}/invite?code=${code}` };
+}
+
+export async function revokeInvite(code: string): Promise<void> {
+  const { profile } = await requireUser();
+  if (!profile.is_admin || !hasAdminKey()) return;
+  await createAdminClient().from("invites").delete().eq("code", code).is("used_at", null);
+  refresh();
+}

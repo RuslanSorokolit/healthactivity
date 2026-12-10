@@ -1,0 +1,198 @@
+"use client";
+
+import { useActionState, useState, useTransition } from "react";
+import { Check, Copy } from "lucide-react";
+import type { FormState } from "@/app/actions/auth";
+import { connectGarmin, createInvite, disconnectGarmin, revokeInvite, updateAiSettings, updateProfile } from "@/app/actions/settings";
+import { SubmitButton, buttonClass } from "@/components/submit-button";
+import { Notice } from "@/components/ui";
+
+function Result({ state }: { state: FormState }) {
+  if (state.error) return <Notice tone="error">{state.error}</Notice>;
+  if (state.ok) return <Notice tone="ok">{state.ok}</Notice>;
+  return null;
+}
+
+export function GarminForm({ connected }: { connected: boolean }) {
+  const [state, action] = useActionState<FormState, FormData>(connectGarmin, {});
+  return (
+    <form action={action} className="space-y-3">
+      <label className="block">
+        <span className="mb-1 block text-sm text-ink-2">{connected ? "Новый ключ Garmin (если старый истёк)" : "Ключ Garmin"}</span>
+        <input className="field font-mono" name="api_key" type="password" autoComplete="off" spellCheck={false} required placeholder="Вставьте ключ сюда" />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-sm text-ink-2">До какого числа действует ключ (необязательно, чтобы напомнить заранее)</span>
+        <input className="field" name="expires_on" type="date" />
+      </label>
+      <Result state={state} />
+      <SubmitButton pendingText="Проверяю ключ…">{connected ? "Заменить ключ" : "Подключить Garmin"}</SubmitButton>
+    </form>
+  );
+}
+
+export function DisconnectGarmin() {
+  const [state, action] = useActionState<FormState, FormData>(disconnectGarmin, {});
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => {
+        if (!confirm("Отключить Garmin и удалить ключ? Уже загруженные данные останутся.")) e.preventDefault();
+      }}
+      className="space-y-2"
+    >
+      <Result state={state} />
+      <SubmitButton variant="danger" pendingText="Отключаю…">
+        Отключить Garmin
+      </SubmitButton>
+    </form>
+  );
+}
+
+export function ProfileForm({
+  profile,
+  timezones,
+}: {
+  profile: { display_name: string; timezone: string; sex: string | null; birth_year: number | null; height_cm: number | null; sync_hour: number };
+  timezones: string[];
+}) {
+  const [state, action] = useActionState<FormState, FormData>(updateProfile, {});
+  return (
+    <form action={action} className="grid gap-3 sm:grid-cols-2">
+      <label className="block sm:col-span-2">
+        <span className="mb-1 block text-sm text-ink-2">Имя</span>
+        <input className="field" name="display_name" defaultValue={profile.display_name} required maxLength={60} />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-sm text-ink-2">Пол</span>
+        <select className="field" name="sex" defaultValue={profile.sex ?? ""}>
+          <option value="">Не указан</option>
+          <option value="male">Мужской</option>
+          <option value="female">Женский</option>
+        </select>
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-sm text-ink-2">Год рождения</span>
+        <input className="field" name="birth_year" type="number" inputMode="numeric" min={1920} max={2016} defaultValue={profile.birth_year ?? ""} />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-sm text-ink-2">Рост, см</span>
+        <input className="field" name="height_cm" type="number" inputMode="decimal" min={100} max={250} step="0.5" defaultValue={profile.height_cm ?? ""} />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-sm text-ink-2">Часовой пояс</span>
+        <select className="field" name="timezone" defaultValue={profile.timezone}>
+          {timezones.map((tz) => (
+            <option key={tz} value={tz}>
+              {tz.replace(/_/g, " ")}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="block sm:col-span-2">
+        <span className="mb-1 block text-sm text-ink-2">Во сколько готовить утренний совет</span>
+        <select className="field" name="sync_hour" defaultValue={String(profile.sync_hour)}>
+          {[4, 5, 6, 7, 8, 9, 10, 11].map((h) => (
+            <option key={h} value={h}>
+              {h}:00 (повтор в {h + 2}:00, если часы не успели синхронизироваться)
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="space-y-2 sm:col-span-2">
+        <Result state={state} />
+        <SubmitButton pendingText="Сохраняю…">Сохранить профиль</SubmitButton>
+      </div>
+    </form>
+  );
+}
+
+export function AiForm({
+  models,
+  tasks,
+  current,
+  budget,
+}: {
+  models: Array<{ id: string; label: string; price: string }>;
+  tasks: Array<{ id: string; label: string }>;
+  current: Record<string, string>;
+  budget: number;
+}) {
+  const [state, action] = useActionState<FormState, FormData>(updateAiSettings, {});
+  return (
+    <form action={action} className="space-y-3">
+      {tasks.map((t) => (
+        <label key={t.id} className="block">
+          <span className="mb-1 block text-sm text-ink-2">{t.label}</span>
+          <select className="field" name={`model_${t.id}`} defaultValue={current[t.id]}>
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label} · {m.price}
+              </option>
+            ))}
+          </select>
+        </label>
+      ))}
+      <label className="block">
+        <span className="mb-1 block text-sm text-ink-2">Лимит расходов на Claude в сутки, $</span>
+        <input className="field" name="daily_budget_usd" type="number" inputMode="decimal" min={0.1} max={50} step="0.1" defaultValue={budget} />
+      </label>
+      <Result state={state} />
+      <SubmitButton pendingText="Сохраняю…">Сохранить</SubmitButton>
+    </form>
+  );
+}
+
+export function InviteForm() {
+  const [state, action] = useActionState<FormState & { link?: string }, FormData>(createInvite, {});
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="space-y-3">
+      <form action={action} className="grid gap-3 sm:grid-cols-2">
+        <label className="block">
+          <span className="mb-1 block text-sm text-ink-2">Кого приглашаете (для себя)</span>
+          <input className="field" name="note" placeholder="Например: жена" maxLength={80} />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-sm text-ink-2">Email (необязательно)</span>
+          <input className="field" name="email" type="email" placeholder="Только этот email сможет войти" />
+        </label>
+        <div className="sm:col-span-2">
+          <SubmitButton variant="secondary" pendingText="Создаю…">
+            Создать ссылку-приглашение
+          </SubmitButton>
+        </div>
+      </form>
+      {state.error && <Notice tone="error">{state.error}</Notice>}
+      {state.link && (
+        <div className="space-y-2">
+          <Notice tone="ok">{state.ok}</Notice>
+          <div className="flex gap-2">
+            <input className="field font-mono text-sm" readOnly value={state.link} onFocus={(e) => e.currentTarget.select()} />
+            <button
+              type="button"
+              className={buttonClass("secondary")}
+              onClick={async () => {
+                await navigator.clipboard.writeText(state.link!);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+              }}
+              aria-label="Скопировать ссылку"
+            >
+              {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function RevokeInvite({ code }: { code: string }) {
+  const [pending, start] = useTransition();
+  return (
+    <button type="button" disabled={pending} onClick={() => start(() => revokeInvite(code))} className="text-sm text-critical-ink disabled:opacity-50">
+      Отозвать
+    </button>
+  );
+}
