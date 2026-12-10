@@ -39,6 +39,12 @@ export async function fetchGarminRange(
   const batch = emptyBatch();
   const daily: DailyMetricRow[] = [];
 
+  const noteUnmapped = (kind: string, a: string, b: string, json: unknown, found: number) => {
+    if (found > 0) return;
+    const sample = unmappedSample(json);
+    if (sample) batch.raw.push({ kind: `unmapped_${kind}`, record_key: `${a}_${b}`, record_date: null, payload: sample });
+  };
+
   const section = async (name: string, run: () => Promise<void>) => {
     try {
       await run();
@@ -55,12 +61,15 @@ export async function fetchGarminRange(
     for (const [a, b] of chunkRange(start, end, MAX_DAYS.summary)) {
       try {
         const json = await client.get("/usersummary-service/v2/dailysummaries", { startDate: a, endDate: b });
+        let found = 0;
         for (const row of dailySummaryRows(json)) {
           const mapped = mapDailySummary(row);
           if (!mapped) continue;
+          found++;
           daily.push(mapped);
           batch.raw.push({ kind: "daily_summary", record_key: mapped.date, record_date: mapped.date, payload: row });
         }
+        noteUnmapped("daily_summary", a, b, json, found);
       } catch (err) {
         if (err instanceof GarminApiError && (err.status === 400 || err.status === 404)) {
           usedRange = false;
@@ -85,12 +94,15 @@ export async function fetchGarminRange(
   await section("sleep", async () => {
     for (const [a, b] of chunkRange(start, end, MAX_DAYS.sleep)) {
       const json = await client.get("/sleep-service/sleep/dailySleepSummariesByDate", { startDate: a, endDate: b });
+      let found = 0;
       for (const night of sleepRows(json)) {
         const mapped = mapSleep(night);
         if (!mapped) continue;
+        found++;
         batch.sleep.push(mapped);
         batch.raw.push({ kind: "sleep", record_key: mapped.date, record_date: mapped.date, payload: night });
       }
+      noteUnmapped("sleep", a, b, json, found);
     }
   });
 
@@ -98,12 +110,15 @@ export async function fetchGarminRange(
   await section("hrv", async () => {
     for (const [a, b] of chunkRange(start, end, MAX_DAYS.hrv)) {
       const json = await client.get(`/hrv-service/hrv/daily/${a}/${b}`);
+      let found = 0;
       for (const summary of hrvRows(json)) {
         const mapped = mapHrv(summary);
         if (!mapped) continue;
+        found++;
         daily.push(mapped);
         batch.raw.push({ kind: "hrv", record_key: mapped.date, record_date: mapped.date, payload: summary });
       }
+      noteUnmapped("hrv", a, b, json, found);
     }
   });
 
@@ -113,15 +128,18 @@ export async function fetchGarminRange(
       for (const [a, b] of chunkRange(start, end, MAX_DAYS.bodyBattery)) {
         const json = await client.get("/wellness-service/wellness/bodyBattery/reports/daily", { startDate: a, endDate: b });
         const rows = Array.isArray(json) ? json : [];
+        let found = 0;
         for (const report of rows) {
           const mapped = mapBodyBattery(report);
           if (!mapped) continue;
+          found++;
           // Summary values (if any) are more reliable for high/low; keep only charge/drain here.
           daily.push({ ...mapped, body_battery_high: undefined, body_battery_low: undefined, extras: {
             bb_high_from_report: mapped.body_battery_high, bb_low_from_report: mapped.body_battery_low,
           } });
           batch.raw.push({ kind: "body_battery", record_key: mapped.date, record_date: mapped.date, payload: compactBodyBattery(report) });
         }
+        noteUnmapped("body_battery", a, b, Array.isArray(json) ? json.map(compactBodyBattery) : json, found);
       }
     });
   }
@@ -138,12 +156,15 @@ export async function fetchGarminRange(
           endDate: end,
         });
         const rows = activityRows(json);
+        let found = 0;
         for (const a of rows) {
           const mapped = mapActivity(a);
           if (!mapped) continue;
+          found++;
           batch.activities.push(mapped);
           batch.raw.push({ kind: "activity", record_key: mapped.source_record_id, record_date: mapped.local_date, payload: a });
         }
+        noteUnmapped("activity", start, `${end}@${offset}`, json, found);
         if (rows.length < pageSize) break;
       }
     });
@@ -154,7 +175,9 @@ export async function fetchGarminRange(
     await section("weight", async () => {
       for (const [a, b] of chunkRange(start, end, MAX_DAYS.weight)) {
         const json = await client.get(`/weight-service/weight/range/${a}/${b}`, { includeAll: "true" });
-        for (const row of mapWeights(json)) {
+        const weights = mapWeights(json);
+        noteUnmapped("weight", a, b, json, weights.length);
+        for (const row of weights) {
           batch.body.push(row);
           batch.raw.push({ kind: "weight", record_key: row.source_record_id, record_date: row.date, payload: row });
         }
@@ -181,4 +204,24 @@ function compactBodyBattery(report: unknown): unknown {
   if (!report || typeof report !== "object") return report;
   const { bodyBatteryValuesArray, ...rest } = report as Record<string, unknown>;
   return { ...rest, valuesCount: Array.isArray(bodyBatteryValuesArray) ? bodyBatteryValuesArray.length : 0 };
+}
+
+/**
+ * When a response has content but nothing in it was recognized, keep a small sample
+ * (one per request range) so the mapping can be fixed from real data.
+ */
+function unmappedSample(json: unknown): unknown | null {
+  if (json == null) return null;
+  if (Array.isArray(json)) {
+    const filled = json.filter((x) => x && typeof x === "object" && Object.keys(x).length > 2);
+    if (!filled.length) return null;
+    return { shape: "array", length: json.length, filled: filled.length, first: filled[0], last: filled[filled.length - 1] };
+  }
+  if (typeof json === "object") {
+    const keys = Object.keys(json as Record<string, unknown>);
+    if (!keys.length) return null;
+    const text = JSON.stringify(json);
+    return text.length <= 60_000 ? { shape: "object", keys, body: json } : { shape: "object", keys, size: text.length };
+  }
+  return { shape: typeof json, value: String(json).slice(0, 500) };
 }
