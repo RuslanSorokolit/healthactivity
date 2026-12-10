@@ -297,6 +297,13 @@ export interface AppleSummary {
   unknownMetrics: string[];
 }
 
+/** Health Auto Export sends `{ data: { metrics, workouts } }` (or the same without `data`). */
+export function isHealthAutoExport(payload: unknown): boolean {
+  if (!isObj(payload)) return false;
+  const root = isObj(payload.data) ? payload.data : payload;
+  return Array.isArray(root.metrics) || Array.isArray(root.workouts);
+}
+
 export function mapHealthAutoExport(payload: unknown): AppleSummary {
   const batch = emptyBatch();
   const root = isObj(payload) && isObj(payload.data) ? payload.data : isObj(payload) ? payload : {};

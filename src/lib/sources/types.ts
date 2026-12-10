@@ -3,7 +3,7 @@
  * converts its own format into these rows; the rest of the app never sees vendor JSON.
  */
 
-export type SourceId = "garmin" | "apple_health" | "manual";
+export type SourceId = "garmin" | "apple_health" | "health_connect" | "manual";
 
 export interface DailyMetricRow {
   date: string;

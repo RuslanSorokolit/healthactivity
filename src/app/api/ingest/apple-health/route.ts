@@ -1,7 +1,10 @@
 import { after } from "next/server";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { INGEST_KEY_RE, hashIngestKey } from "@/lib/sources/apple/key";
-import { mapHealthAutoExport } from "@/lib/sources/apple/map";
+import { isHealthAutoExport, mapHealthAutoExport } from "@/lib/sources/apple/map";
+import { parseShortcut } from "@/lib/sources/apple/shortcut";
+import { localDate } from "@/lib/utils/dates";
+import type { SourceBatch } from "@/lib/sources/types";
 import { persistBatch } from "@/lib/sync/persist";
 import { afterNewData, getProfile } from "@/lib/sync/run";
 
@@ -21,8 +24,9 @@ function keyFrom(request: Request): string {
 }
 
 /**
- * Receives Apple Health data from the Health Auto Export iOS app ("REST API" automation,
- * JSON, Version 2). Each user has a personal link with a random key from the settings page.
+ * Receives Apple Health data, either from the Health Auto Export iOS app ("REST API"
+ * automation, JSON, Version 2) or from the free "Health Sync" shortcut built in Apple's
+ * Shortcuts app. Each user has a personal link with a random key from the settings page.
  */
 export async function POST(request: Request) {
   if (!hasAdminKey()) return Response.json({ error: "not_configured" }, { status: 503 });
@@ -42,18 +46,36 @@ export async function POST(request: Request) {
   const length = Number(request.headers.get("content-length") ?? 0);
   if (length > MAX_BYTES) return Response.json({ error: "too_large", hint: "Turn on Batch Requests and turn off route data." }, { status: 413 });
 
-  let payload: unknown;
+  const body = await request.text();
+  let payload: unknown = null;
   try {
-    payload = await request.json();
+    payload = JSON.parse(body);
   } catch {
-    return Response.json({ error: "bad_json", hint: "Choose JSON as the export format." }, { status: 400 });
+    /* plain text from the free "Health Sync" shortcut */
   }
 
   const userId = conn.user_id as string;
   const profile = await getProfile(db, userId);
   if (!profile) return Response.json({ error: "unauthorized" }, { status: 401 });
 
-  const { batch, from, to, unknownMetrics } = mapHealthAutoExport(payload);
+  // Two senders share the link: Health Auto Export (JSON with data.metrics / data.workouts)
+  // and the free shortcut from Apple's Shortcuts app (sectioned text).
+  const format = isHealthAutoExport(payload) ? "hae" : "shortcut";
+  let batch: SourceBatch, from: string | null, to: string | null;
+  const extra: Record<string, unknown> = { format };
+  if (format === "hae") {
+    const mapped = mapHealthAutoExport(payload);
+    ({ batch, from, to } = mapped);
+    extra.automation = request.headers.get("automation-name");
+    extra.unknown = mapped.unknownMetrics.slice(0, 20);
+  } else {
+    const parsed = parseShortcut(body, profile.timezone, localDate(profile.timezone));
+    ({ batch, from, to } = parsed);
+    extra.sections = parsed.counts;
+    if (parsed.problems.length) extra.problems = parsed.problems;
+    // The last text as sent, to see what a hand-built shortcut really produces.
+    batch.raw.push({ kind: "shortcut_payload", record_key: "last", record_date: localDate(profile.timezone), payload: { text: body.slice(0, 30_000), length: body.length } });
+  }
   const counts = { days: batch.daily.length, nights: batch.sleep.length, workouts: batch.activities.length, weights: batch.body.length };
   const now = new Date().toISOString();
 
@@ -68,7 +90,12 @@ export async function POST(request: Request) {
 
   await db
     .from("source_connections")
-    .update({ status: "active", last_sync_at: now, last_success_at: from ? now : undefined, last_error: null })
+    .update({
+      status: "active",
+      last_sync_at: now,
+      last_success_at: from ? now : undefined,
+      last_error: from || format === "hae" ? null : "Команда «Health Sync» прислала данные, но в них не нашлось ни дат, ни значений. Проверьте действие «Текст» по шагам ниже.",
+    })
     .eq("id", conn.id);
 
   const run = await db
@@ -79,18 +106,19 @@ export async function POST(request: Request) {
       trigger: "push",
       status: "ok",
       finished_at: now,
-      stats: { ...counts, range: [from, to], automation: request.headers.get("automation-name"), unknown: unknownMetrics.slice(0, 20) },
+      stats: { ...counts, range: [from, to], ...extra },
     })
     .select("id")
     .single();
 
   // Readiness, the morning plan and points run after the response, so the app on the phone isn't kept waiting.
   if (from && to) {
+    const [lo, hi] = [from, to];
     after(async () => {
       try {
-        const stats = await afterNewData(db, profile, from, to, "push");
+        const stats = await afterNewData(db, profile, lo, hi, "push");
         if (run.data?.id) {
-          await db.from("sync_runs").update({ stats: { ...counts, range: [from, to], ...stats } }).eq("id", run.data.id);
+          await db.from("sync_runs").update({ stats: { ...counts, range: [from, to], ...extra, ...stats } }).eq("id", run.data.id);
         }
       } catch (err) {
         console.error(`[apple] ${userId} post-processing failed:`, err);
@@ -98,5 +126,8 @@ export async function POST(request: Request) {
     });
   }
 
+  if (format === "shortcut" && !from) {
+    return Response.json({ ok: false, ...counts, hint: "Nothing readable arrived: check the Text action (see the app's settings)." });
+  }
   return Response.json({ ok: true, ...counts });
 }

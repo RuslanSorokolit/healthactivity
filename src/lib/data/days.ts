@@ -7,7 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { LoadActivity } from "../metrics/load";
 import type { ReadinessDay } from "../metrics/readiness";
 
-const RANK: Record<string, number> = { garmin: 1, apple_health: 2, manual: 3 };
+const RANK: Record<string, number> = { garmin: 1, apple_health: 2, health_connect: 2, manual: 3 };
 const rank = (s: string) => RANK[s] ?? 9;
 
 export interface SleepRecord {

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { BedDouble, Brain, ChevronRight, Dumbbell, Salad, Settings, TriangleAlert } from "lucide-react";
+import { BedDouble, Brain, ChevronRight, Dumbbell, RefreshCw, Salad, Settings, TriangleAlert } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { loadDays, type SleepRecord } from "@/lib/data/days";
 import { hasAiKey } from "@/lib/ai/client";
@@ -11,6 +11,8 @@ import type { ReadinessComponent } from "@/lib/metrics/readiness";
 import { addDays, formatDayRu, formatMinutes, formatTimeIn, nowMs } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/num";
 import { Card, Notice, PageHeader, PageSkeleton, Stat } from "@/components/ui";
+import { buttonClass } from "@/components/button-class";
+import { SHORTCUT_RUN_URL } from "@/lib/sources/apple/shortcut";
 import { ReadinessBadge, ReadinessComponents, ReadinessRing } from "@/components/readiness";
 import { Avatar, Flame, PointsChip, PointsRing, daysWord, pointsWord } from "@/components/game";
 import { PART_MAX } from "@/lib/game/points";
@@ -43,7 +45,7 @@ const DAY_TYPE: Record<Recommendation["day_type"], string> = {
 
 async function Today() {
   const { supabase, userId, profile, today } = await requireUser();
-  const [connRes, runRes, scoreRes, recRes, days, mealsRes, checkinRes, statsRes, pointsRes, sessionRes, planRes, fbRes, learnRes, focusRes] = await Promise.all([
+  const [connRes, runRes, scoreRes, recRes, days, mealsRes, checkinRes, statsRes, pointsRes, sessionRes, planRes, fbRes, learnRes, focusRes, pushRes] = await Promise.all([
     supabase.from("source_connections").select("source, status, last_success_at, last_error, key_expires_on").eq("user_id", userId),
     supabase.from("sync_runs").select("status, trigger, started_at").eq("user_id", userId).order("started_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("daily_scores").select("readiness, calibrating, components, load").eq("user_id", userId).eq("date", today).maybeSingle(),
@@ -58,6 +60,7 @@ async function Today() {
     supabase.from("advice_feedback").select("section, vote, reason").eq("user_id", userId).eq("date", today),
     supabase.from("learning").select("targets").eq("user_id", userId).maybeSingle(),
     supabase.from("focus_sessions").select("id").eq("user_id", userId).eq("status", "running").maybeSingle(),
+    supabase.from("sync_runs").select("stats").eq("user_id", userId).eq("source", "apple_health").eq("trigger", "push").order("started_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
 
   const conns = connRes.data ?? [];
@@ -76,6 +79,8 @@ async function Today() {
   const eaten = { kcal: meals.reduce((s, m) => s + Number(m.kcal), 0), protein: meals.reduce((s, m) => s + Number(m.protein_g), 0) };
   const aiReady = hasAiKey();
   const connected = Boolean(conn || apple);
+  // Apple Watch through the free shortcut: "Обновить" runs it on the iPhone, which sends fresh data.
+  const viaShortcut = Boolean(apple && !conn && (pushRes.data?.stats as { format?: string } | null)?.format === "shortcut");
   const keyExpiresSoon = conn?.key_expires_on && conn.key_expires_on <= addDays(today, 7);
   const planSession = sessionRes.data as { title: string; kind: SessionKind; duration_min: number; intensity: string; mark: string | null } | null;
   const hasPlan = (planRes.data ?? []).length > 0;
@@ -96,7 +101,14 @@ async function Today() {
         }
         action={
           <div className="flex items-start gap-2">
-            {connected && <SyncButton />}
+            {viaShortcut ? (
+              <a href={SHORTCUT_RUN_URL} className={`${buttonClass("secondary")} min-h-10 px-3 text-sm`}>
+                <RefreshCw aria-hidden className="size-4" />
+                Обновить
+              </a>
+            ) : (
+              connected && <SyncButton />
+            )}
             <Link href="/settings" aria-label="Настройки" className="flex size-10 items-center justify-center rounded-xl border border-line bg-surface text-ink-2 lg:hidden">
               <Settings className="size-5" />
             </Link>
@@ -121,7 +133,7 @@ async function Today() {
       )}
       {apple && !apple.last_success_at && (
         <Notice tone="info">
-          Ссылка для Apple Watch готова, но данных ещё не было. Закончите настройку Health Auto Export по шагам в{" "}
+          Ссылка для Apple Watch готова, но данных ещё не было. Закончите настройку по шагам в{" "}
           <Link href="/settings#apple" className="font-medium text-accent-ink underline">
             настройках
           </Link>

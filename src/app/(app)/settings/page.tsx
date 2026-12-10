@@ -12,7 +12,7 @@ import { AutoRefresh } from "../today-client";
 import { AiForm, DisconnectGarmin, GameSettingsForm, GarminForm, InviteForm, ProfileForm, RevokeInvite } from "./settings-client";
 import { shareOf } from "@/lib/game/engine";
 import { Bubbles, GAME_GRADIENT } from "@/components/game";
-import { AppleCard } from "./apple-card";
+import { AppleCard, type ApplePush } from "./apple-card";
 import { AvatarPhotoPicker } from "@/components/photo-picker";
 import { isPhotoAvatar } from "@/lib/photos";
 import { latestStoredAvatar } from "@/lib/photos-server";
@@ -98,7 +98,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
                 Вы уже в группе {(groupsRes.data ?? [])[0].emoji} «{(groupsRes.data ?? [])[0].name}».
               </p>
             )}
-            <p className="mt-2 text-sm text-white/90">Остался один шаг: подключите часы ниже. Apple Watch или Garmin, подойдут любые из них. А ещё добавьте своё фото, чтобы друзья видели вас в рейтинге.</p>
+            <p className="mt-2 text-sm text-white/90">Остался один шаг: подключите часы ниже. Подойдут Apple Watch (есть бесплатный способ) или Garmin. А ещё добавьте своё фото, чтобы друзья видели вас в рейтинге.</p>
             <div className="mt-3 flex flex-wrap gap-2">
               <a href="#apple" className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-accent-ink">
                 У меня Apple Watch
@@ -113,7 +113,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
           </div>
         </section>
       )}
-      {(appleConnected || !connected) && <AppleCard userId={userId} timezone={profile.timezone} conn={apple} lastPush={(pushRes.data?.stats as { days?: number } | null) ?? null} />}
+      {(appleConnected || !connected) && <AppleCard userId={userId} timezone={profile.timezone} conn={apple} lastPush={(pushRes.data?.stats as ApplePush | null) ?? null} />}
       <Card title="Garmin" className="scroll-mt-4">
         <div id="garmin" />
         {connected ? (

@@ -57,7 +57,7 @@ export function AppleConnectButton({ rotate = false }: { rotate?: boolean }) {
     <form
       action={action}
       onSubmit={(e) => {
-        if (rotate && !confirm("Создать новую ссылку? Старая перестанет работать, её нужно будет заменить в Health Auto Export.")) e.preventDefault();
+        if (rotate && !confirm("Создать новую ссылку? Старая перестанет работать, её нужно будет заменить в команде Health Sync или в Health Auto Export.")) e.preventDefault();
       }}
       className="space-y-2"
     >
