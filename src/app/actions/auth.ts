@@ -49,7 +49,15 @@ export async function register(_prev: FormState, formData: FormData): Promise<Fo
   const { code, name, email, password } = parsed.data;
   const admin = createAdminClient();
 
-  const { data: invite } = await admin.from("invites").select("email, used_at, expires_at").eq("code", code).maybeSingle();
+  const { data: invite, error: inviteError } = await admin
+    .from("invites")
+    .select("email, used_at, expires_at")
+    .eq("code", code)
+    .maybeSingle();
+  if (inviteError) {
+    console.error("invite lookup failed", inviteError);
+    return { error: "Сервер не смог проверить приглашение. Попробуйте ещё раз через минуту." };
+  }
   if (!invite) return { error: "Приглашение не найдено. Попросите новую ссылку." };
   if (invite.used_at) return { error: "Это приглашение уже использовано." };
   if (invite.expires_at && new Date(invite.expires_at) < new Date()) return { error: "Срок приглашения истёк." };
