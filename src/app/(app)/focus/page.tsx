@@ -238,7 +238,7 @@ function DayTimeline({ day }: { day: BrainDay }) {
                   {hourToClock(p.from)}–{hourToClock(p.to)}
                 </span>{" "}
                 <span className="font-medium">{p.title}</span>
-                {day.now === p.key && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-white">сейчас</span>}
+                {day.now === p.key && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-on-accent">сейчас</span>}
               </p>
               <p className="text-ink-2">{p.hint}</p>
             </div>

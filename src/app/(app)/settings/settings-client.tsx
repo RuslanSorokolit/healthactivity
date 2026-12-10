@@ -296,7 +296,7 @@ export function GameSettingsForm({
           )}
           <label className="cursor-pointer">
             <input type="radio" name="avatar" value="" defaultChecked={!avatar} className="peer sr-only" />
-            <span className="flex size-10 items-center justify-center rounded-full border border-line bg-accent text-base font-semibold text-white peer-checked:ring-2 peer-checked:ring-accent peer-checked:ring-offset-2 peer-checked:ring-offset-surface">
+            <span className="flex size-10 items-center justify-center rounded-full border border-line bg-accent text-base font-semibold text-on-accent peer-checked:ring-2 peer-checked:ring-accent peer-checked:ring-offset-2 peer-checked:ring-offset-surface">
               {initial}
             </span>
           </label>

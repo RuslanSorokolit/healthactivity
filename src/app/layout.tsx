@@ -1,12 +1,15 @@
 import type { Metadata, Viewport } from "next";
+import { Manrope } from "next/font/google";
 import { ServiceWorker } from "@/components/service-worker";
 import "./globals.css";
+
+const font = Manrope({ subsets: ["latin", "cyrillic"], variable: "--font-app", display: "swap" });
 
 export const metadata: Metadata = {
   title: { default: "Health", template: "%s · Health" },
   description: "Ваши данные о здоровье, готовность к нагрузке и советы на каждый день.",
   applicationName: "Health",
-  appleWebApp: { capable: true, title: "Health", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "Health", statusBarStyle: "black-translucent" },
   formatDetection: { telephone: false },
   icons: {
     icon: [
@@ -21,15 +24,13 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f6f6f7" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b0b0b" },
-  ],
+  colorScheme: "dark",
+  themeColor: "#07080b",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="ru" className="h-full antialiased">
+    <html lang="ru" className={`${font.variable} h-full antialiased`}>
       <body className="min-h-full">
         {children}
         <ServiceWorker />

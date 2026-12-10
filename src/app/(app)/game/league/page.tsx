@@ -135,7 +135,7 @@ async function League({ searchParams }: { searchParams: PageProps<"/game/league"
                   key={p}
                   href={`/game/league?group=${group.id}&period=${p}`}
                   aria-current={p === period ? "page" : undefined}
-                  className={clsx("rounded-lg px-3 py-1 text-sm", p === period ? "bg-accent text-white" : "text-ink-2 hover:bg-surface-2")}
+                  className={clsx("rounded-xl px-3 py-1.5 text-sm font-semibold transition-colors", p === period ? "bg-white/[0.1] text-ink" : "text-ink-2 hover:text-ink")}
                 >
                   {PERIODS[p]}
                 </Link>

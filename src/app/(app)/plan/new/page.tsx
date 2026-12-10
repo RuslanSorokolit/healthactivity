@@ -13,7 +13,7 @@ export const maxDuration = 300;
 
 export default function NewPlanPage() {
   return (
-    <>
+    <div className="lg:max-w-3xl">
       <Link href="/plan" className="mb-2 inline-flex items-center gap-1 text-sm text-accent-ink">
         <ChevronLeft aria-hidden className="size-4" />
         План
@@ -22,7 +22,7 @@ export default function NewPlanPage() {
       <Suspense fallback={<PageSkeleton />}>
         <Form />
       </Suspense>
-    </>
+    </div>
   );
 }
 

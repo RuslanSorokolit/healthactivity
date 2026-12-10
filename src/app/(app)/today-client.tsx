@@ -13,9 +13,9 @@ export function SyncButton() {
   const [state, action] = useActionState<FormState, FormData>(syncNow, {});
   return (
     <form action={action} className="flex flex-col items-end gap-1">
-      <SubmitButton variant="secondary" pendingText="Обновляю…" className="min-h-10 px-3 text-sm">
+      <SubmitButton variant="secondary" pendingText="Обновляю…" className="min-h-10 px-3 text-sm" aria-label="Обновить данные с часов">
         <RefreshCw aria-hidden className="size-4" />
-        Обновить
+        <span className="hidden sm:inline">Обновить</span>
       </SubmitButton>
       {state.error && <span className="max-w-56 text-right text-xs text-critical-ink">{state.error}</span>}
       {state.ok && <span className="max-w-56 text-right text-xs text-ink-2">{state.ok}</span>}
@@ -44,8 +44,8 @@ export function TaskList({ date, tasks, state }: { date: string; tasks: Array<{ 
   return (
     <>
       <div className="mb-2 flex items-center gap-2">
-        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-good/15">
-          <div className="h-full rounded-full bg-good transition-[width] duration-500" style={{ width: `${tasks.length ? (doneCount / tasks.length) * 100 : 0}%` }} />
+        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.07]">
+          <div className="h-full rounded-full bg-[linear-gradient(90deg,var(--good),#a3e635)] transition-[width] duration-500" style={{ width: `${tasks.length ? (doneCount / tasks.length) * 100 : 0}%` }} />
         </div>
         <span className="tabular text-xs text-ink-2">
           {doneCount}/{tasks.length}
@@ -69,17 +69,17 @@ export function TaskList({ date, tasks, state }: { date: string; tasks: Array<{ 
                     await toggleTask(date, t.id, !done);
                   });
                 }}
-                className="relative flex min-h-11 w-full items-center gap-3 rounded-xl px-2 text-left hover:bg-surface-2"
+                className="relative flex min-h-12 w-full items-center gap-3 rounded-2xl px-2 text-left transition-colors hover:bg-surface-2"
               >
                 <span
                   className={clsx(
                     "flex size-6 shrink-0 items-center justify-center rounded-full border-2 transition",
-                    done ? "animate-pop-in border-good bg-good text-white" : "border-line",
+                    done ? "animate-pop-in border-good bg-good text-on-accent" : "border-ink-3/60",
                   )}
                 >
                   {done && <Check aria-hidden className="size-4" strokeWidth={3} />}
                 </span>
-                <span className={clsx("flex-1 text-[15px]", done && "text-ink-2 line-through")}>{t.title}</span>
+                <span className={clsx("flex-1 text-[15px] leading-snug", done && "text-ink-3 line-through")}>{t.title}</span>
                 {flash?.id === t.id && (
                   <span key={flash.key} aria-hidden className="animate-float-up pointer-events-none absolute right-3 top-1 text-sm font-bold text-good-ink">
                     {flash.text}
@@ -122,12 +122,12 @@ export function CheckinForm({ initial }: { initial: { energy?: number | null; mo
       {SCALES.map(({ key, label }) => (
         <fieldset key={key} className="flex items-center justify-between gap-3">
           <legend className="sr-only">{label}</legend>
-          <span className="text-sm">{label}</span>
+          <span className="text-[15px] font-medium">{label}</span>
           <div className="flex gap-1">
             {[1, 2, 3, 4, 5].map((v) => (
               <label key={v} className="cursor-pointer">
                 <input type="radio" name={key} value={v} defaultChecked={initial?.[key] === v} className="peer sr-only" />
-                <span className="flex size-9 items-center justify-center rounded-lg border border-line text-sm peer-checked:border-accent peer-checked:bg-accent-wash peer-checked:font-semibold peer-checked:text-accent-ink peer-focus-visible:ring-2 peer-focus-visible:ring-accent">
+                <span className="tabular flex size-10 items-center justify-center rounded-xl border border-line bg-surface-2 text-sm font-semibold text-ink-2 transition-colors hover:bg-surface-3 peer-checked:border-accent peer-checked:bg-accent-wash peer-checked:text-accent-ink peer-focus-visible:ring-2 peer-focus-visible:ring-accent">
                   {v}
                 </span>
               </label>

@@ -9,7 +9,7 @@ import { requireUser } from "@/lib/auth";
 import type { Recommendation } from "@/lib/ai/recommendation";
 import { addDays, formatDayRu, formatTimeIn, isIsoDate } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/num";
-import { Card, Notice, PageHeader, PageSkeleton } from "@/components/ui";
+import { Card, Split, Notice, PageHeader, PageSkeleton } from "@/components/ui";
 import { Spinner } from "@/components/submit-button";
 import { AutoRefresh } from "../today-client";
 import { AddItemForm, AddMealForm, DeleteItemButton, GramsInput, MealActions } from "./food-client";
@@ -94,42 +94,47 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
   const analyzing = meals.some((m) => m.status === "analyzing");
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 lg:space-y-5">
       {analyzing && <AutoRefresh seconds={5} maxMinutes={3} />}
       <nav aria-label="День" className="flex items-center justify-between">
-        <Link href={`/food?date=${addDays(date, -1)}`} aria-label="Предыдущий день" className="flex size-10 items-center justify-center rounded-xl border border-line bg-surface">
+        <Link href={`/food?date=${addDays(date, -1)}`} aria-label="Предыдущий день" className="flex size-10 items-center justify-center rounded-2xl border border-line-2 bg-surface-2 hover:bg-surface-3">
           <ChevronLeft className="size-5" />
         </Link>
-        <span className="font-medium">{isToday ? "Сегодня" : formatDayRu(date, { weekday: true })}</span>
+        <span className="font-semibold">{isToday ? "Сегодня" : formatDayRu(date, { weekday: true })}</span>
         {isToday ? (
           <span className="size-10" />
         ) : (
-          <Link href={addDays(date, 1) >= today ? "/food" : `/food?date=${addDays(date, 1)}`} aria-label="Следующий день" className="flex size-10 items-center justify-center rounded-xl border border-line bg-surface">
+          <Link href={addDays(date, 1) >= today ? "/food" : `/food?date=${addDays(date, 1)}`} aria-label="Следующий день" className="flex size-10 items-center justify-center rounded-2xl border border-line-2 bg-surface-2 hover:bg-surface-3">
             <ChevronRight className="size-5" />
           </Link>
         )}
       </nav>
 
-      <Card title="Итого за день">
-        <div className="space-y-3">
-          <Meter label="Калории" value={total.kcal} target={target?.kcal_target} unit="ккал" />
-          <Meter label="Белок" value={total.protein} target={target?.protein_g} unit="г" />
-          <p className="text-sm text-ink-2">
-            Жиры {fmt(total.fat)} г · углеводы {fmt(total.carbs)} г
-            {planNutrition && <> из {fmt(planNutrition.fat_g)} и {fmt(planNutrition.carbs_g)} г по плану</>}
-            {!target && (
-              <>
-                {" "}
-                · цель по калориям появится с утренним советом или{" "}
-                <Link href="/plan" className="text-accent-ink underline">
-                  планом
-                </Link>
-              </>
-            )}
-          </p>
-        </div>
-      </Card>
-
+      <Split
+        asideFirst
+        sticky
+        aside={
+        <Card title="Итого за день">
+          <div className="space-y-3">
+            <Meter label="Калории" value={total.kcal} target={target?.kcal_target} unit="ккал" color="var(--m-food)" />
+            <Meter label="Белок" value={total.protein} target={target?.protein_g} unit="г" color="var(--m-hrv)" />
+            <p className="text-sm text-ink-2">
+              Жиры {fmt(total.fat)} г · углеводы {fmt(total.carbs)} г
+              {planNutrition && <> из {fmt(planNutrition.fat_g)} и {fmt(planNutrition.carbs_g)} г по плану</>}
+              {!target && (
+                <>
+                  {" "}
+                  · цель по калориям появится с утренним советом или{" "}
+                  <Link href="/plan" className="text-accent-ink underline">
+                    планом
+                  </Link>
+                </>
+              )}
+            </p>
+          </div>
+        </Card>
+        }
+      >
       <Card title="Добавить еду">
         <AddMealForm date={date} isToday={isToday} />
       </Card>
@@ -139,7 +144,7 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
           <div className="flex gap-3">
             {m.photo_path && urls.get(m.photo_path) && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={urls.get(m.photo_path)} alt={m.title ?? "Фото еды"} className="size-20 shrink-0 rounded-xl object-cover" />
+              <img src={urls.get(m.photo_path)} alt={m.title ?? "Фото еды"} className="size-20 shrink-0 rounded-2xl object-cover" />
             )}
             <div className="min-w-0 flex-1">
               <div className="flex items-start justify-between gap-2">
@@ -147,7 +152,7 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
                   <div className="text-xs text-ink-2">
                     {m.meal_type ? MEAL_LABEL[m.meal_type] : "Приём пищи"} · {formatTimeIn(profile.timezone, m.eaten_at)}
                   </div>
-                  <div className="truncate font-medium">{m.title ?? m.note ?? "Без названия"}</div>
+                  <div className="truncate text-[17px] font-bold tracking-tight">{m.title ?? m.note ?? "Без названия"}</div>
                 </div>
                 <MealActions mealId={m.id} canRetry={m.status !== "analyzing" && Boolean(m.photo_path || m.note)} />
               </div>
@@ -197,25 +202,26 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
           {m.status !== "analyzing" && <AddItemForm mealId={m.id} />}
         </Card>
       ))}
+      </Split>
     </div>
   );
 }
 
-function Meter({ label, value, target, unit }: { label: string; value: number; target?: number | null; unit: string }) {
+function Meter({ label, value, target, unit, color }: { label: string; value: number; target?: number | null; unit: string; color: string }) {
   const frac = target ? Math.min(1, value / target) : null;
   const over = target != null && value > target * 1.05;
   return (
     <div>
       <div className="flex items-baseline justify-between text-sm">
-        <span>{label}</span>
+        <span className="font-medium">{label}</span>
         <span className="tabular">
           <span className="font-semibold">{fmt(value)}</span>
           {target ? <span className="text-ink-2"> из {fmt(target)} {unit}</span> : <span className="text-ink-2"> {unit}</span>}
         </span>
       </div>
       {frac != null && (
-        <div className="mt-1 h-2 overflow-hidden rounded-full bg-accent-wash" role="img" aria-label={`${label}: ${fmt(value)} из ${fmt(target)} ${unit}${over ? ", больше цели" : ""}`}>
-          <div className="h-full rounded-full" style={{ width: `${Math.max(2, frac * 100)}%`, background: over ? "var(--serious)" : "var(--accent)" }} />
+        <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/[0.07]" role="img" aria-label={`${label}: ${fmt(value)} из ${fmt(target)} ${unit}${over ? ", больше цели" : ""}`}>
+          <div className="h-full rounded-full" style={{ width: `${Math.max(2, frac * 100)}%`, background: over ? "var(--serious)" : color }} />
         </div>
       )}
       {over && <p className="mt-1 text-xs text-ink-2">⚠️ Больше цели на {fmt(value - target!)} {unit}</p>}

@@ -37,7 +37,7 @@ async function Invite({ searchParams }: { searchParams: PageProps<"/invite">["se
                 : "По этой ссылке вступают те, у кого уже есть аккаунт. Чтобы зарегистрироваться, попросите персональное приглашение у администратора."}
           </Notice>
           {check.reason === "not_admin" && (
-            <Link href={loginHref} className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-accent px-4 font-medium text-white">
+            <Link href={loginHref} className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-2xl bg-accent px-4 font-semibold text-on-accent">
               Войти и вступить
             </Link>
           )}

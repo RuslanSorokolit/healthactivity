@@ -14,6 +14,7 @@ export function SubmitButton({
   className,
   name,
   value,
+  "aria-label": ariaLabel,
 }: {
   children: ReactNode;
   pendingText?: string;
@@ -21,10 +22,11 @@ export function SubmitButton({
   className?: string;
   name?: string;
   value?: string;
+  "aria-label"?: string;
 }) {
   const { pending } = useFormStatus();
   return (
-    <button type="submit" name={name} value={value} disabled={pending} className={clsx(buttonClass(variant), className)}>
+    <button type="submit" name={name} value={value} disabled={pending} aria-label={ariaLabel} className={clsx(buttonClass(variant), className)}>
       {pending ? (
         <>
           <Spinner />

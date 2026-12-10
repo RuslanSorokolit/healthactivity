@@ -1,72 +1,84 @@
 @import "tailwindcss";
 
-/* Design tokens. Light and dark are both chosen values, not an automatic flip. */
+/*
+ * Design tokens. Style «Ночь»: a calm dark health app (think Whoop / Oura). The page is near-black
+ * with a soft glow; color lives on the data (metric hues, readiness tones), not on the chrome.
+ * Every screen reads these variables, so a new style is a new token block.
+ */
 :root {
-  color-scheme: light;
-  --page: #f6f6f7;
-  --surface: #ffffff;
-  --surface-2: #f1f1f3;
-  --ink: #191919;
-  --ink-2: #666666;
-  --ink-3: #8c8c8c;
-  --line: rgba(11, 11, 11, 0.1);
-  --grid: #e7e7e7;
-  --axis: #c2c2c2;
-  --accent: #257de0;
-  --accent-ink: #1b64be;
-  --accent-wash: rgba(37, 125, 224, 0.1);
-  --series-2: #f47230;
-  --good: #0aac23;
-  --good-ink: #006c10;
-  --warning: #fbb315;
-  --serious: #f18a59;
-  --critical: #dc3c3d;
-  --critical-ink: #b42828;
-}
+  color-scheme: dark;
+  --page: #07080b;
+  --surface: #101318;
+  --surface-2: #161a21;
+  --surface-3: #1e232c;
+  --ink: #f3f5f8;
+  --ink-2: #9aa3b0;
+  --ink-3: #6c7482;
+  --line: rgba(255, 255, 255, 0.07);
+  --line-2: rgba(255, 255, 255, 0.12);
+  --grid: rgba(255, 255, 255, 0.06);
+  --axis: rgba(255, 255, 255, 0.16);
+  --accent: #3ddc97;
+  --accent-ink: #5ee6aa;
+  --accent-wash: rgba(61, 220, 151, 0.12);
+  --on-accent: #03140c;
+  --series-2: #ff9f43;
+  --good: #3ddc97;
+  --good-ink: #5ee6aa;
+  --warning: #fbbf24;
+  --serious: #fb923c;
+  --critical: #f87171;
+  --critical-ink: #fca5a5;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --page: #0b0b0b;
-    --surface: #191919;
-    --surface-2: #232323;
-    --ink: #efefef;
-    --ink-2: #9c9c9c;
-    --ink-3: #777777;
-    --line: rgba(255, 255, 255, 0.1);
-    --grid: #303030;
-    --axis: #474747;
-    --accent: #338ced;
-    --accent-ink: #6aabf1;
-    --accent-wash: rgba(51, 140, 237, 0.12);
-    --series-2: #e76624;
-    --good: #0aac23;
-    --good-ink: #53c556;
-    --warning: #fbb315;
-    --serious: #f18a59;
-    --critical: #dc3c3d;
-    --critical-ink: #eb6263;
-  }
+  /* Metric hues: the same color means the same thing on every screen. */
+  --m-sleep: #8f8fff;
+  --m-hrv: #22d3ee;
+  --m-heart: #ff6b81;
+  --m-battery: #facc15;
+  --m-steps: #60a5fa;
+  --m-train: #ff9f43;
+  --m-food: #3ddc97;
+  --m-focus: #38bdf8;
+  --m-weight: #c084fc;
+  --m-stress: #f472b6;
+
+  /* Page glow behind everything (fixed, so it never scrolls into a seam). */
+  --glow:
+    radial-gradient(900px 520px at 18% -8%, rgba(61, 220, 151, 0.12), transparent 70%),
+    radial-gradient(760px 520px at 100% 4%, rgba(34, 211, 238, 0.07), transparent 70%);
 }
 
 @theme inline {
   --color-page: var(--page);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
   --color-ink-3: var(--ink-3);
   --color-line: var(--line);
+  --color-line-2: var(--line-2);
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-accent-wash: var(--accent-wash);
+  --color-on-accent: var(--on-accent);
   --color-good: var(--good);
   --color-good-ink: var(--good-ink);
   --color-warning: var(--warning);
   --color-serious: var(--serious);
   --color-critical: var(--critical);
   --color-critical-ink: var(--critical-ink);
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-m-sleep: var(--m-sleep);
+  --color-m-hrv: var(--m-hrv);
+  --color-m-heart: var(--m-heart);
+  --color-m-battery: var(--m-battery);
+  --color-m-steps: var(--m-steps);
+  --color-m-train: var(--m-train);
+  --color-m-food: var(--m-food);
+  --color-m-focus: var(--m-focus);
+  --color-m-weight: var(--m-weight);
+  --color-m-stress: var(--m-stress);
+  --font-sans: var(--font-app), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
 html {
@@ -78,19 +90,46 @@ body {
   background: var(--page);
   color: var(--ink);
   font-family: var(--font-sans);
+  font-feature-settings: "tnum" 0;
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--glow);
+}
+
+/* Cards sit on the glow: a touch translucent so the page breathes through. */
+.card {
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+}
+.hero-card {
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-2) 88%, transparent), color-mix(in srgb, var(--surface) 88%, transparent));
+}
+.glass {
+  background: color-mix(in srgb, var(--page) 80%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
 }
 
 /* Inputs: 16px avoids iOS zooming into a focused field. */
 .field {
   width: 100%;
-  border-radius: 0.75rem;
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border-radius: 0.875rem;
+  border: 1px solid var(--line-2);
+  background: var(--surface-2);
   color: var(--ink);
   padding: 0.65rem 0.8rem;
   font-size: 16px;
   line-height: 1.4;
   outline: none;
+}
+.field::placeholder {
+  color: var(--ink-3);
 }
 .field:focus {
   border-color: var(--accent);
@@ -104,22 +143,12 @@ body {
 
 /* Game: tier colors and small celebratory motion. */
 :root {
-  --bronze: #c27c3e;
-  --silver: #9aa3ae;
-  --gold: #e7a90d;
-  --flame: #f46a1f;
-  --xp: #7c5ce0;
+  --bronze: #d38c4d;
+  --silver: #b4bcc6;
+  --gold: #f3bd2c;
+  --flame: #ff8a3d;
+  --xp: #a78bfa;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bronze: #d38c4d;
-    --silver: #b4bcc6;
-    --gold: #f3bd2c;
-    --flame: #ff7f36;
-    --xp: #9b80f0;
-  }
-}
-
 @theme inline {
   --color-bronze: var(--bronze);
   --color-silver: var(--silver);

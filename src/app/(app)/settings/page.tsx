@@ -86,10 +86,11 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
   const stats = (run?.stats ?? {}) as { days?: number; nights?: number; activities?: number; warnings?: string[] };
 
   return (
-    <div className="space-y-4">
+    // Laptops: cards flow into two balanced columns.
+    <div className="space-y-4 lg:columns-2 lg:gap-5 lg:space-y-0 lg:[&>*]:mb-5 [&>*]:break-inside-avoid">
       {syncing && <AutoRefresh />}
       {sp.welcome && !connected && !appleConnected && (
-        <section className="relative overflow-hidden rounded-3xl p-5 text-white shadow-lg shadow-accent/20" style={{ background: GAME_GRADIENT }}>
+        <section className="relative overflow-hidden rounded-3xl p-5 text-white shadow-lg shadow-accent/20 lg:[column-span:all]" style={{ background: GAME_GRADIENT }}>
           <Bubbles />
           <div className="relative">
             <h2 className="text-xl font-bold">Добро пожаловать, {profile.display_name}! 🎉</h2>
@@ -100,7 +101,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
             )}
             <p className="mt-2 text-sm text-white/90">Остался один шаг: подключите часы ниже. Подойдут Apple Watch (есть бесплатный способ) или Garmin. А ещё добавьте своё фото, чтобы друзья видели вас в рейтинге.</p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <a href="#apple" className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-accent-ink">
+              <a href="#apple" className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-[#3b4fd8]">
                 У меня Apple Watch
               </a>
               <a href="#garmin" className="rounded-full bg-white/20 px-3 py-1.5 text-sm font-semibold">

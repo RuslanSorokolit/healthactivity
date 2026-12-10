@@ -93,7 +93,7 @@ async function Plan() {
 
   if (!active) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-4 lg:max-w-3xl">
         {header}
         {status}
         {!generating && <PlanIntro aiReady={hasAiKey()} />}
@@ -158,14 +158,16 @@ async function Plan() {
   const dataDays = learnStats.data_days ?? 0;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 lg:space-y-5">
       {header}
       {status}
 
+      {/* Laptops: cards flow into two balanced columns. */}
+      <div className="space-y-4 lg:columns-2 lg:gap-5 lg:space-y-0 lg:[&>*]:mb-5 [&>*]:break-inside-avoid">
       {/* The plan at a glance */}
       <Card>
-        <p className="text-xs font-medium uppercase tracking-wide text-ink-2">Ваш план</p>
-        <h2 className="mt-1 text-lg font-semibold leading-snug">{content?.title ?? GOAL_LABELS[active.goal].title}</h2>
+        <p className="text-xs font-bold uppercase tracking-[0.08em] text-accent-ink">Ваш план</p>
+        <h2 className="mt-1 text-xl font-bold leading-snug tracking-tight">{content?.title ?? GOAL_LABELS[active.goal].title}</h2>
         {content?.summary && <p className="mt-2 text-[15px] leading-relaxed">{content.summary}</p>}
 
         <div className="mt-4 grid grid-cols-3 gap-2">
@@ -186,7 +188,7 @@ async function Plan() {
                 <ChevronRight aria-hidden className="size-4" />
               </span>
             </div>
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-good/15">
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/[0.07]">
               <div className="h-full rounded-full bg-good transition-[width] duration-700" style={{ width: `${Math.round((progress ?? 0) * 100)}%` }} />
             </div>
             <p className="mt-1.5 text-xs text-ink-2">
@@ -255,7 +257,7 @@ async function Plan() {
                 {dataDays} из {MIN_LEARN_DAYS} дней
               </span>
             </div>
-            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-accent-wash">
+            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/[0.07]">
               <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, (dataDays / MIN_LEARN_DAYS) * 100)}%` }} />
             </div>
             <p className="mt-1.5 text-xs text-ink-2">
@@ -347,6 +349,8 @@ async function Plan() {
         </div>
         <AdviceFeedback date={today} section="plan" initial={fb.get(`plan:${today}`) ?? null} label="План вам подходит?" className="mt-3" />
       </Card>
+
+      </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 px-1 pb-2 text-xs text-ink-3">
         <span>

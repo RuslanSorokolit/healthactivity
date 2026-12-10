@@ -7,7 +7,8 @@ import { dailyWeights, loadWeights } from "@/lib/data/days";
 import { projectedDate, smoothed, weeklyTrend } from "@/lib/metrics/weight";
 import { addDays, dateRange, formatDayRu, shortDateRu } from "@/lib/utils/dates";
 import { round } from "@/lib/utils/num";
-import { Card, PageHeader, PageSkeleton, Stat } from "@/components/ui";
+import { Card, PageHeader, PageSkeleton, Split, Stat } from "@/components/ui";
+import { METRIC_COLORS } from "@/lib/metric-colors";
 import { LineBandChart } from "@/components/charts";
 import { ClearGoalButton, DeleteWeightButton, GoalForm, WeightForm } from "./body-client";
 import { ProgressPhotos, type ProgressPhoto } from "./progress-photos";
@@ -70,7 +71,52 @@ async function Body() {
   const bmi = latest && profile.height_cm ? latest.weight_kg / (Number(profile.height_cm) / 100) ** 2 : null;
 
   return (
-    <div className="space-y-4">
+    <Split
+      aside={
+        <>
+          <Card title="Цель" action={goal ? <ClearGoalButton /> : undefined}>
+            {goal && latest && (
+              <div className="mb-4 space-y-2">
+                <p className="text-[15px]">
+                  {kg(goal.target_value)}
+                  {goal.target_date && <> к {formatDayRu(goal.target_date)}</>}
+                  <span className="text-ink-2"> · осталось {kg(Math.abs(latest.weight_kg - goal.target_value))}</span>
+                </p>
+                {progress != null && (
+                  <div className="h-2 overflow-hidden rounded-full bg-white/[0.07]" role="img" aria-label={`Пройдено ${Math.round(progress * 100)}% пути к цели`}>
+                    <div className="h-full rounded-full bg-[linear-gradient(90deg,var(--m-weight),var(--accent))]" style={{ width: `${Math.max(2, progress * 100)}%` }} />
+                  </div>
+                )}
+                <p className="text-sm text-ink-2">
+                  {goal.rate_per_week != null && <>Нужный темп {signed(goal.rate_per_week)} кг в неделю. </>}
+                  {projected ? <>При текущем темпе цель будет примерно {formatDayRu(projected)}.</> : trend != null ? <>Текущий темп пока не ведёт к цели.</> : <>Прогноз появится после 4 записей за неделю или больше.</>}
+                </p>
+              </div>
+            )}
+            <GoalForm current={goal ? { target: goal.target_value, target_date: goal.target_date } : null} />
+            <p className="mt-2 text-xs text-ink-2">Claude учитывает цель в утреннем совете: калории и белок на день.</p>
+          </Card>
+          {points.length > 0 && (
+            <Card title="Записи">
+              <ul className="divide-y divide-line lg:max-h-[560px] lg:overflow-y-auto lg:pr-1">
+                {[...points].reverse().slice(0, 30).map((p) => (
+                  <li key={p.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                    <span className="tabular">{shortDateRu(p.date)}</span>
+                    <span className="flex-1 font-medium">
+                      {kg(p.weight_kg, 2)}
+                      {p.body_fat_pct != null && <span className="ml-2 font-normal text-ink-2">жир {p.body_fat_pct}%</span>}
+                      {p.waist_cm != null && <span className="ml-2 font-normal text-ink-2">талия {p.waist_cm} см</span>}
+                      {p.source !== "manual" && <span className="ml-2 font-normal text-ink-2">{p.source === "apple_health" ? "Apple" : "Garmin"}</span>}
+                    </span>
+                    {p.source === "manual" ? <DeleteWeightButton id={p.id} /> : <span className="size-9" />}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </>
+      }
+    >
       <Card title="Записать вес">
         <WeightForm today={today} />
       </Card>
@@ -86,6 +132,7 @@ async function Body() {
           {chart.filter((c) => c.value != null).length >= 2 ? (
             <>
               <LineBandChart
+                color={METRIC_COLORS.weight}
                 data={chart}
                 kind="decimal"
                 unit="кг"
@@ -101,51 +148,10 @@ async function Body() {
         </Card>
       )}
 
-      <Card title="Фото «до и после» 📸" action={<span className="text-xs text-ink-3">видите только вы</span>}>
+      <Card title="Фото «до и после»" action={<span className="pt-0.5 text-xs text-ink-3">видите только вы</span>}>
         <ProgressPhotos photos={photos} today={today} />
       </Card>
 
-      <Card title="Цель" action={goal ? <ClearGoalButton /> : undefined}>
-        {goal && latest && (
-          <div className="mb-4 space-y-2">
-            <p className="text-[15px]">
-              {kg(goal.target_value)}
-              {goal.target_date && <> к {formatDayRu(goal.target_date)}</>}
-              <span className="text-ink-2"> · осталось {kg(Math.abs(latest.weight_kg - goal.target_value))}</span>
-            </p>
-            {progress != null && (
-              <div className="h-2 overflow-hidden rounded-full bg-accent-wash" role="img" aria-label={`Пройдено ${Math.round(progress * 100)}% пути к цели`}>
-                <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(2, progress * 100)}%` }} />
-              </div>
-            )}
-            <p className="text-sm text-ink-2">
-              {goal.rate_per_week != null && <>Нужный темп {signed(goal.rate_per_week)} кг в неделю. </>}
-              {projected ? <>При текущем темпе цель будет примерно {formatDayRu(projected)}.</> : trend != null ? <>Текущий темп пока не ведёт к цели.</> : <>Прогноз появится после 4 записей за неделю или больше.</>}
-            </p>
-          </div>
-        )}
-        <GoalForm current={goal ? { target: goal.target_value, target_date: goal.target_date } : null} />
-        <p className="mt-2 text-xs text-ink-2">Claude учитывает цель в утреннем совете: калории и белок на день.</p>
-      </Card>
-
-      {points.length > 0 && (
-        <Card title="Записи">
-          <ul className="divide-y divide-line">
-            {[...points].reverse().slice(0, 30).map((p) => (
-              <li key={p.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                <span className="tabular">{shortDateRu(p.date)}</span>
-                <span className="flex-1 font-medium">
-                  {kg(p.weight_kg, 2)}
-                  {p.body_fat_pct != null && <span className="ml-2 font-normal text-ink-2">жир {p.body_fat_pct}%</span>}
-                  {p.waist_cm != null && <span className="ml-2 font-normal text-ink-2">талия {p.waist_cm} см</span>}
-                  {p.source !== "manual" && <span className="ml-2 font-normal text-ink-2">{p.source === "apple_health" ? "Apple" : "Garmin"}</span>}
-                </span>
-                {p.source === "manual" ? <DeleteWeightButton id={p.id} /> : <span className="size-9" />}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-    </div>
+    </Split>
   );
 }

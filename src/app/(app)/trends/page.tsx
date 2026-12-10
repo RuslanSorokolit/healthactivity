@@ -10,6 +10,7 @@ import { addDays, dateRange, formatMinutes, shortDateRu } from "@/lib/utils/date
 import { fmt, mean, round } from "@/lib/utils/num";
 import { Card, PageHeader, PageSkeleton } from "@/components/ui";
 import { ColumnChart, LineBandChart, type SeriesPoint } from "@/components/charts";
+import { METRIC_COLORS as M } from "@/lib/metric-colors";
 
 export const metadata: Metadata = { title: "Тренды" };
 
@@ -29,13 +30,13 @@ export default function TrendsPage({ searchParams }: PageProps<"/trends">) {
 
 function RangePicker({ value }: { value: Range }) {
   return (
-    <nav aria-label="Период" className="mb-4 inline-flex rounded-xl border border-line bg-surface p-1">
+    <nav aria-label="Период" className="mb-4 inline-flex rounded-2xl border border-line bg-surface-2 p-1 lg:mb-5">
       {RANGES.map((r) => (
         <Link
           key={r}
           href={`/trends?range=${r}`}
           aria-current={r === value ? "page" : undefined}
-          className={clsx("rounded-lg px-4 py-1.5 text-sm", r === value ? "bg-accent text-white" : "text-ink-2 hover:bg-surface-2")}
+          className={clsx("rounded-xl px-4 py-2 text-sm font-semibold transition-colors", r === value ? "bg-white/[0.1] text-ink" : "text-ink-2 hover:text-ink")}
         >
           {r} дней
         </Link>
@@ -85,7 +86,7 @@ function DataTable({ rows, columns }: { rows: string[]; columns: Array<{ title: 
       <summary className="cursor-pointer text-xs text-ink-2">Таблица</summary>
       <div className="mt-2 max-h-64 overflow-auto">
         <table className="tabular w-full text-left text-xs">
-          <thead className="sticky top-0 bg-surface text-ink-2">
+          <thead className="sticky top-0 bg-surface-2 text-ink-2">
             <tr>
               <th className="py-1 pr-3 font-normal">Дата</th>
               {columns.map((c) => (
@@ -183,33 +184,35 @@ async function Trends({ searchParams }: { searchParams: PageProps<"/trends">["se
   return (
     <>
       <RangePicker value={range} />
-      <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <Tile label="Готовность, среднее" value={fmt(avg.readiness)} delta={<Delta now={avg.readiness} prev={prev.readiness} goodWhenUp />} />
-          <Tile label="Сон, среднее" value={formatMinutes(avg.sleep)} delta={<Delta now={avg.sleep} prev={prev.sleep} goodWhenUp unit=" мин" />} />
-          <Tile label="HRV, среднее" value={avg.hrv != null ? `${fmt(avg.hrv)} мс` : "—"} delta={<Delta now={avg.hrv} prev={prev.hrv} goodWhenUp unit=" мс" />} />
-          <Tile label="Пульс покоя, среднее" value={avg.rhr != null ? `${fmt(avg.rhr)} уд/мин` : "—"} delta={<Delta now={avg.rhr} prev={prev.rhr} goodWhenUp={false} />} />
-          <Tile label="Шаги в день" value={fmt(avg.steps)} delta={<Delta now={avg.steps} prev={prev.steps} goodWhenUp />} />
-          <Tile label="Тренировок" value={String(workouts.length)} delta={<Delta now={workouts.length} prev={prevWorkouts.length} goodWhenUp />} />
+      <div className="space-y-4 lg:space-y-5">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6 lg:gap-3">
+          <Tile color={M.readiness} label="Готовность, среднее" value={fmt(avg.readiness)} delta={<Delta now={avg.readiness} prev={prev.readiness} goodWhenUp />} />
+          <Tile color={M.sleep} label="Сон, среднее" value={formatMinutes(avg.sleep)} delta={<Delta now={avg.sleep} prev={prev.sleep} goodWhenUp unit=" мин" />} />
+          <Tile color={M.hrv} label="HRV, среднее" value={avg.hrv != null ? `${fmt(avg.hrv)} мс` : "—"} delta={<Delta now={avg.hrv} prev={prev.hrv} goodWhenUp unit=" мс" />} />
+          <Tile color={M.heart} label="Пульс покоя, среднее" value={avg.rhr != null ? `${fmt(avg.rhr)} уд/мин` : "—"} delta={<Delta now={avg.rhr} prev={prev.rhr} goodWhenUp={false} />} />
+          <Tile color={M.steps} label="Шаги в день" value={fmt(avg.steps)} delta={<Delta now={avg.steps} prev={prev.steps} goodWhenUp />} />
+          <Tile color={M.train} label="Тренировок" value={String(workouts.length)} delta={<Delta now={workouts.length} prev={prevWorkouts.length} goodWhenUp />} />
         </div>
 
-        <Card title="Готовность, баллы">
-          <LineBandChart data={readiness} domain={[0, 100]} label="Готовность по дням" />
+        <div className="grid items-start gap-4 lg:grid-cols-2 lg:gap-5">
+        <Card title={<ChartTitle color={M.readiness}>{"Готовность, баллы"}</ChartTitle>}>
+          <LineBandChart color={M.readiness} data={readiness} domain={[0, 100]} label="Готовность по дням" />
           <DataTable rows={dates} columns={[{ title: "Готовность", values: toMap(readiness, (v) => String(v)) }]} />
         </Card>
 
-        <Card title="Вариабельность пульса (HRV) за ночь, мс">
-          <LineBandChart data={hrv} unit="мс" label="HRV по ночам" />
+        <Card title={<ChartTitle color={M.hrv}>{"Вариабельность пульса (HRV) за ночь, мс"}</ChartTitle>}>
+          <LineBandChart color={M.hrv} data={hrv} unit="мс" label="HRV по ночам" />
           <DataTable rows={dates} columns={[{ title: "HRV, мс", values: toMap(hrv, (v) => String(Math.round(v))) }]} />
         </Card>
 
-        <Card title="Пульс покоя, уд/мин">
-          <LineBandChart data={rhr} unit="уд/мин" label="Пульс покоя по дням" />
+        <Card title={<ChartTitle color={M.heart}>{"Пульс покоя, уд/мин"}</ChartTitle>}>
+          <LineBandChart color={M.heart} data={rhr} unit="уд/мин" label="Пульс покоя по дням" />
           <DataTable rows={dates} columns={[{ title: "Пульс покоя", values: toMap(rhr, (v) => String(v)) }]} />
         </Card>
 
-        <Card title="Сон за ночь, часы">
+        <Card title={<ChartTitle color={M.sleep}>{"Сон за ночь, часы"}</ChartTitle>}>
           <ColumnChart
+            color={M.sleep}
             data={sleep}
             kind="minutes"
             scale={60}
@@ -220,13 +223,13 @@ async function Trends({ searchParams }: { searchParams: PageProps<"/trends">["se
           <DataTable rows={dates} columns={[{ title: "Сон", values: toMap(sleep, (v) => formatMinutes(v)) }]} />
         </Card>
 
-        <Card title="Шаги за день">
-          <ColumnChart data={steps} reference={stepGoal} referenceLabel={stepGoal ? `цель ${fmt(stepGoal)}` : undefined} label="Шаги по дням" />
+        <Card title={<ChartTitle color={M.steps}>{"Шаги за день"}</ChartTitle>}>
+          <ColumnChart color={M.steps} data={steps} reference={stepGoal} referenceLabel={stepGoal ? `цель ${fmt(stepGoal)}` : undefined} label="Шаги по дням" />
           <DataTable rows={dates} columns={[{ title: "Шаги", values: toMap(steps, (v) => fmt(v)) }]} />
         </Card>
 
-        <Card title="Тренировочная нагрузка за день">
-          <ColumnChart data={load} label="Нагрузка тренировок по дням" />
+        <Card title={<ChartTitle color={M.train}>{"Тренировочная нагрузка за день"}</ChartTitle>}>
+          <ColumnChart color={M.train} data={load} label="Нагрузка тренировок по дням" />
           <p className="mt-2 text-xs text-ink-2">Нагрузка Garmin (EPOC), а если её нет, то по пульсовым зонам и длительности.</p>
           <DataTable
             rows={dates}
@@ -248,26 +251,39 @@ async function Trends({ searchParams }: { searchParams: PageProps<"/trends">["se
           />
         </Card>
 
-        <Card title="Body Battery утром">
-          <LineBandChart data={bb} domain={[0, 100]} label="Body Battery утром по дням" />
+        <Card title={<ChartTitle color={M.battery}>{"Body Battery утром"}</ChartTitle>}>
+          <LineBandChart color={M.battery} data={bb} domain={[0, 100]} label="Body Battery утром по дням" />
           <DataTable rows={dates} columns={[{ title: "Body Battery", values: toMap(bb, (v) => String(v)) }]} />
         </Card>
 
-        <Card title="Средний стресс за день">
-          <LineBandChart data={stress} domain={[0, 100]} label="Средний стресс по дням" />
+        <Card title={<ChartTitle color={M.stress}>{"Средний стресс за день"}</ChartTitle>}>
+          <LineBandChart color={M.stress} data={stress} domain={[0, 100]} label="Средний стресс по дням" />
           <DataTable rows={dates} columns={[{ title: "Стресс", values: toMap(stress, (v) => String(v)) }]} />
         </Card>
+        </div>
       </div>
     </>
   );
 }
 
-function Tile({ label, value, delta }: { label: string; value: string; delta?: React.ReactNode }) {
+function Tile({ label, value, delta, color }: { label: string; value: string; delta?: React.ReactNode; color: string }) {
   return (
-    <div className="rounded-2xl border border-line bg-surface px-3 py-3">
-      <div className="text-xs text-ink-2">{label}</div>
-      <div className="mt-0.5 text-xl font-semibold">{value}</div>
+    <div className="card rounded-2xl px-3.5 py-3">
+      <div className="flex items-center gap-1.5 text-xs font-medium text-ink-2">
+        <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ background: color }} />
+        <span className="truncate">{label}</span>
+      </div>
+      <div className="tabular mt-1 text-xl font-bold tracking-tight">{value}</div>
       <div className="mt-0.5 min-h-4">{delta}</div>
     </div>
+  );
+}
+
+function ChartTitle({ color, children }: { color: string; children: React.ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: color, boxShadow: `0 0 10px ${color}` }} />
+      {children}
+    </span>
   );
 }

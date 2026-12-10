@@ -94,7 +94,7 @@ export function WeekView({ weeks }: { weeks: Array<{ label: string; days: WeekDa
 function StateDot({ state }: { state: SessionState | null }) {
   if (state === "done")
     return (
-      <span className="flex size-4 items-center justify-center rounded-full bg-good text-white">
+      <span className="flex size-4 items-center justify-center rounded-full bg-good text-on-accent">
         <Check aria-hidden className="size-3" strokeWidth={3} />
       </span>
     );

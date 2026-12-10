@@ -13,7 +13,7 @@ const TABS = [
 export function GameTabs() {
   const path = usePathname();
   return (
-    <nav aria-label="Разделы игры" className="mb-4 grid grid-cols-3 rounded-xl border border-line bg-surface p-1">
+    <nav aria-label="Разделы игры" className="mb-4 grid grid-cols-3 rounded-2xl border border-line bg-surface-2 p-1 lg:mb-5 lg:max-w-md">
       {TABS.map((t) => {
         const active = t.href === "/game" ? path === "/game" : path.startsWith(t.href);
         return (
@@ -21,7 +21,7 @@ export function GameTabs() {
             key={t.href}
             href={t.href}
             aria-current={active ? "page" : undefined}
-            className={clsx("rounded-lg py-1.5 text-center text-sm", active ? "bg-accent font-medium text-white" : "text-ink-2 hover:bg-surface-2")}
+            className={clsx("rounded-xl py-2 text-center text-sm font-semibold transition-colors", active ? "bg-white/[0.1] text-ink" : "text-ink-2 hover:text-ink")}
           >
             {t.label}
           </Link>

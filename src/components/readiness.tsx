@@ -1,5 +1,7 @@
 import clsx from "clsx";
-import { CircleCheck, CircleAlert, CircleMinus, CircleHelp } from "lucide-react";
+import type { ReactNode } from "react";
+import { ChevronDown, CircleCheck, CircleAlert, CircleMinus, CircleHelp, type LucideIcon } from "lucide-react";
+import { IconChip } from "@/components/ui";
 import type { ReadinessComponent } from "@/lib/metrics/readiness";
 import { readinessLabel } from "@/lib/metrics/readiness";
 import { formatMinutes } from "@/lib/utils/dates";
@@ -15,33 +17,164 @@ export function toneOf(score: number | null) {
   return readinessLabel(score).tone;
 }
 
-/** Ring meter: the arc carries the score; the track is the same hue, faint. */
-export function ReadinessRing({ score, size = 132 }: { score: number | null; size?: number }) {
+/** Arc colors per tone: a soft gradient along the ring, and a glow of the same hue behind it. */
+const RING: Record<keyof typeof TONE, { stops: string[]; glow: string }> = {
+  good: { stops: ["#22d3ee", "#3ddc97", "#a3e635"], glow: "rgba(61, 220, 151, 0.38)" },
+  ok: { stops: ["#fde047", "#fbbf24", "#fb923c"], glow: "rgba(251, 191, 36, 0.32)" },
+  low: { stops: ["#fb923c", "#f87171", "#f43f5e"], glow: "rgba(248, 113, 113, 0.32)" },
+  none: { stops: ["#3a414d", "#3a414d"], glow: "transparent" },
+};
+
+/** Ring meter: the arc carries the score in the tone's gradient; the track is a faint line. */
+export function ReadinessRing({ score, size = 132, label = "из 100" }: { score: number | null; size?: number; label?: string }) {
   const { text, tone } = readinessLabel(score);
-  const { color } = TONE[tone];
-  const stroke = 10;
+  const ring = RING[tone];
+  const stroke = Math.max(10, Math.round(size * 0.08));
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const frac = score == null ? 0 : Math.max(0.02, Math.min(1, score / 100));
+  const id = `ring-${tone}-${size}`;
+  const big = size >= 150;
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }} role="img" aria-label={`Готовность ${score ?? "нет данных"} из 100: ${text}`}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeOpacity={0.16} strokeWidth={stroke} />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke={color}
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={`${frac * c} ${c}`}
-        />
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90" style={{ filter: `drop-shadow(0 0 ${Math.round(size / 10)}px ${ring.glow})` }}>
+        <defs>
+          <linearGradient id={id} x1="0" y1="1" x2="1" y2="0">
+            {ring.stops.map((c, i) => (
+              <stop key={i} offset={`${(i / (ring.stops.length - 1)) * 100}%`} stopColor={c} />
+            ))}
+          </linearGradient>
+        </defs>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--line-2)" strokeOpacity={0.6} strokeWidth={stroke} />
+        {score != null && (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            fill="none"
+            stroke={`url(#${id})`}
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            strokeDasharray={`${frac * c} ${c}`}
+          />
+        )}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-4xl font-semibold leading-none">{score ?? "—"}</span>
-        <span className="mt-1 text-xs text-ink-2">из 100</span>
+        <span className={clsx("tabular font-bold leading-none tracking-tighter", big ? "text-[56px] lg:text-[64px]" : "text-4xl")}>{score ?? "—"}</span>
+        <span className={clsx("mt-1 font-semibold uppercase tracking-[0.1em] text-ink-2", big ? "text-[11px]" : "text-[10px]")}>{label}</span>
       </div>
+    </div>
+  );
+}
+
+const TONE_WORD = {
+  good: "Хорошее восстановление",
+  ok: "Среднее восстановление",
+  low: "Слабое восстановление",
+  none: "Нет данных",
+} as const;
+
+const TONE_HINT = {
+  good: "Организм восстановился: можно тренироваться в полную силу.",
+  ok: "Восстановление среднее: тренируйтесь умеренно, без рекордов.",
+  low: "Телу нужен отдых: лёгкая активность, сон и вода.",
+  none: "",
+} as const;
+
+export interface Vital {
+  key: string;
+  label: string;
+  value: ReactNode;
+  unit?: string;
+  /** Short comparison with the personal norm, e.g. "выше нормы". */
+  trend?: string | null;
+  trendTone?: "good" | "ok" | "low" | null;
+  color: string;
+  icon: LucideIcon;
+}
+
+/**
+ * The top of "Сегодня": the readiness ring, what it means today, and the four numbers it is made of.
+ * On phones everything stacks and centers; on laptops it is one wide row.
+ */
+export function ReadinessHero({
+  score,
+  components,
+  dayType,
+  note,
+  vitals,
+}: {
+  score: number | null;
+  components: ReadinessComponent[];
+  dayType?: string | null;
+  /** Status text that replaces the usual hint (no data yet, calibrating…). */
+  note?: ReactNode;
+  vitals: Vital[];
+}) {
+  const { text, tone } = readinessLabel(score);
+  return (
+    <section className="hero-card relative overflow-hidden rounded-[28px] p-5 sm:p-6 lg:grid lg:grid-cols-[auto_minmax(0,1fr)_minmax(340px,400px)] lg:items-center lg:gap-9 lg:p-8">
+      <div className="flex justify-center">
+        <ReadinessRing score={score} size={176} label="готовность" />
+      </div>
+      <div className="mt-4 text-center lg:mt-0 lg:text-left">
+        <div className="inline-flex items-center gap-2 text-[13px] font-semibold" style={{ color: TONE[tone].color }}>
+          <span aria-hidden className="size-2 rounded-full bg-current shadow-[0_0_0_4px_color-mix(in_srgb,currentColor_20%,transparent)]" />
+          {TONE_WORD[tone]}
+        </div>
+        <h2 className="mt-1.5 text-2xl font-bold tracking-tight lg:text-[30px] lg:leading-tight">{score == null ? "Ждём данные с часов" : text}</h2>
+        <div className="mt-1.5 text-[15px] leading-relaxed text-ink-2">{note ?? TONE_HINT[tone]}</div>
+        {(dayType || components.length > 0) && (
+          <details className="group mt-3">
+            <summary className="flex cursor-pointer list-none flex-wrap items-center justify-center gap-2 lg:justify-start [&::-webkit-details-marker]:hidden">
+              {dayType && <span className="inline-flex h-8 items-center rounded-full bg-surface-3 px-3 text-[13px] font-semibold">{dayType}</span>}
+              {components.length > 0 && (
+                <span className="inline-flex h-8 items-center gap-1 px-1.5 text-[13px] font-semibold text-accent-ink">
+                  <span className="group-open:hidden">Из чего складывается</span>
+                  <span className="hidden group-open:inline">Скрыть</span>
+                  <ChevronDown aria-hidden className="size-4 transition-transform group-open:rotate-180" />
+                </span>
+              )}
+            </summary>
+            {components.length > 0 && (
+              <div className="mt-3 rounded-2xl border border-line bg-surface-2 px-3.5 py-1 text-left">
+                <ReadinessComponents components={components} />
+              </div>
+            )}
+          </details>
+        )}
+      </div>
+      {vitals.length > 0 && (
+        <div className="mt-5 grid grid-cols-2 gap-2.5 lg:mt-0 lg:gap-3">
+          {vitals.map((v) => (
+            <VitalTile key={v.key} vital={v} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function VitalTile({ vital: v }: { vital: Vital }) {
+  const Icon = v.icon;
+  const trendColor = v.trendTone ? TONE[v.trendTone].color : "var(--ink-2)";
+  return (
+    <div className="min-w-0 rounded-2xl border border-line bg-surface-2/80 px-3.5 py-3">
+      <div className="flex items-center gap-2 text-[13px] font-medium text-ink-2">
+        <IconChip color={v.color} size="sm">
+          <Icon strokeWidth={2.2} />
+        </IconChip>
+        <span className="truncate">{v.label}</span>
+      </div>
+      <div className="mt-2 flex items-baseline gap-1">
+        <span className="tabular text-[26px] font-bold leading-none tracking-tight">{v.value}</span>
+        {v.unit && <span className="text-[13px] font-medium text-ink-2">{v.unit}</span>}
+      </div>
+      {v.trend && (
+        <div className="mt-1.5 truncate text-xs font-semibold" style={{ color: trendColor }}>
+          {v.trend}
+        </div>
+      )}
     </div>
   );
 }
