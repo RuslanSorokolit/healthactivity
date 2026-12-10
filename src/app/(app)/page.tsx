@@ -43,7 +43,7 @@ const DAY_TYPE: Record<Recommendation["day_type"], string> = {
 
 async function Today() {
   const { supabase, userId, profile, today } = await requireUser();
-  const [connRes, runRes, scoreRes, recRes, days, mealsRes, checkinRes, statsRes, pointsRes, sessionRes, planRes, fbRes, learnRes] = await Promise.all([
+  const [connRes, runRes, scoreRes, recRes, days, mealsRes, checkinRes, statsRes, pointsRes, sessionRes, planRes, fbRes, learnRes, focusRes] = await Promise.all([
     supabase.from("source_connections").select("source, status, last_success_at, last_error, key_expires_on").eq("user_id", userId),
     supabase.from("sync_runs").select("status, trigger, started_at").eq("user_id", userId).order("started_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("daily_scores").select("readiness, calibrating, components, load").eq("user_id", userId).eq("date", today).maybeSingle(),
@@ -57,6 +57,7 @@ async function Today() {
     supabase.from("plans").select("id, status").eq("user_id", userId).in("status", ["active", "generating"]).limit(1),
     supabase.from("advice_feedback").select("section, vote, reason").eq("user_id", userId).eq("date", today),
     supabase.from("learning").select("targets").eq("user_id", userId).maybeSingle(),
+    supabase.from("focus_sessions").select("id").eq("user_id", userId).eq("status", "running").maybeSingle(),
   ]);
 
   const conns = connRes.data ?? [];
@@ -218,6 +219,17 @@ async function Today() {
             </Section>
             <Section icon={<Brain className="size-4" />} title={`Фокус: ${content.focus.best_window}`} footer={feedback("focus")}>
               <p className="text-sm">{content.focus.advice}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Link href="/focus#timer" className="rounded-full border border-line bg-surface px-3 py-1.5 text-sm font-medium">
+                  {focusRes.data ? "⏱ Идёт фокус" : "⏱ Таймер фокуса"}
+                </Link>
+                <Link href="/focus?test=1" className="rounded-full border border-line bg-surface px-3 py-1.5 text-sm font-medium">
+                  ⚡ Тест реакции
+                </Link>
+                <Link href="/focus" className="rounded-full px-2 py-1.5 text-sm text-accent-ink">
+                  Голова сегодня →
+                </Link>
+              </div>
             </Section>
           </div>
 

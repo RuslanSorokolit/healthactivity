@@ -83,7 +83,7 @@ export async function updateGame(db: Db, userId: string, opts: { from?: string }
   if (from > today) from = today;
 
   // 1. Facts and points for the window.
-  const [days, activities, meals, recs, checkins, weights, scores, learning, marked] = await Promise.all([
+  const [days, activities, meals, recs, checkins, weights, scores, learning, marked, focus, tests] = await Promise.all([
     loadDays(db, userId, from, today),
     must(
       db.from("activities").select("id, local_date, type, name, duration_s, distance_m, kcal, start_at").eq("user_id", userId).gte("local_date", from).lte("local_date", today),
@@ -105,6 +105,8 @@ export async function updateGame(db: Db, userId: string, opts: { from?: string }
       db.from("plan_sessions").select("date, duration_min, kind").eq("user_id", userId).eq("mark", "done").gte("date", from).lte("date", today),
       "plan_sessions",
     ),
+    must(db.from("focus_sessions").select("date, actual_min").eq("user_id", userId).eq("status", "done").gte("date", from).lte("date", today), "focus_sessions"),
+    must(db.from("brain_tests").select("date").eq("user_id", userId).gte("date", from).lte("date", today), "brain_tests"),
   ]);
   const targets = ((learning as { targets?: Targets } | null)?.targets ?? null) as Targets | null;
 
@@ -122,6 +124,8 @@ export async function updateGame(db: Db, userId: string, opts: { from?: string }
     scores: scores ?? [],
     stepGoalOn: (date) => stepGoalOn(date, targets),
     markedSessions: (marked ?? []).map((m) => ({ date: m.date, duration_min: Number(m.duration_min), kind: m.kind })),
+    focusSessions: (focus ?? []).map((s) => ({ date: s.date, actual_min: s.actual_min != null ? Number(s.actual_min) : null })),
+    brainTestDates: (tests ?? []).map((t) => t.date),
   });
   const computed = facts.map((f) => ({ facts: f, pts: dayPoints(f) }));
   const nowIso = new Date().toISOString();

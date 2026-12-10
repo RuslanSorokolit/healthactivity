@@ -3,12 +3,14 @@
 import clsx from "clsx";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChartLine, ClipboardList, HeartPulse, Scale, Settings, Trophy, Utensils } from "lucide-react";
+import { Brain, ChartLine, ClipboardList, HeartPulse, Scale, Settings, Trophy, Utensils } from "lucide-react";
 
 const ITEMS = [
-  { href: "/", label: "Сегодня", icon: HeartPulse, tab: true },
+  // On phones "Фокус" opens from the focus section of "Сегодня", so that tab lights up there.
+  { href: "/", label: "Сегодня", icon: HeartPulse, tab: true, also: "/focus" },
   // On phones "Вес" opens from the plan (the weight goal card), so "План" lights up there too.
   { href: "/plan", label: "План", icon: ClipboardList, tab: true, also: "/body" },
+  { href: "/focus", label: "Фокус", icon: Brain, tab: false },
   { href: "/food", label: "Еда", icon: Utensils, tab: true },
   { href: "/trends", label: "Тренды", icon: ChartLine, tab: true },
   { href: "/body", label: "Вес", icon: Scale, tab: false },

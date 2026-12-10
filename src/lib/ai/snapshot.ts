@@ -51,6 +51,8 @@ export interface SnapshotInput {
   plan?: unknown;
   /** How the person responds to advice, personal patterns and adapted targets. */
   learning?: unknown;
+  /** Brain state, the day's focus windows, reaction tests and focus sessions. */
+  brain?: unknown;
 }
 
 const r0 = (v: number | null | undefined) => (v == null ? null : Math.round(v));
@@ -215,5 +217,6 @@ export function buildSnapshot(input: SnapshotInput) {
     checkin: input.checkin ?? null,
     plan: input.plan ?? null,
     learning: input.learning ?? null,
+    brain: input.brain ?? null,
   };
 }

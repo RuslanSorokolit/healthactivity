@@ -5,7 +5,7 @@
  */
 import type { DayRecord } from "../data/days";
 import { activityLoad, type LoadActivity } from "../metrics/load";
-import { addDays, localTimeOf, plural, weekdayIndex } from "../utils/dates";
+import { addDays, formatMinutes, localTimeOf, plural, weekdayIndex } from "../utils/dates";
 import { mean, round, stdev } from "../utils/num";
 
 export interface LearnDay {
@@ -28,6 +28,16 @@ export interface LearnDay {
   focus: number | null;
   /** Local hour of the last meal logged that day (decimal). */
   last_meal_hour: number | null;
+  /** Median reaction time of the day's first test, ms (one kind of screen only). */
+  reaction_ms: number | null;
+  /** Deep-work minutes from focus sessions. */
+  focus_min: number;
+  /** Average rating of the day's focus sessions, 1–5. */
+  focus_rating: number | null;
+  /** Brain habits from the check-in (null = not answered). */
+  caffeine_late: boolean | null;
+  morning_light: boolean | null;
+  breath: boolean | null;
 }
 
 export interface LearnInput {
@@ -35,10 +45,17 @@ export interface LearnInput {
   timezone: string;
   days: DayRecord[];
   activities: Array<LoadActivity & { start_at: string | null }>;
-  checkins: Array<{ date: string; energy?: number | null; mood?: number | null; focus?: number | null }>;
+  checkins: Array<{ date: string; energy?: number | null; mood?: number | null; focus?: number | null; habits?: unknown }>;
   meals: Array<{ local_date: string; eaten_at: string; status: string }>;
   scores: Array<{ date: string; readiness: number | null }>;
+  brainTests?: Array<{ date: string; taken_at: string; device: string; median_ms: number }>;
+  focusSessions?: Array<{ date: string; status: string; actual_min: number | null; rating: number | null }>;
 }
+
+const habit = (habits: unknown, key: string): boolean | null => {
+  const v = (habits as Record<string, unknown> | null | undefined)?.[key];
+  return typeof v === "boolean" ? v : null;
+};
 
 const hourOf = (tz: string, at: string) => {
   const [h, m] = localTimeOf(tz, at).split(":").map(Number);
@@ -62,6 +79,22 @@ export function buildLearnDays(input: LearnInput): LearnDay[] {
   const dayBy = new Map(input.days.map((d) => [d.date, d]));
   const scoreBy = new Map(input.scores.map((s) => [s.date, s.readiness]));
   const checkinBy = new Map(input.checkins.map((c) => [c.date, c]));
+  // Touch and mouse results differ by tens of ms: learn from the screen used most.
+  const tests = input.brainTests ?? [];
+  const touch = tests.filter((t) => t.device === "touch").length;
+  const device = touch >= tests.length - touch ? "touch" : "mouse";
+  const firstTest = new Map<string, number>();
+  for (const t of [...tests].filter((t) => t.device === device).sort((a, b) => (a.taken_at < b.taken_at ? -1 : 1))) {
+    if (!firstTest.has(t.date)) firstTest.set(t.date, t.median_ms);
+  }
+  const focusBy = new Map<string, { min: number; ratings: number[] }>();
+  for (const f of input.focusSessions ?? []) {
+    if (f.status !== "done") continue;
+    const e = focusBy.get(f.date) ?? { min: 0, ratings: [] };
+    e.min += f.actual_min ?? 0;
+    if (f.rating != null) e.ratings.push(f.rating);
+    focusBy.set(f.date, e);
+  }
   return input.dates.map((date) => {
     const d = dayBy.get(date);
     const acts = input.activities.filter((a) => a.local_date === date && (a.duration_s ?? 0) >= 600);
@@ -85,6 +118,12 @@ export function buildLearnDays(input: LearnInput): LearnDay[] {
       mood: c?.mood ?? null,
       focus: c?.focus ?? null,
       last_meal_hour: meals.length ? Math.max(...meals) : null,
+      reaction_ms: firstTest.get(date) ?? null,
+      focus_min: focusBy.get(date)?.min ?? 0,
+      focus_rating: focusBy.get(date)?.ratings.length ? round(mean(focusBy.get(date)!.ratings)!, 2) : null,
+      caffeine_late: habit(c?.habits, "caffeine_late"),
+      morning_light: habit(c?.habits, "morning_light"),
+      breath: habit(c?.habits, "breath"),
     };
   });
 }
@@ -328,6 +367,74 @@ export function findPatterns(daysIn: LearnDay[], stepGoal: number): FoundInsight
           c,
         );
       }
+    }
+  }
+
+  // 11. Sleep → reaction time and focus quality (brain).
+  {
+    const split = (d: LearnDay) => (d.sleep_min == null ? null : d.sleep_min >= 420 ? true : d.sleep_min < 390 ? false : null);
+    const r = compareGroups(daysIn.map((d) => [split(d), d.reaction_ms]), { minAbs: 15, minEach: 3 });
+    if (r && r.diff < 0) {
+      push(
+        "sleep_reaction",
+        "Выспались — реакция быстрее",
+        `После сна 7+ часов ваша реакция в среднем ${n0(r.meanA)} мс, после сна меньше 6,5 часа — ${n0(r.meanB)} мс. Медленная реакция — честный признак усталости мозга.`,
+        r,
+      );
+    }
+    const q = compareGroups(daysIn.map((d) => [split(d), d.focus_rating]), { minAbs: 0.5, minEach: 3 });
+    if (q && q.diff > 0) {
+      push(
+        "sleep_focus_sessions",
+        "Выспались — глубже работа",
+        `Сессии фокуса после сна 7+ часов вы оцениваете в среднем на ${n1(q.meanA)} из 5, после короткого сна — на ${n1(q.meanB)}.`,
+        q,
+      );
+    }
+  }
+
+  // 12. Brain habits → the night after (score when the tracker gives one, else minutes).
+  const nightAfter = (key: "caffeine_late" | "morning_light", minAbs: number) => {
+    const pairs = (v: (d: LearnDay) => number | null) => daysIn.map((d): [boolean | null, number | null] => [d[key], v(d)]);
+    const byScore = compareGroups(pairs((d) => next(d)?.sleep_score ?? null), { minAbs, minEach: 3 });
+    if (byScore) return { c: byScore, unit: "score" as const };
+    const byMin = compareGroups(pairs((d) => next(d)?.sleep_min ?? null), { minAbs: 15, minEach: 3 });
+    return byMin ? { c: byMin, unit: "min" as const } : null;
+  };
+  const sleepVal = (v: number, unit: "score" | "min") => (unit === "score" ? `оценка сна ${n0(v)}` : `сон ${formatMinutes(v)}`);
+  {
+    const res = nightAfter("caffeine_late", 5);
+    if (res) {
+      const { c, unit } = res;
+      push(
+        "caffeine_sleep",
+        c.diff < 0 ? "Поздний кофеин ухудшает сон" : "Поздний кофеин вашему сну не мешает",
+        `В ночи после кофеина во второй половине дня ${sleepVal(c.meanA, unit)}, без него — ${sleepVal(c.meanB, unit)}.`,
+        c,
+        { unit },
+      );
+    }
+  }
+  {
+    const res = nightAfter("morning_light", 5);
+    if (res && res.c.diff > 0) {
+      const { c, unit } = res;
+      push(
+        "light_sleep",
+        "Утренний свет — лучше сон",
+        `После дней, когда вы утром были на дневном свету, ${sleepVal(c.meanA, unit)}, в остальные — ${sleepVal(c.meanB, unit)}.`,
+        c,
+        { unit },
+      );
+    }
+  }
+
+  // 13. Workout → focus (check-in).
+  {
+    const split = (d: LearnDay) => (d.workout_min >= 20 ? true : d.workout_min === 0 ? false : null);
+    const c = compareGroups(daysIn.map((d) => [split(d), d.focus]), { minAbs: 0.5, minEach: 3 });
+    if (c && c.diff > 0) {
+      push("workout_focus", "Тренировка — яснее голова", `В дни с тренировкой вы оцениваете фокус в среднем на ${n1(c.meanA)} из 5, без неё — на ${n1(c.meanB)}.`, c);
     }
   }
 

@@ -13,6 +13,7 @@ import { GOAL_LABELS } from "../plan/types";
 import type { Profile } from "../sync/run";
 import { addDays, dateRange, daysBetween, weekStart, weekdayShortRu } from "../utils/dates";
 import { mean, round } from "../utils/num";
+import { bestFocusHours, hoursLabel } from "../brain/focus";
 import { buildLearnDays, findPatterns, learnDataDays } from "./patterns";
 import { feedbackSummary, taskStats } from "./stats";
 import { adaptStepGoal, adaptiveTdee, nudgeKcalByTrend, weightTrendKgWeek, type TargetChange, type Targets } from "./targets";
@@ -42,18 +43,22 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
   const from = addDays(today, -WINDOW_DAYS);
   const yesterday = addDays(today, -1);
 
-  const [days, activities, weightsRaw, checkinsRes, mealsRes, scoresRes, recsRes, fbRes, plan, insightsRes] = await Promise.all([
+  const [days, activities, weightsRaw, checkinsRes, mealsRes, scoresRes, recsRes, fbRes, plan, insightsRes, testsRes, focusRes] = await Promise.all([
     loadDays(db, userId, from, today),
     loadActivities(db, userId, from, today),
     loadWeights(db, userId, addDays(today, -90), today),
-    db.from("checkins").select("date, energy, mood, focus").eq("user_id", userId).gte("date", from),
+    db.from("checkins").select("date, energy, mood, focus, habits").eq("user_id", userId).gte("date", from),
     db.from("meals").select("local_date, eaten_at, status, kcal").eq("user_id", userId).gte("local_date", from),
     db.from("daily_scores").select("date, readiness").eq("user_id", userId).gte("date", from),
     db.from("recommendations").select("date, content, task_state").eq("user_id", userId).eq("kind", "daily").gte("date", addDays(today, -28)),
     db.from("advice_feedback").select("date, section, vote, reason, comment").eq("user_id", userId).gte("date", addDays(today, -28)),
     loadActivePlan(db, userId),
     db.from("insights").select("key, status").eq("user_id", userId),
+    db.from("brain_tests").select("date, taken_at, device, median_ms").eq("user_id", userId).gte("date", from),
+    db.from("focus_sessions").select("date, status, actual_min, rating, local_hour").eq("user_id", userId).gte("date", from),
   ]);
+  const tests = testsRes.data ?? [];
+  const focus = (focusRes.data ?? []).map((f) => ({ ...f, local_hour: Number(f.local_hour) }));
   const weights = dailyWeights(weightsRaw);
   const meals = mealsRes.data ?? [];
 
@@ -66,6 +71,8 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
     checkins: checkinsRes.data ?? [],
     meals,
     scores: scoresRes.data ?? [],
+    brainTests: tests,
+    focusSessions: focus,
   });
 
   // 2. Targets.
@@ -124,6 +131,31 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
 
   // 3. Personal patterns.
   const found = findPatterns(learnDays, targets.steps?.value ?? 8000);
+  const best = bestFocusHours(focus.filter((f) => f.date >= addDays(today, -42)));
+  if (best) {
+    found.push({
+      key: "focus_hours",
+      title: `Ваши лучшие часы для фокуса: ${hoursLabel(best)}`,
+      body: `Сессии фокуса с ${hoursLabel(best)} вы оцениваете в среднем на ${String(best.rating).replace(".", ",")} из 5, а в целом — на ${String(best.overall).replace(".", ",")}. Ставьте самую сложную работу на это время.`,
+      strength: round(best.rating - best.overall + 0.5, 2),
+      data: { ...best },
+    });
+    found.sort((a, b) => b.strength - a.strength);
+  }
+  const lastWeekDates = new Set(dateRange(addDays(week, -7), addDays(week, -1)));
+  const brain = {
+    focus_min_last_week: focus.filter((f) => f.status === "done" && lastWeekDates.has(f.date)).reduce((s, f) => s + (f.actual_min ?? 0), 0),
+    focus_avg_rating: (() => {
+      const r = focus.filter((f) => f.status === "done" && f.rating != null && lastWeekDates.has(f.date)).map((f) => f.rating!);
+      return r.length ? round(mean(r)!, 1) : null;
+    })(),
+    reaction_tests_last_week: tests.filter((t) => lastWeekDates.has(t.date)).length,
+    reaction_median_ms_last_week: (() => {
+      const r = tests.filter((t) => lastWeekDates.has(t.date)).map((t) => t.median_ms);
+      return r.length ? Math.round(mean(r)!) : null;
+    })(),
+    best_focus_hours: best ? hoursLabel(best) : null,
+  };
   const known = new Map((insightsRes.data ?? []).map((i) => [i.key as string, i.status as string]));
   if (found.length) {
     const { error } = await db.from("insights").upsert(
@@ -167,6 +199,7 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
           learnStats: { tasks: taskStats(recsRes.data ?? [], today), feedback: feedbackSummary(fbRes.data ?? []) },
           insights: found.slice(0, 6).map((f) => f.body),
           changes,
+          brain,
         });
       } catch (err) {
         review = `error: ${describeAiError(err)}`;
@@ -197,6 +230,7 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
       return v.length ? Math.round(mean(v)!) : null;
     })(),
     patterns: found.length,
+    brain,
     review,
   };
   const { error } = await db.from("learning").upsert({ user_id: userId, week_of: week, stats, targets }, { onConflict: "user_id" });
@@ -219,6 +253,7 @@ async function reviewWeek(
     learnStats: { tasks: ReturnType<typeof taskStats>; feedback: ReturnType<typeof feedbackSummary> };
     insights: string[];
     changes: TargetChange[];
+    brain: Record<string, unknown>;
   },
 ): Promise<string> {
   const { plan, sessions, activities, today, week, remaining } = ctx;
@@ -269,6 +304,7 @@ async function reviewWeek(
       insights: ctx.insights,
       target_changes: ctx.changes.map((c) => c.reason),
     },
+    brain: ctx.brain,
     days_to_plan: upcoming,
   };
 

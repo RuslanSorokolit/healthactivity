@@ -2,7 +2,7 @@
  * Effort points for one day. Every part is measured against the person's own goal
  * (their step goal, their sleep, their plan for the day), so someone who is just
  * starting can out-score a seasoned athlete by sticking to their plan.
- * The maximum is 200; a solid day is about 100.
+ * The maximum is 210; a solid day is about 100.
  */
 import { formatMinutes } from "../utils/dates";
 import { fmt } from "../utils/num";
@@ -27,7 +27,10 @@ export const PART_MAX = {
   protein: 10,
   checkin: 5,
   weight: 5,
+  focus: 10,
 } as const;
+/** A focus session this long counts as a real block of deep work. */
+export const FOCUS_POINTS_MIN = 25;
 
 export function stepGoalOf(f: Pick<DayFacts, "step_goal">): number {
   const g = f.step_goal ?? DEFAULT_STEP_GOAL;
@@ -121,6 +124,16 @@ export function dayPoints(f: DayFacts): DayPoints {
     detail: f.weight_kg != null ? "записано" : "не было",
   });
 
+  const focusMin = f.focus_min ?? 0;
+  const deepWork = focusMin >= FOCUS_POINTS_MIN;
+  parts.push({
+    key: "focus",
+    label: "Фокус и мозг",
+    points: (deepWork ? 5 : 0) + (f.brain_test ? 5 : 0),
+    max: PART_MAX.focus,
+    detail: [focusMin ? `фокус ${formatMinutes(focusMin)}` : null, f.brain_test ? "тест реакции" : null].filter(Boolean).join(" · ") || "не было",
+  });
+
   return {
     date: f.date,
     points: parts.reduce((s, p) => s + p.points, 0),
@@ -139,5 +152,6 @@ export function pointsTips(p: DayPoints): Array<{ key: string; text: string; gai
   if (part("steps").points < 30) tips.push({ key: "steps", text: "Доберите шаги до цели (засчитаются после синхронизации часов)", gain: 30 - part("steps").points });
   if (part("workout").points === 0) tips.push({ key: "workout", text: "Сделайте тренировку от 10 минут", gain: 15 });
   if (part("weight").points === 0) tips.push({ key: "weight", text: "Взвесьтесь утром и запишите вес", gain: PART_MAX.weight });
+  if (part("focus").points < PART_MAX.focus) tips.push({ key: "focus", text: `Сессия фокуса от ${FOCUS_POINTS_MIN} минут или тест реакции в разделе «Фокус»`, gain: 5 });
   return tips;
 }

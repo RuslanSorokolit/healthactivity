@@ -43,9 +43,10 @@ describe("points", () => {
       facts("2026-12-10", {
         steps: 50000, step_goal: 8000, active_min: 300, workouts: 3, workout_min: 120, sleep_min: 600,
         tasks_done: 4, tasks_total: 4, meals: 6, protein_g: 150, protein_target: 140, checkin: true, weight_kg: 80,
+        focus_min: 90, brain_test: true,
       }),
     );
-    expect(max.points).toBe(200);
+    expect(max.points).toBe(210);
   });
 
   it("measures steps against a clamped personal goal", () => {

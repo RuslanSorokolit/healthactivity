@@ -21,6 +21,9 @@ export interface FactsInput {
   markedSessions?: Array<{ date: string; duration_min: number; kind: string }>;
   /** The app's adaptive step goal in force on a date (wins over the tracker's goal). */
   stepGoalOn?: (date: string) => number | null;
+  /** Finished focus sessions and reaction tests (stage 4). */
+  focusSessions?: Array<{ date: string; actual_min: number | null }>;
+  brainTestDates?: string[];
 }
 
 interface RecLike {
@@ -36,6 +39,7 @@ export function buildFacts(input: FactsInput): DayFacts[] {
   const checkinDates = new Set(
     input.checkins.filter((c) => c.energy != null || c.mood != null || c.focus != null || (c.note ?? "").trim() !== "").map((c) => c.date),
   );
+  const testDates = new Set(input.brainTestDates ?? []);
   const weightBy = new Map<string, number>();
   for (const w of input.weights) weightBy.set(w.date, w.weight_kg);
 
@@ -98,6 +102,8 @@ export function buildFacts(input: FactsInput): DayFacts[] {
     }
 
     f.checkin = checkinDates.has(date);
+    f.focus_min = (input.focusSessions ?? []).filter((s) => s.date === date).reduce((sum, s) => sum + (s.actual_min ?? 0), 0);
+    f.brain_test = testDates.has(date);
     f.weight_kg = weightBy.get(date) ?? null;
     f.readiness = scoreBy.get(date) ?? null;
     return f;

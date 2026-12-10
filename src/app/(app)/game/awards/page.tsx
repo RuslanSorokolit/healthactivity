@@ -32,6 +32,7 @@ const CATEGORIES: Array<{ key: AwardCategory; title: string }> = [
   { key: "sleep", title: "Сон" },
   { key: "food", title: "Питание" },
   { key: "body", title: "Вес" },
+  { key: "brain", title: "Голова и фокус" },
 ];
 
 const RULES: Array<[string, string]> = [
@@ -44,6 +45,7 @@ const RULES: Array<[string, string]> = [
   ["Белок по плану", `${PART_MAX.protein} очков, если съели 90% белка из совета`],
   ["Самочувствие", `${PART_MAX.checkin} очков за отметку`],
   ["Взвешивание", `${PART_MAX.weight} очков за запись веса`],
+  ["Фокус и мозг", `5 очков за сессию фокуса от 25 минут и 5 за тест реакции`],
 ];
 
 async function Awards() {
@@ -166,7 +168,7 @@ async function Awards() {
                             <div className="h-full rounded-full" style={{ width: `${Math.max(frac > 0 ? 4 : 0, frac * 100)}%`, background: tierColor(tier + 1, p.def.tiers.length) }} />
                           </div>
                           <span className="tabular shrink-0 text-[11px] text-ink-3">
-                            {fmt(Math.min(p.value, next), p.def.code === "distance" || p.def.code === "weight_loss" ? 1 : 0)} / {fmt(next)}
+                            {fmt(Math.min(p.value, next), p.def.code === "distance" || p.def.code === "weight_loss" || p.def.code === "deep_work" ? 1 : 0)} / {fmt(next)}
                           </span>
                         </div>
                       )}

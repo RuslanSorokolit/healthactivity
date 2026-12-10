@@ -202,6 +202,12 @@ describe("patterns", () => {
     mood: null,
     focus: null,
     last_meal_hour: null,
+    reaction_ms: null,
+    focus_min: 0,
+    focus_rating: null,
+    caffeine_late: null,
+    morning_light: null,
+    breath: null,
     ...over,
   });
 

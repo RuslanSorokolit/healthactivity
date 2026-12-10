@@ -11,7 +11,7 @@ import { PERFECT_DAY, stepGoalOf } from "./points";
 import { runLengths } from "./streaks";
 import { hasAnyData, type DayFacts, type PointsRow } from "./types";
 
-export type AwardCategory = "general" | "steps" | "workouts" | "sleep" | "food" | "body";
+export type AwardCategory = "general" | "steps" | "workouts" | "sleep" | "food" | "body" | "brain";
 
 export interface AwardContext {
   rows: PointsRow[];
@@ -238,6 +238,26 @@ export const AWARDS: AwardDef[] = [
     mode: "max",
     what: (n) => `−${n} кг на пути к цели`,
     value: (_f, i, d) => d.weightLost[i],
+  },
+  {
+    code: "deep_work",
+    emoji: "🧠",
+    title: "Глубокая работа",
+    category: "brain",
+    tiers: [5, 25, 100],
+    mode: "sum",
+    what: (n) => `${n} ${plural(n, ["час", "часа", "часов"])} в сессиях фокуса`,
+    value: (f) => (f.focus_min ?? 0) / 60,
+  },
+  {
+    code: "reaction_tests",
+    emoji: "⏱️",
+    title: "Ясная голова",
+    category: "brain",
+    tiers: [5, 20, 60],
+    mode: "sum",
+    what: (n) => `${n} ${plural(n, ["день", "дня", "дней"])} с тестом реакции`,
+    value: (f) => (f.brain_test ? 1 : 0),
   },
 ];
 

@@ -36,6 +36,10 @@ export interface DayFacts {
   tasks_total: number;
   /** Claude planned a rest day: the daily norm is lower. */
   rest_day: boolean;
+  /** Deep-work minutes from focus sessions (missing in rows stored before stage 4). */
+  focus_min?: number;
+  /** A reaction test was taken. */
+  brain_test?: boolean;
 }
 
 export interface PointsPart {
@@ -47,7 +51,7 @@ export interface PointsPart {
   detail: string;
 }
 
-export type PartKey = "steps" | "active" | "workout" | "sleep" | "tasks" | "food" | "protein" | "checkin" | "weight";
+export type PartKey = "steps" | "active" | "workout" | "sleep" | "tasks" | "food" | "protein" | "checkin" | "weight" | "focus";
 
 export interface DayPoints {
   date: string;
@@ -88,6 +92,8 @@ export function emptyFacts(date: string): DayFacts {
     tasks_done: 0,
     tasks_total: 0,
     rest_day: false,
+    focus_min: 0,
+    brain_test: false,
   };
 }
 
@@ -101,6 +107,8 @@ export function hasAnyData(f: DayFacts): boolean {
     f.meals > 0 ||
     f.checkin ||
     f.weight_kg != null ||
-    f.tasks_done > 0
+    f.tasks_done > 0 ||
+    (f.focus_min ?? 0) > 0 ||
+    Boolean(f.brain_test)
   );
 }

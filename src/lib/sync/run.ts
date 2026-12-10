@@ -13,6 +13,7 @@ import { generateDailyRecommendation } from "../ai/recommendation";
 import { describeAiError, hasAiKey } from "../ai/client";
 import type { AiSettings } from "../ai/models";
 import { updateGame } from "../game/engine";
+import { brainForPrompt, loadBrain } from "../brain/context";
 import { loadAdviceContext } from "../learning/context";
 import { maybeRunWeekly } from "../learning/weekly";
 
@@ -321,6 +322,13 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
 
   // The personal plan and what the app has learned from past advice.
   const advice = await loadAdviceContext(db, userId, today, activities180);
+  // Brain: state, focus windows, reaction tests, focus sessions (never blocks the advice).
+  const brain = await loadBrain(db, userId, { today, timezone: profile.timezone, days, nowMs: Date.now() })
+    .then((b) => brainForPrompt(b, today))
+    .catch((err) => {
+      console.error("[advice] brain context failed", err);
+      return null;
+    });
 
   const yContent = yRecRes.data?.content as { tasks?: Array<{ id: string; title: string }> } | undefined;
   const yState = (yRecRes.data?.task_state ?? {}) as Record<string, boolean>;
@@ -352,6 +360,7 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
     checkin: checkinRes.data ?? null,
     plan: advice.plan,
     learning: advice.learning,
+    brain,
   });
 
   const { content, model } = await generateDailyRecommendation({
