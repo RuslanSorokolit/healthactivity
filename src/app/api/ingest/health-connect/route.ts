@@ -3,6 +3,7 @@ import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { INGEST_KEY_RE, hashIngestKey } from "@/lib/sources/apple/key";
 import { ingestHealthConnect } from "@/lib/sources/health-connect/ingest";
 import { afterNewData, getProfile } from "@/lib/sync/run";
+import { ingestLinkPage } from "@/lib/sources/ingest-page";
 import { localDate } from "@/lib/utils/dates";
 
 // The first upload can carry a month of minute-by-minute records.
@@ -25,6 +26,11 @@ function keyFrom(request: Request): string {
  * "HC Webhook" Android app reads from Health Connect and POSTs as JSON. Each user has a
  * personal link with a random key from the settings page.
  */
+/** Opened in a browser by mistake: explain instead of offering a file download. */
+export function GET(request: Request) {
+  return ingestLinkPage("android", new URL(request.url).origin);
+}
+
 export async function POST(request: Request) {
   if (!hasAdminKey()) return Response.json({ error: "not_configured" }, { status: 503 });
 

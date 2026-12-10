@@ -123,6 +123,30 @@ export function DisconnectAndroid() {
   );
 }
 
+/** Two or three versions of the same instructions (e.g. for an iPhone in Russian or Ukrainian). */
+export function LangTabs({ tabs }: { tabs: Array<{ label: string; content: React.ReactNode }> }) {
+  const [active, setActive] = useState(0);
+  return (
+    <div className="mt-3">
+      <div role="tablist" className="flex flex-wrap gap-2">
+        {tabs.map((tab, i) => (
+          <button
+            key={tab.label}
+            type="button"
+            role="tab"
+            aria-selected={i === active}
+            onClick={() => setActive(i)}
+            className={`rounded-full px-3 py-1.5 text-sm font-medium ${i === active ? "bg-accent text-white" : "bg-surface text-ink-2"}`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel">{tabs[active]?.content}</div>
+    </div>
+  );
+}
+
 /** A long value with a big copy button, for pasting into another app on the phone. */
 export function CopyField({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);

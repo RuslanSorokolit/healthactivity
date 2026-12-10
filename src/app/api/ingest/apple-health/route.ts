@@ -7,6 +7,7 @@ import { localDate } from "@/lib/utils/dates";
 import type { SourceBatch } from "@/lib/sources/types";
 import { persistBatch } from "@/lib/sync/persist";
 import { afterNewData, getProfile } from "@/lib/sync/run";
+import { ingestLinkPage } from "@/lib/sources/ingest-page";
 
 // A first upload can carry 90 days; scores and points for them take a few seconds.
 export const maxDuration = 120;
@@ -28,6 +29,11 @@ function keyFrom(request: Request): string {
  * automation, JSON, Version 2) or from the free "Health Sync" shortcut built in Apple's
  * Shortcuts app. Each user has a personal link with a random key from the settings page.
  */
+/** Opened in a browser by mistake: explain instead of offering a file download. */
+export function GET(request: Request) {
+  return ingestLinkPage("apple", new URL(request.url).origin);
+}
+
 export async function POST(request: Request) {
   if (!hasAdminKey()) return Response.json({ error: "not_configured" }, { status: 503 });
 
