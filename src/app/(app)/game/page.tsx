@@ -17,7 +17,7 @@ import { Card, PageSkeleton } from "@/components/ui";
 import { Avatar, AwardMedal, Bubbles, Flame, GAME_GRADIENT, PointsBars, PointsRing, StatPill, daysWord, pointsWord, tierName } from "@/components/game";
 import { GameBootstrap, RecalcButton } from "./game-client";
 
-export const metadata: Metadata = { title: "Игра" };
+export const metadata: Metadata = { title: "Прогресс" };
 
 export default function GamePage() {
   return (

@@ -120,7 +120,8 @@ export function Celebration({
         aria-labelledby="celebration-title"
         className="m-auto w-[min(92vw,26rem)] overflow-hidden rounded-3xl border border-line bg-surface p-0 text-ink shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-sm"
       >
-        <Confetti />
+        {/* Confetti only for a new level; awards are celebrated more quietly. */}
+        {level && <Confetti />}
         <div className="relative overflow-hidden px-6 pb-6 pt-7 text-center text-white" style={{ background: GAME_GRADIENT }}>
           <Bubbles />
           <h2 id="celebration-title" className="relative text-2xl font-bold">
@@ -178,7 +179,7 @@ export function Celebration({
           >
             Ура! 🎉
           </button>
-          <p className="mt-3 text-xs text-ink-3">Все награды и прогресс к следующим ступеням: «Игра» → «Награды».</p>
+          <p className="mt-3 text-xs text-ink-3">Все награды и прогресс к следующим ступеням: «Прогресс» → «Награды».</p>
         </div>
       </dialog>
     </>

@@ -9,8 +9,8 @@ const ITEMS = [
   { href: "/", label: "Сегодня", icon: HeartPulse, tab: true },
   { href: "/trends", label: "Тренды", icon: ChartLine, tab: true },
   { href: "/food", label: "Еда", icon: Utensils, tab: true },
-  { href: "/game", label: "Игра", icon: Trophy, tab: true },
   { href: "/body", label: "Вес", icon: Scale, tab: true },
+  { href: "/game", label: "Прогресс", icon: Trophy, tab: true },
   // On phones settings open from the gear on "Сегодня".
   { href: "/settings", label: "Настройки", icon: Settings, tab: false },
 ] as const;

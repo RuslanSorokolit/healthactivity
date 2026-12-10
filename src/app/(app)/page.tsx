@@ -12,7 +12,7 @@ import { addDays, formatDayRu, formatMinutes, formatTimeIn, nowMs } from "@/lib/
 import { fmt } from "@/lib/utils/num";
 import { Card, Notice, PageHeader, PageSkeleton, Stat } from "@/components/ui";
 import { ReadinessBadge, ReadinessComponents, ReadinessRing } from "@/components/readiness";
-import { Bubbles, Flame, GAME_GRADIENT, PointsChip, PointsRing, daysWord, pointsWord } from "@/components/game";
+import { Avatar, Flame, PointsChip, PointsRing, daysWord, pointsWord } from "@/components/game";
 import { PART_MAX } from "@/lib/game/points";
 import { levelFor } from "@/lib/game/levels";
 import { GameBootstrap } from "./game/game-client";
@@ -89,8 +89,6 @@ async function Today() {
           </div>
         }
       />
-
-      <GameStrip stats={statsRes.data} today={pointsRes.data} />
 
       {!connected && (
         <Notice tone="info">
@@ -249,11 +247,22 @@ async function Today() {
         <CheckinForm initial={checkinRes.data} />
         <p className="mt-2 text-xs text-ink-2">Claude учитывает это в совете, если отметить до его составления.</p>
       </Card>
+
+      <ProgressStrip stats={statsRes.data} today={pointsRes.data} me={{ id: userId, name: profile.display_name, avatar: profile.avatar ?? null }} />
     </div>
   );
 }
 
-function GameStrip({ stats, today }: { stats: { xp: number; level: number; streak_current: number; streak_today: boolean } | null; today: { points: number; goal: number } | null }) {
+/** A calm summary of the day's progress (points, streak, level) at the bottom of Today. */
+function ProgressStrip({
+  stats,
+  today,
+  me,
+}: {
+  stats: { xp: number; level: number; streak_current: number; streak_today: boolean } | null;
+  today: { points: number; goal: number } | null;
+  me: { id: string; name: string; avatar: string | null };
+}) {
   if (!stats) {
     return (
       <Card>
@@ -266,31 +275,22 @@ function GameStrip({ stats, today }: { stats: { xp: number; level: number; strea
   const done = points >= goal;
   const lvl = levelFor(stats.xp);
   return (
-    <Link href="/game" className="block rounded-3xl transition active:scale-[0.99]" aria-label="Игра: очки, серия и уровень">
-      <section className="relative overflow-hidden rounded-3xl p-4 text-white shadow-lg shadow-accent/20" style={{ background: GAME_GRADIENT }}>
-        <Bubbles />
-        <div className="relative flex items-center gap-4">
-          <PointsRing points={points} goal={goal} size={76} light>
-            <span className="tabular text-xl font-bold leading-none">{points}</span>
-            <span className="mt-0.5 text-[10px] text-white/75">из {goal}</span>
-          </PointsRing>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 text-sm">
-                <Flame days={stats.streak_current} active={stats.streak_current > 0} />
-                <span className="text-white/85">{daysWord(stats.streak_current)}</span>
-              </span>
-              <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-sm font-semibold">
-                ⭐ ур. {lvl.level} · {lvl.title}
-              </span>
-            </div>
-            <p className="mt-1.5 truncate text-sm font-medium">{done ? "Норма дня выполнена 🎉" : `Ещё ${goal - points} ${pointsWord(goal - points)} до нормы дня`}</p>
-            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/20" aria-hidden>
-              <div className="animate-grow-x h-full rounded-full bg-white" style={{ width: `${Math.max(3, lvl.progress * 100)}%` }} />
-            </div>
-          </div>
-          <ChevronRight aria-hidden className="size-5 shrink-0 text-white/80" />
+    <Link href="/game" className="block rounded-2xl transition active:scale-[0.99]" aria-label="Прогресс: очки, серия и уровень">
+      <section className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-3.5 sm:p-4">
+        <PointsRing points={points} goal={goal} size={56}>
+          <span className="tabular text-base font-semibold leading-none">{points}</span>
+        </PointsRing>
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] font-semibold">{done ? "Норма дня выполнена" : `Ещё ${goal - points} ${pointsWord(goal - points)} до нормы дня`}</p>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-ink-2">
+            <Flame days={stats.streak_current} active={stats.streak_current > 0} className="font-normal" />
+            <span>{daysWord(stats.streak_current)} подряд</span>
+            <span aria-hidden>·</span>
+            <span>уровень {lvl.level}</span>
+          </p>
         </div>
+        <Avatar id={me.id} name={me.name} avatar={me.avatar} size={40} level={lvl.level} badge={false} />
+        <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
       </section>
     </Link>
   );
