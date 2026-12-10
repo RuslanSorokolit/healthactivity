@@ -1,0 +1,283 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { createAdminClient } from "../supabase/admin";
+import { GarminAuthError, GarminClient } from "../sources/garmin/client";
+import { fetchGarminRange } from "../sources/garmin/adapter";
+import { persistBatch } from "./persist";
+import { loadActivities, loadDays, loadWeights, dailyWeights } from "../data/days";
+import { scoreDays, scoreRow } from "../metrics/scores";
+import { addDays, formatTimeIn, localDate } from "../utils/dates";
+import { buildSnapshot } from "../ai/snapshot";
+import { generateDailyRecommendation } from "../ai/recommendation";
+import { describeAiError, hasAiKey } from "../ai/client";
+import type { AiSettings } from "../ai/models";
+
+export type SyncTrigger = "cron" | "cron_retry" | "manual" | "connect";
+
+export const BACKFILL_DAYS = 90;
+/** Days re-read on every sync: Garmin keeps updating the last days after the watch syncs. */
+const OVERLAP_DAYS = 3;
+
+export interface Profile {
+  id: string;
+  display_name: string;
+  timezone: string;
+  sex: string | null;
+  birth_year: number | null;
+  height_cm: number | null;
+  sync_hour: number;
+  ai_settings: AiSettings | null;
+  is_admin: boolean;
+}
+
+export interface SyncOutcome {
+  status: "ok" | "partial" | "error" | "skipped";
+  message?: string;
+  stats?: Record<string, unknown>;
+}
+
+export async function getProfile(db: SupabaseClient, userId: string): Promise<Profile | null> {
+  const { data } = await db.from("profiles").select("*").eq("id", userId).maybeSingle();
+  return (data as Profile | null) ?? null;
+}
+
+/**
+ * Full daily pipeline for one user: pull tracker data, save it, recompute readiness,
+ * and write the day's recommendation when it is due.
+ */
+export async function runUserSync(userId: string, trigger: SyncTrigger): Promise<SyncOutcome> {
+  const db = createAdminClient();
+  const profile = await getProfile(db, userId);
+  if (!profile) return { status: "skipped", message: "Профиль не найден" };
+
+  const { data: conn } = await db
+    .from("source_connections")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("source", "garmin")
+    .maybeSingle();
+  if (!conn || conn.status === "disconnected" || conn.status === "expired") {
+    return { status: "skipped", message: "Garmin не подключён" };
+  }
+
+  // One sync at a time per user.
+  const { data: running } = await db
+    .from("sync_runs")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("status", "running")
+    .gte("started_at", new Date(Date.now() - 6 * 60_000).toISOString())
+    .limit(1);
+  if (running?.length) return { status: "skipped", message: "Синхронизация уже идёт" };
+
+  const { data: run } = await db
+    .from("sync_runs")
+    .insert({ user_id: userId, source: "garmin", trigger, status: "running" })
+    .select("id")
+    .single();
+  const runId = run?.id as number | undefined;
+
+  const finish = async (outcome: SyncOutcome) => {
+    if (runId) {
+      await db
+        .from("sync_runs")
+        .update({
+          status: outcome.status,
+          finished_at: new Date().toISOString(),
+          stats: outcome.stats ?? {},
+          error: outcome.status === "ok" ? null : (outcome.message ?? null),
+        })
+        .eq("id", runId);
+    }
+    return outcome;
+  };
+
+  const today = localDate(profile.timezone);
+  const needsBackfill = !conn.backfilled_from || trigger === "connect";
+  let start = addDays(today, -OVERLAP_DAYS);
+  if (needsBackfill) {
+    start = addDays(today, -(BACKFILL_DAYS - 1));
+  } else if (conn.last_success_at) {
+    const lastDay = localDate(profile.timezone, new Date(conn.last_success_at));
+    const gapStart = addDays(lastDay, -1);
+    if (gapStart < start) start = gapStart < addDays(today, -(BACKFILL_DAYS - 1)) ? addDays(today, -(BACKFILL_DAYS - 1)) : gapStart;
+  }
+
+  const stats: Record<string, unknown> = { range: [start, today] };
+  try {
+    const { data: key, error: keyErr } = await db.rpc("get_source_secret", { p_user: userId, p_source: "garmin" });
+    if (keyErr || !key) throw new GarminAuthError("Ключ Garmin не найден. Вставьте его заново в настройках.");
+
+    const client = new GarminClient(String(key));
+    const batch = await fetchGarminRange(client, start, today);
+    stats.calls = batch.calls;
+    stats.days = batch.daily.length;
+    stats.nights = batch.sleep.length;
+    stats.activities = batch.activities.length;
+    stats.weights = batch.body.length;
+    if (batch.warnings.length) stats.warnings = batch.warnings;
+
+    await persistBatch(db, userId, "garmin", batch);
+
+    const nowIso = new Date().toISOString();
+    await db
+      .from("source_connections")
+      .update({
+        status: "active",
+        last_sync_at: nowIso,
+        last_success_at: nowIso,
+        last_error: batch.warnings.length ? batch.warnings.join("; ").slice(0, 500) : null,
+        ...(needsBackfill ? { backfilled_from: start } : {}),
+      })
+      .eq("id", conn.id);
+
+    // Recompute readiness for every day that was re-read.
+    const scored = await recomputeScores(db, userId, start, today);
+    stats.scored = scored;
+
+    // The morning recommendation.
+    const rec = await maybeRecommend(db, profile, today, trigger);
+    stats.recommendation = rec;
+
+    return await finish({ status: batch.warnings.length ? "partial" : "ok", stats });
+  } catch (err) {
+    const auth = err instanceof GarminAuthError;
+    const message = auth
+      ? "Garmin не принял ключ: возможно, срок действия истёк. Создайте новый ключ и вставьте его в настройках."
+      : err instanceof Error
+        ? err.message
+        : String(err);
+    await db
+      .from("source_connections")
+      .update({ status: auth ? "expired" : "error", last_sync_at: new Date().toISOString(), last_error: message.slice(0, 500) })
+      .eq("id", conn.id);
+    return await finish({ status: "error", message, stats });
+  }
+}
+
+export async function recomputeScores(db: SupabaseClient, userId: string, from: string, to: string): Promise<number> {
+  const historyFrom = addDays(from, -29);
+  const [days, activities] = await Promise.all([
+    loadDays(db, userId, historyFrom, to),
+    loadActivities(db, userId, historyFrom, to),
+  ]);
+  const dates = days.map((d) => d.date).filter((d) => d >= from && d <= to);
+  const scored = scoreDays(days, activities, dates);
+  if (scored.length) {
+    const { error } = await db
+      .from("daily_scores")
+      .upsert(scored.map((s) => scoreRow(userId, s)), { onConflict: "user_id,date" });
+    if (error) throw new Error(`daily_scores: ${error.message}`);
+  }
+  return scored.length;
+}
+
+/**
+ * The 7:00 run writes the recommendation only once last night's sleep has arrived
+ * (the watch may not have synced yet); the 9:00 retry and manual runs write it anyway.
+ */
+async function maybeRecommend(db: SupabaseClient, profile: Profile, today: string, trigger: SyncTrigger): Promise<string> {
+  if (!hasAiKey()) return "no_ai_key";
+  const { data: existing } = await db
+    .from("recommendations")
+    .select("id")
+    .eq("user_id", profile.id)
+    .eq("date", today)
+    .eq("kind", "daily")
+    .maybeSingle();
+  if (existing) return "exists";
+
+  if (trigger === "cron") {
+    const { data: sleep } = await db
+      .from("sleep_sessions")
+      .select("date")
+      .eq("user_id", profile.id)
+      .eq("date", today)
+      .limit(1);
+    if (!sleep?.length) return "waiting_for_sleep";
+  }
+
+  try {
+    await writeRecommendation(db, profile, today);
+    return "created";
+  } catch (err) {
+    return `error: ${describeAiError(err)}`;
+  }
+}
+
+/** Builds the snapshot and asks Claude for today's plan; replaces any existing one. */
+export async function writeRecommendation(db: SupabaseClient, profile: Profile, today: string) {
+  const userId = profile.id;
+  const from = addDays(today, -35);
+  const [days, activities180, weightsRaw, scoresRes, goalsRes, mealsRes, yRecRes, checkinRes] = await Promise.all([
+    loadDays(db, userId, from, today),
+    loadActivities(db, userId, addDays(today, -180), today),
+    loadWeights(db, userId, addDays(today, -60), today),
+    db.from("daily_scores").select("date, readiness").eq("user_id", userId).gte("date", addDays(today, -8)).lte("date", today),
+    db.from("goals").select("kind, target_value, start_value, start_date, target_date, rate_per_week").eq("user_id", userId).eq("active", true),
+    db.from("meals").select("local_date, kcal, protein_g, fat_g, carbs_g, status").eq("user_id", userId).gte("local_date", addDays(today, -8)).lt("local_date", today),
+    db.from("recommendations").select("content, task_state").eq("user_id", userId).eq("date", addDays(today, -1)).eq("kind", "daily").maybeSingle(),
+    db.from("checkins").select("energy, mood, focus, note").eq("user_id", userId).eq("date", today).maybeSingle(),
+  ]);
+
+  const historyStart = addDays(today, -29);
+  const scoredList = scoreDays(days, activities180.filter((a) => a.local_date >= historyStart), [today]);
+  const scored = scoredList[0] ?? null;
+
+  const maxObserved = activities180.reduce((m, a) => Math.max(m, a.max_hr ?? 0), 0);
+
+  const mealDays = new Map<string, { date: string; kcal: number; protein_g: number; fat_g: number; carbs_g: number; meals: number }>();
+  for (const m of mealsRes.data ?? []) {
+    if (m.status !== "ready") continue;
+    const d = mealDays.get(m.local_date) ?? { date: m.local_date, kcal: 0, protein_g: 0, fat_g: 0, carbs_g: 0, meals: 0 };
+    d.kcal += Number(m.kcal);
+    d.protein_g += Number(m.protein_g);
+    d.fat_g += Number(m.fat_g);
+    d.carbs_g += Number(m.carbs_g);
+    d.meals += 1;
+    mealDays.set(m.local_date, d);
+  }
+
+  const yContent = yRecRes.data?.content as { tasks?: Array<{ id: string; title: string }> } | undefined;
+  const yState = (yRecRes.data?.task_state ?? {}) as Record<string, boolean>;
+
+  const snapshot = buildSnapshot({
+    profile: {
+      sex: profile.sex,
+      birth_year: profile.birth_year,
+      height_cm: profile.height_cm != null ? Number(profile.height_cm) : null,
+      timezone: profile.timezone,
+    },
+    today,
+    localTime: formatTimeIn(profile.timezone, new Date()),
+    days,
+    scored,
+    recentReadiness: (scoresRes.data ?? []).map((s) => ({ date: s.date, readiness: s.readiness })),
+    activities: activities180,
+    hrMaxObserved: maxObserved > 100 ? maxObserved : null,
+    weights: dailyWeights(weightsRaw),
+    goals: (goalsRes.data ?? []).map((g) => ({ ...g, target_value: Number(g.target_value) })),
+    meals: [...mealDays.values()].map((m) => ({
+      ...m,
+      kcal: Math.round(m.kcal),
+      protein_g: Math.round(m.protein_g),
+      fat_g: Math.round(m.fat_g),
+      carbs_g: Math.round(m.carbs_g),
+    })),
+    yesterdayTasks: yContent?.tasks?.map((t) => ({ title: t.title, done: Boolean(yState[t.id]) })),
+    checkin: checkinRes.data ?? null,
+  });
+
+  const { content, model } = await generateDailyRecommendation({
+    userId,
+    settings: profile.ai_settings,
+    snapshot,
+  });
+
+  const { error } = await db.from("recommendations").upsert(
+    { user_id: userId, date: today, kind: "daily", model, content, task_state: {}, created_at: new Date().toISOString() },
+    { onConflict: "user_id,date,kind" },
+  );
+  if (error) throw new Error(`recommendations: ${error.message}`);
+  return content;
+}
