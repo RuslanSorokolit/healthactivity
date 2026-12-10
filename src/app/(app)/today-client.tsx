@@ -135,7 +135,7 @@ export function CheckinForm({ initial }: { initial: { energy?: number | null; mo
           </div>
         </fieldset>
       ))}
-      <input name="note" defaultValue={initial?.note ?? ""} placeholder="Заметка: болит колено, плохо спал из-за жары…" className="field text-sm" maxLength={500} />
+      <input name="note" defaultValue={initial?.note ?? ""} placeholder="Заметка, например: болит колено" className="field text-sm" maxLength={500} />
       <div className="flex items-center gap-3">
         <SubmitButton variant="secondary" pendingText="Сохраняю…" className="min-h-10 text-sm">
           Сохранить

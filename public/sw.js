@@ -1,7 +1,7 @@
 // Health Activities service worker.
 // Pages are never cached (they hold personal data): navigation goes to the network and
 // falls back to the offline page. Only build assets and icons are cached.
-const VERSION = "v1";
+const VERSION = "v2";
 const STATIC_CACHE = `static-${VERSION}`;
 const OFFLINE_URL = "/offline";
 
