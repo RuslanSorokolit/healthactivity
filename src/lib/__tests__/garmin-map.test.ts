@@ -16,6 +16,55 @@ import {
 } from "../sources/garmin/map";
 
 describe("daily summary", () => {
+  it("maps the real v2 dailysummaries shape (Vivoactive 5, Dec 2026)", () => {
+    const d = mapDailySummary({
+      calendarDate: "2026-12-10",
+      stress: {
+        avgLevel: 19,
+        maxLevel: 71,
+        qualifier: "unknown",
+        restDurationInMillis: 8340000,
+        highStressDurationInMillis: 600000,
+      },
+      pulseOx: {},
+      calories: { burnedTotal: 2244, burnedActive: 197, burnedResting: 2047 },
+      movement: {
+        steps: { goal: 7500, value: 5537, distanceInMeters: 4549 },
+        pushes: {},
+        floorsAscended: { goal: 10 },
+        floorsDescended: {},
+      },
+      heartRate: { maxValue: 103, minValue: 62, restingValue: 66 },
+      bodyBattery: { maxValue: 79, minValue: 67, latestValue: 68, chargedValue: 4, drainedValue: 15 },
+      respiration: { avgValue: 14, maxValue: 22, minValue: 8 },
+      intensityMinutes: { goal: 150, moderate: 0, vigorous: 0 },
+      includesActivityData: false,
+      includesWellnessData: true,
+    })!;
+    expect(d).toMatchObject({
+      date: "2026-12-10",
+      steps: 5537,
+      step_goal: 7500,
+      distance_m: 4549,
+      total_kcal: 2244,
+      active_kcal: 197,
+      floors: null,
+      resting_hr: 66,
+      min_hr: 62,
+      max_hr: 103,
+      stress_avg: 19,
+      body_battery_high: 79,
+      body_battery_low: 67,
+      body_battery_charged: 4,
+      body_battery_drained: 15,
+      respiration_avg: 14,
+      intensity_moderate_min: 0,
+      intensity_vigorous_min: 0,
+      spo2_avg: null,
+    });
+    expect(d.extras).toMatchObject({ body_battery_latest: 68, stress_rest_min: 139, stress_high_min: 10, resting_kcal: 2047 });
+  });
+
   it("maps the v2 range shape with nested values", () => {
     const rows = dailySummaryRows({
       data: [

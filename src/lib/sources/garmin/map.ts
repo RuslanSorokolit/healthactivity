@@ -51,6 +51,11 @@ function minutesFromSeconds(v: unknown): number | null {
   return n == null ? null : Math.round(n / 60);
 }
 
+function minutesFromMillis(v: unknown): number | null {
+  const n = num(v);
+  return n == null ? null : Math.round(n / 60000);
+}
+
 function str(v: unknown): string | null {
   return typeof v === "string" && v.trim() !== "" ? v : null;
 }
@@ -107,9 +112,16 @@ export function mapDailySummary(row: unknown): DailyMetricRow | null {
     source: "garmin",
     steps: int(pick(row, "totalSteps", "movement.steps.value", "steps.value", "steps")),
     step_goal: int(pick(row, "dailyStepGoal", "movement.steps.goal", "steps.goal", "stepGoal")),
-    distance_m: num(pick(row, "totalDistanceMeters", "movement.distance.value", "distance.value", "totalDistance")),
-    active_kcal: int(pick(row, "activeKilocalories", "calories.active.value", "calories.active", "energy.active.value")),
-    total_kcal: int(pick(row, "totalKilocalories", "calories.total.value", "calories.total", "energy.total.value")),
+    distance_m: num(
+      pick(row, "totalDistanceMeters", "movement.steps.distanceInMeters", "movement.distance.value", "distance.value",
+        "totalDistance"),
+    ),
+    active_kcal: int(
+      pick(row, "activeKilocalories", "calories.burnedActive", "calories.active.value", "calories.active", "energy.active.value"),
+    ),
+    total_kcal: int(
+      pick(row, "totalKilocalories", "calories.burnedTotal", "calories.total.value", "calories.total", "energy.total.value"),
+    ),
     intensity_moderate_min: int(
       pick(row, "moderateIntensityMinutes", "intensityMinutes.moderate.value", "intensityMinutes.moderate",
         "movement.intensityMinutes.moderate"),
@@ -136,8 +148,13 @@ export function mapDailySummary(row: unknown): DailyMetricRow | null {
   const extras = compact({
     body_battery_at_wake: gauge(pick(row, "bodyBatteryAtWakeTime", "bodyBattery.atWakeValue", "bodyBattery.wakeValue")),
     body_battery_latest: gauge(pick(row, "bodyBatteryMostRecentValue", "bodyBattery.mostRecentValue", "bodyBattery.latestValue")),
-    stress_high_min: minutesFromSeconds(pick(row, "highStressDuration", "stress.highDuration")),
-    stress_rest_min: minutesFromSeconds(pick(row, "restStressDuration", "stress.restDuration")),
+    stress_high_min:
+      minutesFromMillis(pick(row, "stress.highStressDurationInMillis")) ??
+      minutesFromSeconds(pick(row, "highStressDuration", "stress.highDuration")),
+    stress_rest_min:
+      minutesFromMillis(pick(row, "stress.restDurationInMillis")) ??
+      minutesFromSeconds(pick(row, "restStressDuration", "stress.restDuration")),
+    resting_kcal: int(pick(row, "bmrKilocalories", "calories.burnedResting")),
     stress_qualifier: str(pick(row, "stressQualifier", "stress.qualifier")),
   });
   out.extras = extras;
