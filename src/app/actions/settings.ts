@@ -11,6 +11,7 @@ import { GarminApiError, GarminAuthError, GarminClient } from "@/lib/sources/gar
 import { runUserSync } from "@/lib/sync/run";
 import { AI_MODELS, AI_TASKS, isAiModel, type AiSettings, type AiTask } from "@/lib/ai/models";
 import { isIsoDate, isValidTimeZone } from "@/lib/utils/dates";
+import { AVATAR_CHOICES } from "@/lib/game/labels";
 import type { FormState } from "./auth";
 
 const optNum = (min: number, max: number) =>
@@ -118,4 +119,19 @@ export async function revokeInvite(code: string): Promise<void> {
   if (!profile.is_admin || !hasAdminKey()) return;
   await createAdminClient().from("invites").delete().eq("code", code).is("used_at", null);
   refresh();
+}
+
+export async function updateGameSettings(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase, userId } = await requireUser();
+  const avatarRaw = String(formData.get("avatar") ?? "");
+  const avatar = AVATAR_CHOICES.includes(avatarRaw) ? avatarRaw : null;
+  const share = {
+    steps: formData.get("share_steps") === "on",
+    workouts: formData.get("share_workouts") === "on",
+    sleep: formData.get("share_sleep") === "on",
+  };
+  const { error } = await supabase.from("profiles").update({ avatar, share }).eq("id", userId);
+  if (error) return { error: error.message };
+  revalidatePath("/", "layout");
+  return { ok: "Сохранено." };
 }

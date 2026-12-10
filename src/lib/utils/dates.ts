@@ -105,3 +105,31 @@ export function formatMinutes(min: number | null | undefined): string {
 export function nowMs(): number {
   return Date.now();
 }
+
+/** Monday of the week that contains the date (weeks run Monday to Sunday). */
+export function weekStart(iso: string): string {
+  const dow = new Date(`${iso}T00:00:00Z`).getUTCDay(); // 0 = Sunday
+  return addDays(iso, -((dow + 6) % 7));
+}
+
+/** 0 = Monday … 6 = Sunday. */
+export function weekdayIndex(iso: string): number {
+  return (new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7;
+}
+
+/** "HH:MM" local time of an instant in a time zone. */
+export function localTimeOf(timeZone: string, at: string | Date): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(
+    typeof at === "string" ? new Date(at) : at,
+  );
+}
+
+/** Russian plural: plural(5, ["день", "дня", "дней"]) → "дней". */
+export function plural(n: number, forms: [string, string, string]): string {
+  const a = Math.abs(n) % 100;
+  const b = a % 10;
+  if (a > 10 && a < 20) return forms[2];
+  if (b > 1 && b < 5) return forms[1];
+  if (b === 1) return forms[0];
+  return forms[2];
+}

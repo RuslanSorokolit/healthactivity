@@ -6,6 +6,7 @@ import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { runUserSync, writeRecommendation } from "@/lib/sync/run";
 import { describeAiError } from "@/lib/ai/client";
 import { isIsoDate } from "@/lib/utils/dates";
+import { refreshGame } from "@/lib/game/refresh";
 import type { FormState } from "./auth";
 
 /** "Обновить": pull fresh tracker data now. */
@@ -29,13 +30,15 @@ export async function generateRecommendation(_prev: FormState, _formData: FormDa
   } catch (err) {
     return { error: describeAiError(err) };
   }
+  // A new plan changes the day's tasks, protein target and norm.
+  await refreshGame(userId, today);
   refresh();
   return { ok: "Совет готов." };
 }
 
 export async function toggleTask(date: string, taskId: string, done: boolean): Promise<void> {
-  const { supabase, userId } = await requireUser();
-  if (!isIsoDate(date) || !/^t\d{1,2}$/.test(taskId)) return;
+  const { supabase, userId, today } = await requireUser();
+  if (!isIsoDate(date) || !/^t\d{1,2}$/.test(taskId) || date > today) return;
   const { data } = await supabase
     .from("recommendations")
     .select("id, task_state")
@@ -46,6 +49,8 @@ export async function toggleTask(date: string, taskId: string, done: boolean): P
   if (!data) return;
   const state = { ...((data.task_state as Record<string, boolean>) ?? {}), [taskId]: done };
   await supabase.from("recommendations").update({ task_state: state }).eq("id", data.id);
+  await refreshGame(userId, date);
+  refresh();
 }
 
 export async function saveCheckin(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -55,11 +60,14 @@ export async function saveCheckin(_prev: FormState, formData: FormData): Promise
     return Number.isInteger(v) && v >= 1 && v <= 5 ? v : null;
   };
   const note = String(formData.get("note") ?? "").trim().slice(0, 500) || null;
+  const { data: before } = await supabase.from("daily_points").select("facts").eq("user_id", userId).eq("date", today).maybeSingle();
+  const firstToday = !(before?.facts as { checkin?: boolean } | undefined)?.checkin;
   const { error } = await supabase.from("checkins").upsert(
     { user_id: userId, date: today, energy: score("energy"), mood: score("mood"), focus: score("focus"), note },
     { onConflict: "user_id,date" },
   );
   if (error) return { error: error.message };
+  await refreshGame(userId, today);
   refresh();
-  return { ok: "Сохранено." };
+  return { ok: firstToday ? "Сохранено: +5 очков 🎯" : "Сохранено." };
 }

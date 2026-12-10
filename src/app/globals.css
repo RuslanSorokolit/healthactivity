@@ -101,3 +101,56 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+
+/* Game: tier colors and small celebratory motion. */
+:root {
+  --bronze: #c27c3e;
+  --silver: #9aa3ae;
+  --gold: #e7a90d;
+  --flame: #f46a1f;
+  --xp: #7c5ce0;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bronze: #d38c4d;
+    --silver: #b4bcc6;
+    --gold: #f3bd2c;
+    --flame: #ff7f36;
+    --xp: #9b80f0;
+  }
+}
+
+@theme inline {
+  --color-bronze: var(--bronze);
+  --color-silver: var(--silver);
+  --color-gold: var(--gold);
+  --color-flame: var(--flame);
+  --color-xp: var(--xp);
+}
+
+@keyframes pop-in {
+  0% { transform: scale(0.6); opacity: 0; }
+  60% { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1); }
+}
+@keyframes float-up {
+  0% { transform: translateY(0); opacity: 0; }
+  15% { opacity: 1; }
+  100% { transform: translateY(-28px); opacity: 0; }
+}
+@keyframes flicker {
+  0%, 100% { transform: scale(1) rotate(-2deg); }
+  50% { transform: scale(1.08) rotate(2deg); }
+}
+@keyframes grow-x {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.animate-pop-in { animation: pop-in 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+.animate-float-up { animation: float-up 1100ms ease-out forwards; }
+.animate-flicker { animation: flicker 1.6s ease-in-out infinite; transform-origin: 50% 80%; }
+.animate-grow-x { animation: grow-x 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both; transform-origin: left; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-pop-in, .animate-float-up, .animate-flicker, .animate-grow-x { animation: none; }
+}

@@ -3,14 +3,16 @@
 import clsx from "clsx";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChartLine, HeartPulse, Scale, Settings, Utensils } from "lucide-react";
+import { ChartLine, HeartPulse, Scale, Settings, Trophy, Utensils } from "lucide-react";
 
 const ITEMS = [
-  { href: "/", label: "Сегодня", icon: HeartPulse },
-  { href: "/trends", label: "Тренды", icon: ChartLine },
-  { href: "/food", label: "Еда", icon: Utensils },
-  { href: "/body", label: "Вес", icon: Scale },
-  { href: "/settings", label: "Настройки", icon: Settings },
+  { href: "/", label: "Сегодня", icon: HeartPulse, tab: true },
+  { href: "/trends", label: "Тренды", icon: ChartLine, tab: true },
+  { href: "/food", label: "Еда", icon: Utensils, tab: true },
+  { href: "/game", label: "Игра", icon: Trophy, tab: true },
+  { href: "/body", label: "Вес", icon: Scale, tab: true },
+  // On phones settings open from the gear on "Сегодня".
+  { href: "/settings", label: "Настройки", icon: Settings, tab: false },
 ] as const;
 
 function useActive() {
@@ -27,7 +29,7 @@ export function TabBar() {
       className="fixed inset-x-0 pb-[env(safe-area-inset-bottom)] bottom-0 z-20 border-t border-line bg-surface/90 backdrop-blur-md lg:hidden"
     >
       <ul className="mx-auto grid max-w-lg grid-cols-5">
-        {ITEMS.map(({ href, label, icon: Icon }) => {
+        {ITEMS.filter((i) => i.tab).map(({ href, label, icon: Icon }) => {
           const active = isActive(href);
           return (
             <li key={href}>

@@ -1,0 +1,164 @@
+"use client";
+
+import { useEffect, useRef, useState, useTransition } from "react";
+import { markCelebrated } from "@/app/actions/game";
+import { AwardMedal, tierName } from "./game";
+
+export interface CelebrationAward {
+  code: string;
+  tier: number;
+  emoji: string;
+  title: string;
+  tiers: number[];
+  what: string;
+}
+
+const COLORS = ["#257de0", "#f47230", "#0aac23", "#e7a90d", "#a855f7", "#e11d74", "#06b6d4"];
+
+/** A short burst of confetti on a canvas over the whole screen. */
+function Confetti() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    ctx.scale(dpr, dpr);
+    const parts = Array.from({ length: 140 }, () => ({
+      x: w / 2 + (Math.random() - 0.5) * 80,
+      y: h * 0.38,
+      vx: (Math.random() - 0.5) * 14,
+      vy: -Math.random() * 15 - 5,
+      size: 5 + Math.random() * 6,
+      rot: Math.random() * Math.PI,
+      vr: (Math.random() - 0.5) * 0.3,
+      color: COLORS[Math.floor(Math.random() * COLORS.length)],
+      round: Math.random() < 0.3,
+    }));
+    const started = performance.now();
+    let raf = 0;
+    const tick = (t: number) => {
+      const elapsed = t - started;
+      ctx.clearRect(0, 0, w, h);
+      for (const p of parts) {
+        p.vy += 0.35;
+        p.vx *= 0.99;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vr;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - elapsed / 3200);
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        if (p.round) {
+          ctx.beginPath();
+          ctx.arc(0, 0, p.size / 2, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+        }
+        ctx.restore();
+      }
+      if (elapsed < 3200) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  return <canvas ref={ref} aria-hidden className="pointer-events-none fixed inset-0 z-[60] h-full w-full" />;
+}
+
+/** Shown once after new awards or a new level; closing marks them as seen. */
+export function Celebration({ awards, level, levelTitle }: { awards: CelebrationAward[]; level: number | null; levelTitle: string | null }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(true);
+  const [pending, start] = useTransition();
+
+  useEffect(() => {
+    const d = dialog.current;
+    if (d && !d.open) d.showModal();
+  }, []);
+
+  const close = () =>
+    start(async () => {
+      await markCelebrated(level ?? 0);
+      dialog.current?.close();
+      setOpen(false);
+    });
+
+  if (!open) return null;
+  const single = awards.length === 1 ? awards[0] : null;
+  const heading = level && !awards.length ? "Новый уровень!" : awards.length > 1 ? `Новые награды: ${awards.length}` : "Новая награда!";
+
+  return (
+    <>
+      <Confetti />
+      <dialog
+        ref={dialog}
+        onCancel={(e) => {
+          e.preventDefault();
+          close();
+        }}
+        aria-labelledby="celebration-title"
+        className="m-auto w-[min(92vw,26rem)] rounded-3xl border border-line bg-surface p-0 text-ink shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-sm"
+      >
+        <div className="flex flex-col items-center px-6 pb-6 pt-8 text-center">
+          <h2 id="celebration-title" className="text-xl font-semibold">
+            {heading}
+          </h2>
+
+          {level && (
+            <div className="animate-pop-in mt-5 flex flex-col items-center">
+              <span className="relative flex size-24 items-center justify-center rounded-full bg-xp/15 text-5xl" style={{ boxShadow: "inset 0 0 0 4px var(--xp)" }}>
+                ⭐
+                <span className="absolute -bottom-2 rounded-full bg-xp px-2.5 py-0.5 text-sm font-bold text-white">{level}</span>
+              </span>
+              <p className="mt-4 text-[15px]">
+                Уровень <b>{level}</b>
+                {levelTitle && <> · звание «{levelTitle}»</>}
+              </p>
+            </div>
+          )}
+
+          {single && (
+            <div className="animate-pop-in mt-6 flex flex-col items-center" style={{ animationDelay: level ? "250ms" : undefined }}>
+              <AwardMedal def={single} tier={single.tier} size={112} />
+              <p className="mt-5 text-lg font-semibold">
+                {single.title}
+                {tierName(single.tier, single.tiers.length) && <span className="font-normal text-ink-2"> · {tierName(single.tier, single.tiers.length)}</span>}
+              </p>
+              <p className="mt-1 text-sm text-ink-2">{single.what}</p>
+            </div>
+          )}
+
+          {awards.length > 1 && (
+            <ul className="mt-6 grid max-h-[46vh] w-full grid-cols-3 gap-x-2 gap-y-4 overflow-y-auto py-1">
+              {awards.map((a, i) => (
+                <li key={`${a.code}${a.tier}`} className="animate-pop-in flex flex-col items-center" style={{ animationDelay: `${i * 70}ms` }}>
+                  <AwardMedal def={a} tier={a.tier} size={60} />
+                  <span className="mt-2 text-xs font-medium leading-tight">{a.title}</span>
+                  {tierName(a.tier, a.tiers.length) && <span className="text-[11px] text-ink-3">{tierName(a.tier, a.tiers.length)}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <button
+            type="button"
+            onClick={close}
+            disabled={pending}
+            className="mt-7 inline-flex min-h-12 w-full items-center justify-center rounded-2xl bg-accent text-base font-semibold text-white transition active:scale-[0.98] disabled:opacity-60"
+          >
+            Ура! 🎉
+          </button>
+          <p className="mt-3 text-xs text-ink-3">Все награды и прогресс к следующим ступеням: «Игра» → «Награды».</p>
+        </div>
+      </dialog>
+    </>
+  );
+}

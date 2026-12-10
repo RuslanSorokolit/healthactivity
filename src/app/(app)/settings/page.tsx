@@ -9,7 +9,8 @@ import { signOut } from "@/app/actions/auth";
 import { Card, Notice, PageHeader, PageSkeleton } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
 import { AutoRefresh } from "../today-client";
-import { AiForm, DisconnectGarmin, GarminForm, InviteForm, ProfileForm, RevokeInvite } from "./settings-client";
+import { AiForm, DisconnectGarmin, GameSettingsForm, GarminForm, InviteForm, ProfileForm, RevokeInvite } from "./settings-client";
+import { shareOf } from "@/lib/game/engine";
 
 export const metadata: Metadata = { title: "Настройки" };
 // Connecting Garmin starts a 90-day backfill in the background.
@@ -123,6 +124,14 @@ async function Settings() {
       <Card title="Профиль">
         <p className="mb-3 text-sm text-ink-2">Возраст, пол и рост нужны для пульсовых зон и расчёта калорий.</p>
         <ProfileForm profile={profile} timezones={timezones} />
+      </Card>
+
+      <Card title="Игра и приватность">
+        <GameSettingsForm
+          avatar={profile.avatar ?? null}
+          initial={profile.display_name.slice(0, 1).toUpperCase() || "?"}
+          share={shareOf(profile.share)}
+        />
       </Card>
 
       <Card title="Claude">

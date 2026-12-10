@@ -6,7 +6,7 @@ import { runUserSync, type SyncTrigger } from "@/lib/sync/run";
 export const maxDuration = 300;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const TRIGGERS: SyncTrigger[] = ["cron", "cron_retry"];
+const TRIGGERS: SyncTrigger[] = ["cron", "cron_retry", "cron_refresh"];
 
 /**
  * Called by pg_cron (Supabase) for one user at a time. The bearer token is a secret

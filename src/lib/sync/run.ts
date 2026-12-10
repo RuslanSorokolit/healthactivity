@@ -11,8 +11,9 @@ import { buildSnapshot } from "../ai/snapshot";
 import { generateDailyRecommendation } from "../ai/recommendation";
 import { describeAiError, hasAiKey } from "../ai/client";
 import type { AiSettings } from "../ai/models";
+import { updateGame } from "../game/engine";
 
-export type SyncTrigger = "cron" | "cron_retry" | "manual" | "connect";
+export type SyncTrigger = "cron" | "cron_retry" | "cron_refresh" | "manual" | "connect";
 
 export const BACKFILL_DAYS = 90;
 /** Days re-read on every sync: Garmin keeps updating the last days after the watch syncs. */
@@ -28,6 +29,8 @@ export interface Profile {
   sync_hour: number;
   ai_settings: AiSettings | null;
   is_admin: boolean;
+  avatar?: string | null;
+  share?: unknown;
 }
 
 export interface SyncOutcome {
@@ -94,7 +97,8 @@ export async function runUserSync(userId: string, trigger: SyncTrigger): Promise
 
   const today = localDate(profile.timezone);
   const needsBackfill = !conn.backfilled_from || trigger === "connect";
-  let start = addDays(today, -OVERLAP_DAYS);
+  // Daytime refreshes only re-read yesterday and today, to keep points and the leaderboard current.
+  let start = addDays(today, trigger === "cron_refresh" ? -1 : -OVERLAP_DAYS);
   if (needsBackfill) {
     start = addDays(today, -(BACKFILL_DAYS - 1));
   } else if (conn.last_success_at) {
@@ -136,8 +140,17 @@ export async function runUserSync(userId: string, trigger: SyncTrigger): Promise
     stats.scored = scored;
 
     // The morning recommendation.
-    const rec = await maybeRecommend(db, profile, today, trigger);
+    const rec = trigger === "cron_refresh" ? "skipped" : await maybeRecommend(db, profile, today, trigger);
     stats.recommendation = rec;
+
+    // Points, streak, awards and feed. A failure here must not fail the sync.
+    try {
+      const game = await updateGame(db, userId, { from: start });
+      stats.points_today = game.today?.points ?? 0;
+      if (game.newAwards) stats.new_awards = game.newAwards;
+    } catch (err) {
+      stats.game_error = err instanceof Error ? err.message : String(err);
+    }
 
     return await finish({ status: batch.warnings.length ? "partial" : "ok", stats });
   } catch (err) {

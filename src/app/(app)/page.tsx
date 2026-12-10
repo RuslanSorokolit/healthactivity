@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { BedDouble, Brain, Dumbbell, Salad, TriangleAlert } from "lucide-react";
+import { BedDouble, Brain, ChevronRight, Dumbbell, Salad, Settings, TriangleAlert } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { loadDays, type SleepRecord } from "@/lib/data/days";
 import { hasAiKey } from "@/lib/ai/client";
@@ -12,6 +12,9 @@ import { addDays, formatDayRu, formatMinutes, formatTimeIn, nowMs } from "@/lib/
 import { fmt } from "@/lib/utils/num";
 import { Card, Notice, PageHeader, PageSkeleton, Stat } from "@/components/ui";
 import { ReadinessBadge, ReadinessComponents, ReadinessRing } from "@/components/readiness";
+import { Flame, PointsRing, daysWord } from "@/components/game";
+import { levelFor } from "@/lib/game/levels";
+import { GameBootstrap } from "./game/game-client";
 import { AutoRefresh, CheckinForm, RecommendButton, SyncButton, TaskList } from "./today-client";
 
 export const metadata: Metadata = { title: "Сегодня" };
@@ -35,7 +38,7 @@ const DAY_TYPE: Record<Recommendation["day_type"], string> = {
 
 async function Today() {
   const { supabase, userId, profile, today } = await requireUser();
-  const [connRes, runRes, scoreRes, recRes, days, mealsRes, checkinRes] = await Promise.all([
+  const [connRes, runRes, scoreRes, recRes, days, mealsRes, checkinRes, statsRes, pointsRes] = await Promise.all([
     supabase.from("source_connections").select("status, last_success_at, last_error, key_expires_on").eq("user_id", userId).eq("source", "garmin").maybeSingle(),
     supabase.from("sync_runs").select("status, trigger, started_at").eq("user_id", userId).order("started_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("daily_scores").select("readiness, calibrating, components, load").eq("user_id", userId).eq("date", today).maybeSingle(),
@@ -43,6 +46,8 @@ async function Today() {
     loadDays(supabase, userId, addDays(today, -1), today),
     supabase.from("meals").select("kcal, protein_g, status").eq("user_id", userId).eq("local_date", today),
     supabase.from("checkins").select("energy, mood, focus, note").eq("user_id", userId).eq("date", today).maybeSingle(),
+    supabase.from("player_stats").select("xp, level, streak_current, streak_today").eq("user_id", userId).maybeSingle(),
+    supabase.from("daily_points").select("points, goal").eq("user_id", userId).eq("date", today).maybeSingle(),
   ]);
 
   const conn = connRes.data;
@@ -71,8 +76,17 @@ async function Today() {
             {conn?.last_success_at && <> · обновлено в {formatTimeIn(profile.timezone, conn.last_success_at)}</>}
           </>
         }
-        action={connected ? <SyncButton /> : undefined}
+        action={
+          <div className="flex items-start gap-2">
+            {connected && <SyncButton />}
+            <Link href="/settings" aria-label="Настройки" className="flex size-10 items-center justify-center rounded-xl border border-line bg-surface text-ink-2 lg:hidden">
+              <Settings className="size-5" />
+            </Link>
+          </div>
+        }
       />
+
+      <GameStrip stats={statsRes.data} today={pointsRes.data} />
 
       {!connected && (
         <Notice tone="info">
@@ -213,6 +227,45 @@ async function Today() {
         <p className="mt-2 text-xs text-ink-2">Claude учитывает это в совете, если отметить до его составления.</p>
       </Card>
     </div>
+  );
+}
+
+function GameStrip({ stats, today }: { stats: { xp: number; level: number; streak_current: number; streak_today: boolean } | null; today: { points: number; goal: number } | null }) {
+  if (!stats) {
+    return (
+      <Card>
+        <GameBootstrap compact />
+      </Card>
+    );
+  }
+  const points = today?.points ?? 0;
+  const goal = today?.goal ?? 100;
+  const done = points >= goal;
+  const lvl = levelFor(stats.xp);
+  return (
+    <Link href="/game" className="block rounded-2xl transition active:scale-[0.99]" aria-label="Игра: очки, серия и уровень">
+      <section className="flex items-center gap-4 rounded-2xl border border-line bg-surface p-3 sm:p-4">
+        <PointsRing points={points} goal={goal} size={64}>
+          <span className="tabular text-lg font-semibold leading-none">{points}</span>
+        </PointsRing>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="text-base">
+              <Flame days={stats.streak_current} active={stats.streak_current > 0} />
+              <span className="ml-1 text-sm text-ink-2">{daysWord(stats.streak_current)} подряд</span>
+            </span>
+            <span className="rounded-full bg-xp/15 px-2 py-0.5 text-xs font-semibold text-xp">
+              ур. {lvl.level} · {lvl.title}
+            </span>
+          </div>
+          <p className="mt-1 truncate text-sm text-ink-2">{done ? "Норма дня выполнена 🎉" : `Ещё ${goal - points} очков до нормы дня`}</p>
+          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full" style={{ background: "color-mix(in srgb, var(--xp) 16%, transparent)" }}>
+            <div className="h-full rounded-full bg-xp" style={{ width: `${Math.max(3, lvl.progress * 100)}%` }} />
+          </div>
+        </div>
+        <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
+      </section>
+    </Link>
   );
 }
 

@@ -4,6 +4,7 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { addDays, isIsoDate } from "@/lib/utils/dates";
+import { refreshGame } from "@/lib/game/refresh";
 import type { FormState } from "./auth";
 
 const num = (min: number, max: number) =>
@@ -44,6 +45,7 @@ export async function addWeight(_prev: FormState, formData: FormData): Promise<F
     note: d.note || null,
   });
   if (error) return { error: error.message };
+  await refreshGame(userId, d.date);
   refresh();
   return { ok: "Записано." };
 }
@@ -51,7 +53,8 @@ export async function addWeight(_prev: FormState, formData: FormData): Promise<F
 export async function deleteWeight(id: string): Promise<void> {
   const { supabase, userId } = await requireUser();
   if (!/^[0-9a-f-]{36}$/i.test(id)) return;
-  await supabase.from("body_measurements").delete().eq("id", id).eq("user_id", userId).eq("source", "manual");
+  const { data } = await supabase.from("body_measurements").delete().eq("id", id).eq("user_id", userId).eq("source", "manual").select("date");
+  if (data?.[0]?.date) await refreshGame(userId, data[0].date as string);
   refresh();
 }
 

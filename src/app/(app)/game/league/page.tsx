@@ -1,0 +1,220 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { headers } from "next/headers";
+import { Suspense } from "react";
+import clsx from "clsx";
+import { Plus } from "lucide-react";
+import { requireUser } from "@/lib/auth";
+import { loadBoard, loadFeed, loadGroups, loadPeople, type BoardRow } from "@/lib/game/queries";
+import { addDays, formatMinutes, plural, weekStart } from "@/lib/utils/dates";
+import { fmt } from "@/lib/utils/num";
+import { nowMs } from "@/lib/utils/dates";
+import { Card, Notice, PageSkeleton } from "@/components/ui";
+import { Avatar, Flame, PointsBars, pointsWord } from "@/components/game";
+import { CreateGroupForm, InviteShare, LeaveGroupButton, RemoveMemberButton, ResetInviteButton } from "../game-client";
+import { FeedList } from "../feed";
+
+export const metadata: Metadata = { title: "Рейтинг" };
+
+export default function LeaguePage({ searchParams }: PageProps<"/game/league">) {
+  return (
+    <Suspense fallback={<PageSkeleton />}>
+      <League searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+const PERIODS = { week: "Эта неделя", last: "Прошлая", month: "30 дней" } as const;
+type Period = keyof typeof PERIODS;
+
+async function origin() {
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
+  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+  return `${proto}://${host}`;
+}
+
+async function League({ searchParams }: { searchParams: PageProps<"/game/league">["searchParams"] }) {
+  const { supabase, userId, today, profile } = await requireUser();
+  const sp = await searchParams;
+  const [groups, feed] = await Promise.all([loadGroups(supabase, userId), loadFeed(supabase, userId, 40)]);
+  const group = groups.find((g) => g.id === sp.group) ?? groups[0] ?? null;
+  const period: Period = sp.period === "last" || sp.period === "month" ? sp.period : "week";
+  const showCreate = sp.new === "1" || !group;
+  const now = nowMs();
+
+  const monday = weekStart(today);
+  const range: [string, string] =
+    period === "week" ? [monday, addDays(monday, 6)] : period === "last" ? [addDays(monday, -7), addDays(monday, -1)] : [addDays(today, -29), today];
+
+  let board: BoardRow[] = [];
+  let members: Array<{ user_id: string; role: string; name: string; avatar: string | null }> = [];
+  if (group) {
+    const [b, m, people] = await Promise.all([
+      loadBoard(supabase, group.id, range[0], range[1]).catch(() => []),
+      supabase.from("group_members").select("user_id, role, joined_at").eq("group_id", group.id).order("joined_at"),
+      loadPeople(supabase),
+    ]);
+    board = b;
+    members = (m.data ?? []).map((x) => ({ user_id: x.user_id, role: x.role, name: people.get(x.user_id)?.name ?? "Участник", avatar: people.get(x.user_id)?.avatar ?? null }));
+  }
+  const isOwner = group?.role === "owner";
+  const link = group ? `${await origin()}/join?code=${group.invite_code}` : "";
+  const elapsed = period === "week" ? Math.min(7, Math.round((Date.parse(today) - Date.parse(monday)) / 86_400_000) + 1) : period === "last" ? 7 : 30;
+
+  return (
+    <div className="space-y-4">
+      {groups.length > 0 && (
+        <nav aria-label="Группы" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+          {groups.map((g) => (
+            <Link
+              key={g.id}
+              href={`/game/league?group=${g.id}`}
+              aria-current={g.id === group?.id && !showCreate ? "page" : undefined}
+              className={clsx(
+                "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm",
+                g.id === group?.id && !showCreate ? "border-accent bg-accent-wash font-medium text-accent-ink" : "border-line bg-surface text-ink-2",
+              )}
+            >
+              <span aria-hidden>{g.emoji}</span>
+              {g.name}
+            </Link>
+          ))}
+          {groups.length < 5 && (
+            <Link href="/game/league?new=1" aria-label="Новая группа" className={clsx("inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1.5 text-sm", sp.new === "1" ? "border-accent text-accent-ink" : "border-dashed border-line text-ink-2")}>
+              <Plus className="size-4" /> Группа
+            </Link>
+          )}
+        </nav>
+      )}
+
+      {showCreate && (
+        <Card title={groups.length ? "Новая группа" : "Соревнуйтесь с близкими"}>
+          {!groups.length && (
+            <ul className="mb-4 space-y-1.5 text-sm text-ink-2">
+              <li>🏆 Рейтинг недели по очкам усилия: шаги к своей цели, активные минуты, сон, задачи дня, дневник еды.</li>
+              <li>⚖️ Честно для всех: каждый идёт к своим целям, поэтому новичок может обойти атлета, а Apple Watch и Garmin считаются одинаково.</li>
+              <li>🔒 Участники видят только очки, серии, награды и то, чем вы решили поделиться в настройках. Вес, еда и пульс остаются вашими.</li>
+              <li>👏 Лента тренировок и наград с реакциями.</li>
+            </ul>
+          )}
+          <CreateGroupForm compact={groups.length > 0} />
+        </Card>
+      )}
+
+      {group && !showCreate && (
+        <>
+          {sp.created === "1" && (
+            <Card title="Группа создана! Пригласите близких">
+              <p className="mb-3 text-sm text-ink-2">Отправьте ссылку в мессенджере. У кого уже есть аккаунт, откроет её и вступит одной кнопкой.</p>
+              <InviteShare link={link} groupName={group.name} />
+            </Card>
+          )}
+
+          <Card
+            title={
+              <>
+                <span aria-hidden>{group.emoji}</span> {group.name}
+              </>
+            }
+          >
+            <nav aria-label="Период" className="mb-3 inline-flex rounded-xl border border-line bg-surface p-1">
+              {(Object.keys(PERIODS) as Period[]).map((p) => (
+                <Link
+                  key={p}
+                  href={`/game/league?group=${group.id}&period=${p}`}
+                  aria-current={p === period ? "page" : undefined}
+                  className={clsx("rounded-lg px-3 py-1 text-sm", p === period ? "bg-accent text-white" : "text-ink-2 hover:bg-surface-2")}
+                >
+                  {PERIODS[p]}
+                </Link>
+              ))}
+            </nav>
+            {board.length === 0 ? (
+              <Notice tone="warn">Не получилось загрузить рейтинг. Обновите страницу.</Notice>
+            ) : (
+              <ol className="space-y-2">
+                {board.map((r, i) => (
+                  <BoardItem key={r.user_id} row={r} rank={i + 1} elapsed={elapsed} leader={board[0].points} />
+                ))}
+              </ol>
+            )}
+            {board.length === 1 && (
+              <p className="mt-3 text-sm text-ink-2">В группе пока только вы. Ссылка-приглашение ниже, в карточке группы.</p>
+            )}
+            <p className="mt-3 text-xs text-ink-3">Очки усилия считаются от личных целей каждого. Столбики: очки по дням, зелёные — норма дня выполнена.</p>
+          </Card>
+        </>
+      )}
+
+      <Card title="Лента">
+        <FeedList items={feed} meId={userId} now={now} tz={profile.timezone} />
+      </Card>
+
+      {group && !showCreate && (
+        <Card title="Участники и приглашение">
+          <ul className="mb-4 divide-y divide-line">
+            {members.map((m) => (
+              <li key={m.user_id} className="flex items-center gap-3 py-2">
+                <Avatar id={m.user_id} name={m.name} avatar={m.avatar} size={32} />
+                <span className="min-w-0 flex-1 truncate text-sm">
+                  {m.user_id === userId ? "Вы" : m.name}
+                  {m.role === "owner" && <span className="ml-2 text-xs text-ink-3">создатель</span>}
+                </span>
+                {isOwner && m.user_id !== userId && <RemoveMemberButton groupId={group.id} userId={m.user_id} name={m.name} />}
+              </li>
+            ))}
+          </ul>
+          <div className="mb-1 flex items-center justify-between gap-3">
+            <span className="text-sm text-ink-2">Ссылка-приглашение</span>
+            {isOwner && <ResetInviteButton groupId={group.id} />}
+          </div>
+          <InviteShare link={link} groupName={group.name} />
+          <p className="mt-2 text-xs text-ink-3">Пока по ссылке вступают те, у кого уже есть аккаунт. Новым людям сначала нужна ссылка-регистрация из настроек.</p>
+          <div className="mt-4 border-t border-line pt-3">
+            <LeaveGroupButton groupId={group.id} owner={isOwner} alone={members.length <= 1} />
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+function BoardItem({ row: r, rank, elapsed, leader }: { row: BoardRow; rank: number; elapsed: number; leader: number }) {
+  const extras = [
+    r.steps != null ? `${fmt(r.steps)} шагов` : null,
+    r.workouts != null && r.workouts > 0 ? `${r.workouts} ${plural(r.workouts, ["тренировка", "тренировки", "тренировок"])}` : null,
+    r.sleep_avg_min != null ? `сон ${formatMinutes(r.sleep_avg_min)}` : null,
+  ].filter(Boolean);
+  const gap = leader - r.points;
+  return (
+    <li className={clsx("rounded-xl border p-3", r.is_me ? "border-accent/40 bg-accent-wash" : "border-line")}>
+      <div className="flex items-center gap-3">
+        <span className="w-7 text-center text-lg font-semibold tabular">{rank <= 3 ? ["🥇", "🥈", "🥉"][rank - 1] : rank}</span>
+        <Avatar id={r.user_id} name={r.display_name} avatar={r.avatar} size={40} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="truncate font-medium">{r.is_me ? `${r.display_name} (вы)` : r.display_name}</span>
+            <span className="shrink-0 rounded-full bg-xp/15 px-1.5 text-[11px] font-semibold text-xp">ур. {r.level}</span>
+          </div>
+          <div className="text-xs text-ink-2">
+            норма {r.days_at_norm} из {elapsed} · <Flame days={r.streak} active={r.streak_today} className="font-normal" />
+          </div>
+        </div>
+        <div className="text-right">
+          <div className="tabular text-xl font-semibold leading-none">{fmt(r.points)}</div>
+          <div className="text-[11px] text-ink-3">{pointsWord(r.points)}</div>
+        </div>
+      </div>
+      <div className="mt-2 pl-10">
+        <PointsBars values={r.daily} height={22} />
+        {(extras.length > 0 || (rank > 1 && gap > 0)) && (
+          <p className="mt-1.5 text-xs text-ink-2">
+            {extras.join(" · ")}
+            {rank > 1 && gap > 0 && r.is_me && <span className="text-accent-ink">{extras.length ? " · " : ""}до 1-го места {fmt(gap)}</span>}
+          </p>
+        )}
+      </div>
+    </li>
+  );
+}

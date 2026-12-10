@@ -7,6 +7,8 @@ import { analyzeFoodPhoto, type Correction } from "@/lib/ai/food";
 import { describeAiError } from "@/lib/ai/client";
 import { modelFor, type AiSettings } from "@/lib/ai/models";
 import { addDays, formatTimeIn, isIsoDate } from "@/lib/utils/dates";
+import { after } from "next/server";
+import { refreshGame } from "@/lib/game/refresh";
 import type { FormState } from "./auth";
 
 const MEAL_TYPES = ["breakfast", "lunch", "dinner", "snack"] as const;
@@ -142,6 +144,7 @@ export async function addMeal(_prev: FormState, formData: FormData): Promise<For
   }
 
   const result = await analyzeMeal(supabase, userId, profile.ai_settings, profile.timezone, meal, image);
+  await refreshGame(userId, date);
   refresh();
   return result;
 }
@@ -151,7 +154,7 @@ export async function reanalyzeMeal(mealId: string): Promise<FormState> {
   if (!UUID.test(mealId)) return { error: "Нет такой записи." };
   const { data: meal } = await supabase
     .from("meals")
-    .select("id, eaten_at, note, meal_type, photo_path")
+    .select("id, eaten_at, note, meal_type, photo_path, local_date")
     .eq("id", mealId)
     .eq("user_id", userId)
     .maybeSingle();
@@ -166,6 +169,7 @@ export async function reanalyzeMeal(mealId: string): Promise<FormState> {
   }
   if (!image && !meal.note) return { error: "Нет ни фото, ни описания для анализа." };
   const result = await analyzeMeal(supabase, userId, profile.ai_settings, profile.timezone, meal, image);
+  await refreshGame(userId, meal.local_date);
   refresh();
   return result;
 }
@@ -173,19 +177,31 @@ export async function reanalyzeMeal(mealId: string): Promise<FormState> {
 export async function updateItemGrams(itemId: string, grams: number): Promise<void> {
   const { supabase, userId } = await requireUser();
   if (!UUID.test(itemId) || !Number.isFinite(grams) || grams < 0 || grams > 5000) return;
-  await supabase
+  const { data } = await supabase
     .from("meal_items")
     .update({ grams: Math.round(grams * 10) / 10, edited: true })
     .eq("id", itemId)
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    .select("meal_id");
+  rescoreMealDay(supabase, userId, data?.[0]?.meal_id);
   refresh();
 }
 
 export async function deleteItem(itemId: string): Promise<void> {
   const { supabase, userId } = await requireUser();
   if (!UUID.test(itemId)) return;
-  await supabase.from("meal_items").delete().eq("id", itemId).eq("user_id", userId);
+  const { data } = await supabase.from("meal_items").delete().eq("id", itemId).eq("user_id", userId).select("meal_id");
+  rescoreMealDay(supabase, userId, data?.[0]?.meal_id);
   refresh();
+}
+
+/** Protein totals feed the day's points: recount them after the response is sent. */
+function rescoreMealDay(supabase: SupabaseClient, userId: string, mealId: string | undefined) {
+  if (!mealId) return;
+  after(async () => {
+    const { data: meal } = await supabase.from("meals").select("local_date").eq("id", mealId).maybeSingle();
+    if (meal?.local_date) await refreshGame(userId, meal.local_date);
+  });
 }
 
 export async function addItem(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -215,6 +231,7 @@ export async function addItem(_prev: FormState, formData: FormData): Promise<For
   });
   if (error) return { error: error.message };
   await supabase.from("meals").update({ status: "ready", error: null }).eq("id", mealId).eq("user_id", userId);
+  rescoreMealDay(supabase, userId, mealId);
   refresh();
   return { ok: "Добавлено." };
 }
@@ -222,8 +239,9 @@ export async function addItem(_prev: FormState, formData: FormData): Promise<For
 export async function deleteMeal(mealId: string): Promise<void> {
   const { supabase, userId } = await requireUser();
   if (!UUID.test(mealId)) return;
-  const { data: meal } = await supabase.from("meals").select("photo_path").eq("id", mealId).eq("user_id", userId).maybeSingle();
+  const { data: meal } = await supabase.from("meals").select("photo_path, local_date").eq("id", mealId).eq("user_id", userId).maybeSingle();
   if (meal?.photo_path) await supabase.storage.from("meal-photos").remove([meal.photo_path]);
   await supabase.from("meals").delete().eq("id", mealId).eq("user_id", userId);
+  if (meal?.local_date) await refreshGame(userId, meal.local_date);
   refresh();
 }

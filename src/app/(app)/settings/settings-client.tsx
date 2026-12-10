@@ -3,7 +3,8 @@
 import { useActionState, useState, useTransition } from "react";
 import { Check, Copy } from "lucide-react";
 import type { FormState } from "@/app/actions/auth";
-import { connectGarmin, createInvite, disconnectGarmin, revokeInvite, updateAiSettings, updateProfile } from "@/app/actions/settings";
+import { connectGarmin, createInvite, disconnectGarmin, revokeInvite, updateAiSettings, updateGameSettings, updateProfile } from "@/app/actions/settings";
+import { AVATAR_CHOICES } from "@/lib/game/labels";
 import { SubmitButton, buttonClass } from "@/components/submit-button";
 import { Notice } from "@/components/ui";
 
@@ -194,5 +195,50 @@ export function RevokeInvite({ code }: { code: string }) {
     <button type="button" disabled={pending} onClick={() => start(() => revokeInvite(code))} className="text-sm text-critical-ink disabled:opacity-50">
       Отозвать
     </button>
+  );
+}
+
+const SHARE_OPTIONS = [
+  { key: "steps", label: "Шаги и активные минуты" },
+  { key: "workouts", label: "Тренировки (вид, длительность, дистанция)" },
+  { key: "sleep", label: "Сон (средняя длительность и рекорды)" },
+] as const;
+
+export function GameSettingsForm({ avatar, initial, share }: { avatar: string | null; initial: string; share: { steps: boolean; workouts: boolean; sleep: boolean } }) {
+  const [state, action] = useActionState<FormState, FormData>(updateGameSettings, {});
+  return (
+    <form action={action} className="space-y-4">
+      <fieldset>
+        <legend className="mb-1.5 text-sm text-ink-2">Аватар в рейтинге и ленте</legend>
+        <div className="flex flex-wrap gap-1.5">
+          <label className="cursor-pointer">
+            <input type="radio" name="avatar" value="" defaultChecked={!avatar} className="peer sr-only" />
+            <span className="flex size-10 items-center justify-center rounded-full border border-line bg-accent text-base font-semibold text-white peer-checked:ring-2 peer-checked:ring-accent peer-checked:ring-offset-2 peer-checked:ring-offset-surface">
+              {initial}
+            </span>
+          </label>
+          {AVATAR_CHOICES.map((e) => (
+            <label key={e} className="cursor-pointer">
+              <input type="radio" name="avatar" value={e} defaultChecked={avatar === e} className="peer sr-only" />
+              <span className="flex size-10 items-center justify-center rounded-full border border-line bg-surface-2 text-xl peer-checked:ring-2 peer-checked:ring-accent peer-checked:ring-offset-2 peer-checked:ring-offset-surface peer-focus-visible:ring-2">
+                {e}
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset className="space-y-2">
+        <legend className="mb-1 text-sm text-ink-2">Что видят участники ваших групп, кроме очков, серий и наград</legend>
+        {SHARE_OPTIONS.map((o) => (
+          <label key={o.key} className="flex min-h-10 cursor-pointer items-center justify-between gap-3 rounded-xl border border-line px-3">
+            <span className="text-sm">{o.label}</span>
+            <input type="checkbox" name={`share_${o.key}`} defaultChecked={share[o.key]} className="size-5 accent-[var(--accent)]" />
+          </label>
+        ))}
+        <p className="text-xs text-ink-2">Вес, еда, пульс, HRV и готовность никогда не показываются другим.</p>
+      </fieldset>
+      <Result state={state} />
+      <SubmitButton pendingText="Сохраняю…">Сохранить</SubmitButton>
+    </form>
   );
 }
