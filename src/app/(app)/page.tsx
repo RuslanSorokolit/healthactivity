@@ -12,7 +12,8 @@ import { addDays, formatDayRu, formatMinutes, formatTimeIn, nowMs } from "@/lib/
 import { fmt } from "@/lib/utils/num";
 import { Card, Notice, PageHeader, PageSkeleton, Stat } from "@/components/ui";
 import { ReadinessBadge, ReadinessComponents, ReadinessRing } from "@/components/readiness";
-import { Flame, PointsRing, daysWord } from "@/components/game";
+import { Bubbles, Flame, GAME_GRADIENT, PointsChip, PointsRing, daysWord, pointsWord } from "@/components/game";
+import { PART_MAX } from "@/lib/game/points";
 import { levelFor } from "@/lib/game/levels";
 import { GameBootstrap } from "./game/game-client";
 import { AutoRefresh, CheckinForm, RecommendButton, SyncButton, TaskList } from "./today-client";
@@ -184,7 +185,10 @@ async function Today() {
             </Section>
           </div>
 
-          <h3 className="mb-1 mt-4 text-sm font-semibold">Задачи на сегодня</h3>
+          <div className="mb-1 mt-4 flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">Задачи на сегодня</h3>
+            <PointsChip value={PART_MAX.tasks} prefix="до" done={content.tasks.length > 0 && content.tasks.every((task) => (rec?.task_state as Record<string, boolean> | null)?.[task.id])} />
+          </div>
           <TaskList date={today} tasks={content.tasks} state={(rec?.task_state as Record<string, boolean>) ?? {}} />
           <p className="mt-3 text-xs text-ink-3">
             {rec?.model && isAiModel(rec.model) ? AI_MODELS[rec.model].label : rec?.model} · {formatTimeIn(profile.timezone, rec!.created_at)} · не медицинская консультация
@@ -222,7 +226,7 @@ async function Today() {
         </Card>
       )}
 
-      <Card title="Самочувствие">
+      <Card title="Самочувствие" action={<PointsChip value={PART_MAX.checkin} done={!!checkinRes.data} />}>
         <CheckinForm initial={checkinRes.data} />
         <p className="mt-2 text-xs text-ink-2">Claude учитывает это в совете, если отметить до его составления.</p>
       </Card>
@@ -243,27 +247,31 @@ function GameStrip({ stats, today }: { stats: { xp: number; level: number; strea
   const done = points >= goal;
   const lvl = levelFor(stats.xp);
   return (
-    <Link href="/game" className="block rounded-2xl transition active:scale-[0.99]" aria-label="Игра: очки, серия и уровень">
-      <section className="flex items-center gap-4 rounded-2xl border border-line bg-surface p-3 sm:p-4">
-        <PointsRing points={points} goal={goal} size={64}>
-          <span className="tabular text-lg font-semibold leading-none">{points}</span>
-        </PointsRing>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="text-base">
-              <Flame days={stats.streak_current} active={stats.streak_current > 0} />
-              <span className="ml-1 text-sm text-ink-2">{daysWord(stats.streak_current)} подряд</span>
-            </span>
-            <span className="rounded-full bg-xp/15 px-2 py-0.5 text-xs font-semibold text-xp">
-              ур. {lvl.level} · {lvl.title}
-            </span>
+    <Link href="/game" className="block rounded-3xl transition active:scale-[0.99]" aria-label="Игра: очки, серия и уровень">
+      <section className="relative overflow-hidden rounded-3xl p-4 text-white shadow-lg shadow-accent/20" style={{ background: GAME_GRADIENT }}>
+        <Bubbles />
+        <div className="relative flex items-center gap-4">
+          <PointsRing points={points} goal={goal} size={76} light>
+            <span className="tabular text-xl font-bold leading-none">{points}</span>
+            <span className="mt-0.5 text-[10px] text-white/75">из {goal}</span>
+          </PointsRing>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 text-sm">
+                <Flame days={stats.streak_current} active={stats.streak_current > 0} />
+                <span className="text-white/85">{daysWord(stats.streak_current)}</span>
+              </span>
+              <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-sm font-semibold">
+                ⭐ ур. {lvl.level} · {lvl.title}
+              </span>
+            </div>
+            <p className="mt-1.5 truncate text-sm font-medium">{done ? "Норма дня выполнена 🎉" : `Ещё ${goal - points} ${pointsWord(goal - points)} до нормы дня`}</p>
+            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/20" aria-hidden>
+              <div className="animate-grow-x h-full rounded-full bg-white" style={{ width: `${Math.max(3, lvl.progress * 100)}%` }} />
+            </div>
           </div>
-          <p className="mt-1 truncate text-sm text-ink-2">{done ? "Норма дня выполнена 🎉" : `Ещё ${goal - points} очков до нормы дня`}</p>
-          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full" style={{ background: "color-mix(in srgb, var(--xp) 16%, transparent)" }}>
-            <div className="h-full rounded-full bg-xp" style={{ width: `${Math.max(3, lvl.progress * 100)}%` }} />
-          </div>
+          <ChevronRight aria-hidden className="size-5 shrink-0 text-white/80" />
         </div>
-        <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
       </section>
     </Link>
   );

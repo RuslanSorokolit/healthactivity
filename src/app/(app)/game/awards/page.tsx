@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { requireUser } from "@/lib/auth";
-import { AWARDS, TIER_NAMES, evaluateAwards, type AwardCategory } from "@/lib/game/awards";
+import { AWARD_BY_CODE, AWARDS, TIER_NAMES, evaluateAwards, type AwardCategory, type AwardDef } from "@/lib/game/awards";
 import { denseRows } from "@/lib/game/engine";
 import { computeStreak } from "@/lib/game/streaks";
 import type { DayFacts } from "@/lib/game/types";
@@ -12,7 +12,7 @@ import { loadStats } from "@/lib/game/queries";
 import { formatDayRu } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/num";
 import { Card, PageSkeleton } from "@/components/ui";
-import { AwardMedal, tierColor, tierName } from "@/components/game";
+import { AwardMedal, Bubbles, GAME_GRADIENT, tierColor, tierName } from "@/components/game";
 import { GameBootstrap } from "../game-client";
 
 export const metadata: Metadata = { title: "Награды" };
@@ -71,27 +71,70 @@ async function Awards() {
   }
   const totalTiers = AWARDS.reduce((s, a) => s + a.tiers.length, 0);
   const earnedTiers = (earnedRows ?? []).length;
+  const tierCounts = [0, 0, 0];
+  const shelf: Array<{ code: string; tier: number; date: string; def: AwardDef }> = [];
+  for (const e of earnedRows ?? []) {
+    const def = AWARD_BY_CODE.get(e.code);
+    if (!def) continue;
+    tierCounts[def.tiers.length === 1 ? 2 : Math.max(0, Math.min(2, e.tier - 1))] += 1;
+    shelf.push({ code: e.code, tier: e.tier, date: e.earned_on, def });
+  }
+  shelf.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.tier - a.tier));
+  shelf.splice(8);
+
+  // The unfinished award closest to its next tier, as a nudge.
+  let closest: { def: AwardDef; frac: number; hint: string } | null = null;
+  for (const p of progress) {
+    const tier = earned.get(p.def.code)?.tier ?? 0;
+    const next = p.def.tiers[tier];
+    if (next == null || p.value >= next) continue;
+    const prev = tier > 0 ? p.def.tiers[tier - 1] : 0;
+    const frac = Math.max(0, Math.min(0.999, (p.value - prev) / (next - prev)));
+    if (frac > 0 && (!closest || frac > closest.frac)) closest = { def: p.def, frac, hint: `Пройдено ${Math.floor(frac * 100)}%: ${p.def.what(next)}.` };
+  }
 
   return (
     <div className="space-y-4">
-      <Card>
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <div className="text-sm text-ink-2">Получено наград</div>
-            <div className="tabular text-3xl font-semibold">
-              {earnedTiers} <span className="text-lg font-normal text-ink-3">из {totalTiers}</span>
+      {/* Trophy shelf */}
+      <section className="relative overflow-hidden rounded-3xl p-5 text-white shadow-lg shadow-accent/20" style={{ background: GAME_GRADIENT }}>
+        <Bubbles />
+        <div className="relative">
+          <div className="flex items-end justify-between gap-4">
+            <div>
+              <div className="text-sm text-white/85">Коллекция наград</div>
+              <div className="tabular text-4xl font-bold leading-tight">
+                {earnedTiers} <span className="text-lg font-medium text-white/75">из {totalTiers}</span>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              {TIER_NAMES.map((t, i) => (
+                <div key={t} className="flex min-w-12 flex-col items-center rounded-2xl bg-white/15 px-2 py-1.5">
+                  <span className="size-4 rounded-full ring-2 ring-white/60" style={{ background: tierColor(i + 1, 3) }} />
+                  <span className="tabular mt-1 text-base font-bold leading-none">{tierCounts[i]}</span>
+                  <span className="mt-0.5 text-[10px] text-white/80">{t}</span>
+                </div>
+              ))}
             </div>
           </div>
-          <div className="flex gap-3 text-center text-xs text-ink-2">
-            {TIER_NAMES.map((t, i) => (
-              <div key={t} className="flex flex-col items-center gap-1">
-                <span className="size-4 rounded-full" style={{ background: tierColor(i + 1, 3) }} />
-                {t}
-              </div>
-            ))}
+          <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-white/20" aria-hidden>
+            <div className="animate-grow-x h-full rounded-full bg-white" style={{ width: `${Math.max(3, (earnedTiers / totalTiers) * 100)}%` }} />
           </div>
+          {shelf.length > 0 && (
+            <ul className="mt-4 flex gap-3 overflow-x-auto rounded-2xl bg-white/10 p-3" aria-label="Последние награды">
+              {shelf.map((a, i) => (
+                <li key={`${a.code}${a.tier}`} className="animate-pop-in shrink-0" style={{ animationDelay: `${i * 70}ms` }} title={a.def.title}>
+                  <AwardMedal def={a.def} tier={a.tier} size={48} />
+                </li>
+              ))}
+            </ul>
+          )}
+          {closest && (
+            <p className="mt-3 text-sm text-white/90">
+              🎯 Ближе всего: <b>{closest.def.title}</b>. {closest.hint}
+            </p>
+          )}
         </div>
-      </Card>
+      </section>
 
       {CATEGORIES.map((cat) => {
         const list = progress.filter((p) => p.def.category === cat.key);
@@ -120,7 +163,7 @@ async function Awards() {
                       {next && (
                         <div className="mt-1.5 flex items-center gap-2">
                           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
-                            <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(frac > 0 ? 4 : 0, frac * 100)}%` }} />
+                            <div className="h-full rounded-full" style={{ width: `${Math.max(frac > 0 ? 4 : 0, frac * 100)}%`, background: tierColor(tier + 1, p.def.tiers.length) }} />
                           </div>
                           <span className="tabular shrink-0 text-[11px] text-ink-3">
                             {fmt(Math.min(p.value, next), p.def.code === "distance" || p.def.code === "weight_loss" ? 1 : 0)} / {fmt(next)}

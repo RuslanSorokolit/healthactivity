@@ -20,17 +20,17 @@ export function Avatar({ id, name, avatar, size = 36, className }: { id: string;
 }
 
 /** Ring meter for today's points against the daily norm. Past the norm the ring turns green. */
-export function PointsRing({ points, goal, size = 112, children }: { points: number; goal: number; size?: number; children?: ReactNode }) {
+export function PointsRing({ points, goal, size = 112, light = false, children }: { points: number; goal: number; size?: number; light?: boolean; children?: ReactNode }) {
   const stroke = size >= 100 ? 10 : 7;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const frac = Math.min(1, points / goal);
   const done = points >= goal;
-  const color = done ? "var(--good)" : "var(--accent)";
+  const color = light ? (done ? "#8dffb0" : "#ffffff") : done ? "var(--good)" : "var(--accent)";
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }} role="img" aria-label={`Очки за сегодня: ${points} из ${goal}`}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeOpacity={0.16} strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={light ? "#ffffff" : color} strokeOpacity={light ? 0.25 : 0.16} strokeWidth={stroke} />
         <circle
           cx={size / 2}
           cy={size / 2}
@@ -47,7 +47,7 @@ export function PointsRing({ points, goal, size = 112, children }: { points: num
         {children ?? (
           <>
             <span className="tabular text-3xl font-semibold leading-none">{points}</span>
-            <span className="mt-1 text-xs text-ink-2">из {goal}</span>
+            <span className={clsx("mt-1 text-xs", light ? "text-white/75" : "text-ink-2")}>из {goal}</span>
           </>
         )}
       </div>
@@ -159,5 +159,47 @@ export function PointsBars({ values, goal = 100, highlight, height = 28, ghost }
         </div>
       ))}
     </div>
+  );
+}
+
+/** The bright gradient used for "player" cards. */
+export const GAME_GRADIENT = "linear-gradient(135deg, #2f6fe4 0%, #6a4fe2 55%, #a43fd4 100%)";
+
+/** Decorative translucent circles for gradient cards. */
+export function Bubbles() {
+  return (
+    <>
+      <span aria-hidden className="pointer-events-none absolute -right-12 -top-12 size-44 rounded-full bg-white/10" />
+      <span aria-hidden className="pointer-events-none absolute -bottom-20 right-20 size-36 rounded-full bg-white/10" />
+      <span aria-hidden className="pointer-events-none absolute -left-8 bottom-6 size-16 rounded-full bg-white/5" />
+    </>
+  );
+}
+
+export function StatPill({ emoji, value, label }: { emoji: string; value: ReactNode; label: string }) {
+  return (
+    <div className="rounded-2xl bg-white/15 px-2 py-2 text-center backdrop-blur-sm">
+      <div className="text-lg font-bold leading-tight tabular">
+        <span aria-hidden className="mr-1">
+          {emoji}
+        </span>
+        {value}
+      </div>
+      <div className="truncate text-[11px] text-white/80">{label}</div>
+    </div>
+  );
+}
+
+/** Small "+N" badge that tells how many points an action is worth. */
+export function PointsChip({ value, done = false, prefix }: { value: number; done?: boolean; prefix?: string }) {
+  return (
+    <span
+      className={clsx(
+        "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold tabular",
+        done ? "bg-good/15 text-good-ink" : "bg-xp/15 text-xp",
+      )}
+    >
+      {done ? "✓" : "⭐"} {prefix ? `${prefix} ` : ""}+{value}
+    </span>
   );
 }

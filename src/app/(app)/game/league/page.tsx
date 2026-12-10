@@ -10,7 +10,7 @@ import { addDays, formatMinutes, plural, weekStart } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/num";
 import { nowMs } from "@/lib/utils/dates";
 import { Card, Notice, PageSkeleton } from "@/components/ui";
-import { Avatar, Flame, PointsBars, pointsWord } from "@/components/game";
+import { Avatar, Bubbles, Flame, GAME_GRADIENT, PointsBars, pointsWord } from "@/components/game";
 import { CreateGroupForm, InviteShare, LeaveGroupButton, RemoveMemberButton, ResetInviteButton } from "../game-client";
 import { FeedList } from "../feed";
 
@@ -134,6 +134,11 @@ async function League({ searchParams }: { searchParams: PageProps<"/game/league"
               <Notice tone="warn">Не получилось загрузить рейтинг. Обновите страницу.</Notice>
             ) : (
               <ol className="space-y-2">
+                {board.length >= 2 && (
+                  <li className="list-none">
+                    <Podium rows={board} />
+                  </li>
+                )}
                 {board.map((r, i) => (
                   <BoardItem key={r.user_id} row={r} rank={i + 1} elapsed={elapsed} leader={board[0].points} />
                 ))}
@@ -176,6 +181,47 @@ async function League({ searchParams }: { searchParams: PageProps<"/game/league"
           </div>
         </Card>
       )}
+    </div>
+  );
+}
+
+const PODIUM = [
+  { place: 2, medal: "🥈", height: 60, avatar: 44 },
+  { place: 1, medal: "🥇", height: 84, avatar: 56 },
+  { place: 3, medal: "🥉", height: 44, avatar: 44 },
+] as const;
+
+/** Top three on a podium: 2nd | 1st | 3rd. */
+function Podium({ rows }: { rows: BoardRow[] }) {
+  return (
+    <div className="relative overflow-hidden rounded-2xl px-3 pt-3 text-white" style={{ background: GAME_GRADIENT }} aria-label="Тройка лидеров" role="img">
+      <Bubbles />
+      <div className="relative grid grid-cols-3 items-end gap-2">
+        {PODIUM.map((p) => {
+          const r = rows[p.place - 1];
+          if (!r) return <div key={p.place} />;
+          return (
+            <div key={p.place} className="flex min-w-0 flex-col items-center">
+              {p.place === 1 && (
+                <span aria-hidden className="animate-pop-in mb-0.5 text-2xl leading-none">
+                  👑
+                </span>
+              )}
+              <Avatar id={r.user_id} name={r.display_name} avatar={r.avatar} size={p.avatar} className="ring-2 ring-white/80" />
+              <span className="mt-1 max-w-full truncate text-sm font-semibold">{r.is_me ? "Вы" : r.display_name}</span>
+              <span className="tabular text-xs text-white/85">
+                {fmt(r.points)} {pointsWord(r.points)}
+              </span>
+              <div
+                className={clsx("animate-grow-y mt-1.5 flex w-full justify-center rounded-t-xl pt-1.5 text-2xl", p.place === 1 ? "bg-white/30" : "bg-white/20")}
+                style={{ height: p.height }}
+              >
+                <span aria-hidden>{p.medal}</span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -13,7 +13,7 @@ import { loadBoard, loadGroups, loadPointsDays, loadStats } from "@/lib/game/que
 import { addDays, formatDayRu, weekStart, weekdayIndex } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/num";
 import { Card, PageSkeleton } from "@/components/ui";
-import { Avatar, AwardMedal, Flame, LevelBar, PointsBars, PointsRing, daysWord, pointsWord, tierName } from "@/components/game";
+import { Avatar, AwardMedal, Bubbles, Flame, GAME_GRADIENT, PointsBars, PointsRing, StatPill, daysWord, pointsWord, tierName } from "@/components/game";
 import { GameBootstrap, RecalcButton } from "./game-client";
 
 export const metadata: Metadata = { title: "Игра" };
@@ -29,14 +29,15 @@ export default function GamePage() {
 const WD = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
 async function Overview() {
-  const { supabase, userId, today } = await requireUser();
+  const { supabase, userId, today, profile } = await requireUser();
   const monday = weekStart(today);
-  const [stats, recent, streakRows, groups, awardsRes] = await Promise.all([
+  const [stats, recent, streakRows, groups, awardsRes, { count: awardsCount }] = await Promise.all([
     loadStats(supabase, userId),
     loadPointsDays(supabase, userId, addDays(monday, -7), today),
     supabase.from("daily_points").select("date, points, goal").eq("user_id", userId).gte("date", addDays(today, -119)).lte("date", today).order("date"),
     loadGroups(supabase, userId),
     supabase.from("achievements").select("code, tier, earned_on").eq("user_id", userId).order("earned_on", { ascending: false }).order("created_at", { ascending: false }).limit(6),
+    supabase.from("achievements").select("code", { count: "exact", head: true }).eq("user_id", userId),
   ]);
   if (!stats) return <GameBootstrap />;
 
@@ -66,7 +67,45 @@ async function Overview() {
 
   return (
     <div className="space-y-4">
-      {/* Today, streak and level */}
+      {/* Player card */}
+      <section className="relative overflow-hidden rounded-3xl p-5 text-white shadow-lg shadow-accent/20" style={{ background: GAME_GRADIENT }}>
+        <Bubbles />
+        <div className="relative">
+          <div className="flex items-center gap-3">
+            <Avatar id={userId} name={profile.display_name} avatar={profile.avatar} size={52} className="ring-2 ring-white/70" />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-lg font-semibold leading-tight">{profile.display_name}</div>
+              <div className="text-sm text-white/85">
+                Уровень {level.level} · {level.title}
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="tabular text-2xl font-bold leading-none">{fmt(stats.xp)}</div>
+              <div className="mt-1 text-[11px] uppercase tracking-wide text-white/75">XP</div>
+            </div>
+          </div>
+          <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-white/20" role="img" aria-label={`До ${level.level + 1} уровня ${fmt(level.next - stats.xp)} XP`}>
+            <div className="animate-grow-x h-full rounded-full bg-white" style={{ width: `${Math.max(3, level.progress * 100)}%` }} />
+          </div>
+          <div className="mt-1.5 flex justify-between text-xs text-white/80">
+            <span>ур. {level.level}</span>
+            <span>
+              ещё {fmt(level.next - stats.xp)} XP до ур. {level.level + 1}
+            </span>
+          </div>
+          <div className="mt-4 grid grid-cols-3 gap-2">
+            <StatPill emoji="🔥" value={streak.current} label={`${daysWord(streak.current)} подряд`} />
+            <StatPill emoji="🏅" value={awardsCount ?? 0} label="наград" />
+            {group && myRank > 0 ? (
+              <StatPill emoji={["🥇", "🥈", "🥉"][myRank - 1] ?? "🏆"} value={`${myRank}-е`} label={`место · ${group.name}`} />
+            ) : (
+              <StatPill emoji="🏆" value={fmt(stats.streak_best)} label="лучшая серия" />
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Today and the streak */}
       <Card>
         <div className="flex items-center gap-5">
           <PointsRing points={todayPts.points} goal={todayPts.goal} />
@@ -81,48 +120,43 @@ async function Overview() {
           </div>
         </div>
 
-        <div className="mt-5 grid gap-5 sm:grid-cols-2">
-          <div>
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-2xl">
-                <Flame days={streak.current} active={streak.current > 0} />
-                <span className="ml-1.5 text-sm font-normal text-ink-2">
-                  {daysWord(streak.current)} подряд
-                </span>
-              </span>
-              <span className="text-xs text-ink-2">лучшая {streak.best}</span>
-            </div>
-            <ol className="mt-2 grid grid-cols-7 gap-1" aria-label="Дни этой недели">
-              {week.map((d, i) => {
-                const pts = byDate.get(d);
-                const reached = pts != null && pts.points >= pts.goal;
-                const state = d > today ? "future" : reached ? "done" : freezeSet.has(d) ? "freeze" : d === today ? "today" : "miss";
-                return (
-                  <li key={d} className="flex flex-col items-center gap-1">
-                    <span
-                      className={clsx(
-                        "flex size-8 items-center justify-center rounded-full text-xs font-semibold",
-                        state === "done" && "bg-flame text-white",
-                        state === "freeze" && "bg-accent-wash text-accent-ink",
-                        state === "today" && "border-2 border-dashed border-flame text-flame",
-                        state === "miss" && "bg-surface-2 text-ink-3",
-                        state === "future" && "border border-line text-ink-3",
-                      )}
-                      title={state === "freeze" ? "Пропуск закрыт заморозкой" : undefined}
-                    >
-                      {state === "done" ? "✓" : state === "freeze" ? <Snowflake className="size-4" /> : state === "miss" ? "–" : ""}
-                    </span>
-                    <span className={clsx("text-[11px]", d === today ? "font-semibold text-ink" : "text-ink-3")}>{WD[i]}</span>
-                  </li>
-                );
-              })}
-            </ol>
-            <p className="mt-2 text-xs text-ink-2">
-              {streak.todayDone ? "Сегодня засчитан. " : "Наберите норму, чтобы засчитать сегодня. "}
-              {streak.freezeAvailable ? "❄️ На этой неделе есть заморозка: один пропуск серию не сломает." : "Заморозка этой недели уже использована."}
-            </p>
+        <div className="mt-5">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-2xl">
+              <Flame days={streak.current} active={streak.current > 0} />
+              <span className="ml-1.5 text-sm font-normal text-ink-2">{daysWord(streak.current)} подряд</span>
+            </span>
+            <span className="text-xs text-ink-2">лучшая {streak.best}</span>
           </div>
-          <LevelBar level={level.level} title={level.title} xp={stats.xp} floor={level.floor} next={level.next} />
+          <ol className="mt-2 grid grid-cols-7 gap-1" aria-label="Дни этой недели">
+            {week.map((d, i) => {
+              const pts = byDate.get(d);
+              const reached = pts != null && pts.points >= pts.goal;
+              const state = d > today ? "future" : reached ? "done" : freezeSet.has(d) ? "freeze" : d === today ? "today" : "miss";
+              return (
+                <li key={d} className="flex flex-col items-center gap-1">
+                  <span
+                    className={clsx(
+                      "flex size-9 items-center justify-center rounded-full text-sm font-semibold",
+                      state === "done" && "bg-gradient-to-b from-[#ff9a3c] to-flame text-white shadow-sm shadow-flame/40",
+                      state === "freeze" && "bg-accent-wash text-accent-ink",
+                      state === "today" && "border-2 border-dashed border-flame text-flame",
+                      state === "miss" && "bg-surface-2 text-ink-3",
+                      state === "future" && "border border-line text-ink-3",
+                    )}
+                    title={state === "freeze" ? "Пропуск закрыт заморозкой" : undefined}
+                  >
+                    {state === "done" ? "🔥" : state === "freeze" ? <Snowflake className="size-4" /> : state === "miss" ? "–" : state === "today" ? (pts?.points ?? 0) : ""}
+                  </span>
+                  <span className={clsx("text-[11px]", d === today ? "font-semibold text-ink" : "text-ink-3")}>{WD[i]}</span>
+                </li>
+              );
+            })}
+          </ol>
+          <p className="mt-2 text-xs text-ink-2">
+            {streak.todayDone ? "Сегодня засчитан. " : "Наберите норму, чтобы засчитать сегодня. "}
+            {streak.freezeAvailable ? "❄️ На этой неделе есть заморозка: один пропуск серию не сломает." : "❄️ Заморозка этой недели уже использована."}
+          </p>
         </div>
       </Card>
 

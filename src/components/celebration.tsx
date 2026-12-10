@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { markCelebrated } from "@/app/actions/game";
-import { AwardMedal, tierName } from "./game";
+import { AwardMedal, Bubbles, GAME_GRADIENT, tierName } from "./game";
 
 export interface CelebrationAward {
   code: string;
@@ -97,7 +97,6 @@ export function Celebration({ awards, level, levelTitle }: { awards: Celebration
 
   return (
     <>
-      <Confetti />
       <dialog
         ref={dialog}
         onCancel={(e) => {
@@ -105,18 +104,20 @@ export function Celebration({ awards, level, levelTitle }: { awards: Celebration
           close();
         }}
         aria-labelledby="celebration-title"
-        className="m-auto w-[min(92vw,26rem)] rounded-3xl border border-line bg-surface p-0 text-ink shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-sm"
+        className="m-auto w-[min(92vw,26rem)] overflow-hidden rounded-3xl border border-line bg-surface p-0 text-ink shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-sm"
       >
-        <div className="flex flex-col items-center px-6 pb-6 pt-8 text-center">
-          <h2 id="celebration-title" className="text-xl font-semibold">
+        <Confetti />
+        <div className="relative overflow-hidden px-6 pb-6 pt-7 text-center text-white" style={{ background: GAME_GRADIENT }}>
+          <Bubbles />
+          <h2 id="celebration-title" className="relative text-2xl font-bold">
             {heading}
           </h2>
-
+          <p className="relative mt-1 text-sm text-white/85">{level && !awards.length ? "Новое звание за ваши старания" : "Так держать!"}</p>
           {level && (
-            <div className="animate-pop-in mt-5 flex flex-col items-center">
-              <span className="relative flex size-24 items-center justify-center rounded-full bg-xp/15 text-5xl" style={{ boxShadow: "inset 0 0 0 4px var(--xp)" }}>
+            <div className="animate-pop-in relative mt-5 flex flex-col items-center">
+              <span className="relative flex size-24 items-center justify-center rounded-full bg-white/20 text-5xl ring-4 ring-white/70">
                 ⭐
-                <span className="absolute -bottom-2 rounded-full bg-xp px-2.5 py-0.5 text-sm font-bold text-white">{level}</span>
+                <span className="absolute -bottom-2 rounded-full bg-white px-2.5 py-0.5 text-sm font-bold text-xp">{level}</span>
               </span>
               <p className="mt-4 text-[15px]">
                 Уровень <b>{level}</b>
@@ -124,7 +125,8 @@ export function Celebration({ awards, level, levelTitle }: { awards: Celebration
               </p>
             </div>
           )}
-
+        </div>
+        <div className="flex flex-col items-center px-6 pb-6 text-center">
           {single && (
             <div className="animate-pop-in mt-6 flex flex-col items-center" style={{ animationDelay: level ? "250ms" : undefined }}>
               <AwardMedal def={single} tier={single.tier} size={112} />
@@ -152,7 +154,8 @@ export function Celebration({ awards, level, levelTitle }: { awards: Celebration
             type="button"
             onClick={close}
             disabled={pending}
-            className="mt-7 inline-flex min-h-12 w-full items-center justify-center rounded-2xl bg-accent text-base font-semibold text-white transition active:scale-[0.98] disabled:opacity-60"
+            className="mt-7 inline-flex min-h-12 w-full items-center justify-center rounded-2xl text-base font-semibold text-white shadow-lg shadow-accent/25 transition active:scale-[0.98] disabled:opacity-60"
+            style={{ background: GAME_GRADIENT }}
           >
             Ура! 🎉
           </button>
