@@ -100,6 +100,19 @@ function describe(item: FeedItem): { icon: ReactNode; text: ReactNode; sub?: Rea
         sub: p.name && String(p.name) !== workoutLabel(type) ? String(p.name) : undefined,
       };
     }
+    case "challenge_won": {
+      const players = Number(p.players ?? 0);
+      const together = Number(p.winners ?? 1) > 1;
+      return {
+        icon: "🏆",
+        text: (
+          <>
+            {together ? "Среди победителей вызова" : "Победа в вызове"} <b>«{String(p.title ?? "")}»</b>
+          </>
+        ),
+        sub: players > 1 ? `${players} ${plural(players, ["участник", "участника", "участников"])}` : undefined,
+      };
+    }
     case "joined":
       return { icon: "👋", text: "Теперь в группе. Поприветствуйте!" };
     default:

@@ -1,0 +1,223 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { requireUser } from "@/lib/auth";
+import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
+import { addDays, nowMs } from "@/lib/utils/dates";
+import { METRIC_KEYS, autoTitle, defaultTarget, hasEnded, isMetric } from "@/lib/challenges/rules";
+import { PROOF_BUCKET, loadChallenges, recountProof, settleOne } from "@/lib/challenges/server";
+import type { FormState } from "./auth";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_OPEN = 15;
+const MAX_PLAYERS = 20;
+const PERIODS = [1, 3, 7, 14, 30] as const;
+
+const CreateSchema = z.object({
+  kind: z.enum(["metric", "custom"]),
+  metric: z.enum(METRIC_KEYS as [string, ...string[]]).optional(),
+  mode: z.enum(["most", "target"]).catch("most"),
+  target: z.preprocess((v) => (v === "" || v == null ? null : Number(String(v).replace(/\s/g, "").replace(",", "."))), z.number().positive().max(10_000_000).nullable()),
+  title: z.string().trim().max(80).optional(),
+  details: z.string().trim().max(500).optional(),
+  proof: z.enum(["photo", "video", "any"]).catch("any"),
+  days: z.coerce.number().refine((n) => (PERIODS as readonly number[]).includes(n), "Выберите срок"),
+  start: z.enum(["today", "tomorrow"]).catch("today"),
+  with: z.string().optional(),
+  group: z.string().optional(),
+});
+
+/** "Бросить вызов": one person, several people, or a whole group. */
+export async function createChallenge(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase, userId, profile, today } = await requireUser();
+  if (!hasAdminKey()) return { error: "Сервер ещё не настроен." };
+  const parsed = CreateSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Проверьте поля." };
+  const f = parsed.data;
+  const admin = createAdminClient();
+
+  // Who is invited: group mates only.
+  let groupId: string | null = null;
+  let invited: string[] = [];
+  if (f.group && UUID.test(f.group)) {
+    const { data: me } = await supabase.from("group_members").select("group_id").eq("group_id", f.group).eq("user_id", userId).maybeSingle();
+    if (!me) return { error: "Вы не в этой группе." };
+    const { data: members } = await supabase.from("group_members").select("user_id").eq("group_id", f.group);
+    groupId = f.group;
+    invited = (members ?? []).map((m) => m.user_id as string).filter((id) => id !== userId);
+  } else {
+    const ids = [...new Set((f.with ?? "").split(",").map((s) => s.trim()).filter((s) => UUID.test(s) && s !== userId))];
+    for (const id of ids) {
+      const { data: mate } = await supabase.rpc("is_group_mate", { p_user: id });
+      if (mate !== true) return { error: "Вызвать можно только тех, кто с вами в одной группе." };
+    }
+    invited = ids;
+  }
+  if (!invited.length) return { error: groupId ? "В группе пока никого, кроме вас." : "Выберите, кого вызвать." };
+  if (invited.length + 1 > MAX_PLAYERS) return { error: `В одном вызове до ${MAX_PLAYERS} человек.` };
+
+  const { data: open } = await admin.from("challenges").select("id").eq("created_by", userId).in("status", ["pending", "active"]);
+  if ((open?.length ?? 0) >= MAX_OPEN) return { error: `У вас уже ${MAX_OPEN} открытых вызовов. Дождитесь итогов или отмените старые.` };
+
+  const start = f.start === "tomorrow" ? addDays(today, 1) : today;
+  const end = addDays(start, f.days - 1);
+
+  let row: Record<string, unknown>;
+  if (f.kind === "metric") {
+    if (!isMetric(f.metric)) return { error: "Выберите, в чём соревнуемся." };
+    const target = f.mode === "target" ? (f.target ?? defaultTarget(f.metric, f.days)) : null;
+    row = {
+      kind: "metric",
+      metric: f.metric,
+      mode: f.mode,
+      target,
+      title: f.title || autoTitle(f.metric, f.mode, target, f.days),
+      details: f.details || null,
+    };
+  } else {
+    if (!f.title) return { error: "Напишите, что нужно сделать." };
+    row = { kind: "custom", mode: "most", title: f.title, details: f.details || null, proof: f.proof };
+  }
+
+  const { data: created, error } = await admin
+    .from("challenges")
+    .insert({ ...row, created_by: userId, group_id: groupId, start_date: start, end_date: end, timezone: profile.timezone, status: "pending" })
+    .select("id")
+    .single();
+  if (error || !created) return { error: error?.message ?? "Не удалось создать вызов." };
+  const now = new Date().toISOString();
+  const { error: pErr } = await admin.from("challenge_participants").insert([
+    { challenge_id: created.id, user_id: userId, status: "accepted", responded_at: now },
+    ...invited.map((id) => ({ challenge_id: created.id, user_id: id, status: "invited" })),
+  ]);
+  if (pErr) {
+    await admin.from("challenges").delete().eq("id", created.id);
+    return { error: pErr.message };
+  }
+  revalidatePath("/people", "layout");
+  redirect(`/people/challenge?id=${created.id}&created=1`);
+}
+
+async function mine(id: string) {
+  const { supabase, userId } = await requireUser();
+  if (!UUID.test(id) || !hasAdminKey()) return null;
+  const [c] = await loadChallenges(supabase, userId, { id });
+  if (!c) return null;
+  const me = c.participants.find((p) => p.user_id === userId);
+  if (!me) return null;
+  return { c, me, userId, admin: createAdminClient() };
+}
+
+/** Accept or decline an invitation. */
+export async function respondChallenge(id: string, accept: boolean): Promise<FormState> {
+  const ctx = await mine(id);
+  if (!ctx) return { error: "Вызов не найден." };
+  const { c, me, admin, userId } = ctx;
+  if (me.status !== "invited") return { error: "Вы уже ответили на этот вызов." };
+  if (c.status === "finished" || c.status === "cancelled" || hasEnded(c.end_date, c.timezone, nowMs())) return { error: "Этот вызов уже закончился." };
+
+  await admin
+    .from("challenge_participants")
+    .update({ status: accept ? "accepted" : "declined", responded_at: new Date().toISOString() })
+    .eq("challenge_id", id)
+    .eq("user_id", userId);
+  if (accept && c.status === "pending") {
+    await admin.from("challenges").update({ status: "active" }).eq("id", id).eq("status", "pending");
+  }
+  if (!accept) {
+    // Nobody left to play with: the challenge is off.
+    const others = c.participants.filter((p) => p.user_id !== userId && p.user_id !== c.created_by && (p.status === "invited" || p.status === "accepted"));
+    if (!others.length && c.status === "pending") {
+      await admin.from("challenges").update({ status: "cancelled", finished_at: new Date().toISOString(), result: { reason: "declined" } }).eq("id", id);
+    }
+  }
+  revalidatePath("/people", "layout");
+  revalidatePath("/");
+  return { ok: accept ? "Вызов принят! Удачи 💪" : "Вы отказались от вызова." };
+}
+
+/** The author calls off a challenge nobody accepted yet; anyone else leaves an active one. */
+export async function leaveChallenge(id: string): Promise<FormState> {
+  const ctx = await mine(id);
+  if (!ctx) return { error: "Вызов не найден." };
+  const { c, me, admin, userId } = ctx;
+  if (c.status === "finished" || c.status === "cancelled") return { error: "Вызов уже закончился." };
+  const now = new Date().toISOString();
+  if (c.created_by === userId && c.status === "pending") {
+    await admin.from("challenges").update({ status: "cancelled", finished_at: now, result: { reason: "cancelled" } }).eq("id", id);
+    revalidatePath("/people", "layout");
+    redirect("/people");
+  }
+  if (me.status !== "accepted") return { error: "Вы не участвуете в этом вызове." };
+  await admin.from("challenge_participants").update({ status: "left", responded_at: now }).eq("challenge_id", id).eq("user_id", userId);
+  const remaining = c.participants.filter((p) => p.status === "accepted" && p.user_id !== userId).length;
+  if (remaining < 2) {
+    await admin.from("challenges").update({ status: "cancelled", finished_at: now, result: { reason: "left" } }).eq("id", id).in("status", ["pending", "active"]);
+  }
+  revalidatePath("/people", "layout");
+  redirect("/people");
+}
+
+const ProofSchema = z.object({
+  path: z.string().max(200),
+  type: z.enum(["photo", "video"]),
+  note: z.string().trim().max(300).optional(),
+});
+
+/** Saves a proof the browser has just uploaded to storage; earlier votes on it are cleared. */
+export async function submitProof(id: string, input: { path: string; type: "photo" | "video"; note?: string }): Promise<FormState> {
+  const ctx = await mine(id);
+  if (!ctx) return { error: "Вызов не найден." };
+  const { c, me, admin, userId } = ctx;
+  const parsed = ProofSchema.safeParse(input);
+  if (!parsed.success) return { error: "Не удалось прочитать файл." };
+  const { path, type, note } = parsed.data;
+  if (c.kind !== "custom" || (c.status !== "active" && c.status !== "pending")) return { error: "Для этого вызова доказательство не нужно." };
+  if (me.status !== "accepted") return { error: "Сначала примите вызов." };
+  if (c.proof !== "any" && c.proof !== type) return { error: c.proof === "video" ? "Здесь нужно видео." : "Здесь нужно фото." };
+  const prefix = `${id}/${userId}/`;
+  if (!path.startsWith(prefix) || !/^[A-Za-z0-9_.-]{1,80}$/.test(path.slice(prefix.length))) return { error: "Не удалось прочитать файл." };
+
+  const { data: files } = await admin.storage.from(PROOF_BUCKET).list(`${id}/${userId}`);
+  const name = path.slice(prefix.length);
+  if (!(files ?? []).some((f) => f.name === name)) return { error: "Файл не загрузился. Попробуйте ещё раз." };
+  // Keep only the newest proof.
+  const stale = (files ?? []).map((f) => `${prefix}${f.name}`).filter((p) => p !== path);
+  if (stale.length) await admin.storage.from(PROOF_BUCKET).remove(stale);
+
+  await admin.from("challenge_votes").delete().eq("challenge_id", id).eq("subject_id", userId);
+  await admin
+    .from("challenge_participants")
+    .update({ proof_path: path, proof_type: type, proof_note: note || null, proof_at: new Date().toISOString(), proof_status: "pending" })
+    .eq("challenge_id", id)
+    .eq("user_id", userId);
+  revalidatePath("/people", "layout");
+  return { ok: "Доказательство отправлено. Теперь его посмотрят остальные." };
+}
+
+/** "Засчитать" or "Не засчитать" someone else's proof. */
+export async function voteProof(id: string, subjectId: string, approve: boolean, comment?: string): Promise<FormState> {
+  const ctx = await mine(id);
+  if (!ctx) return { error: "Вызов не найден." };
+  const { c, me, admin, userId } = ctx;
+  if (!UUID.test(subjectId) || subjectId === userId) return { error: "Свое доказательство оценивают другие." };
+  if (me.status !== "accepted") return { error: "Оценивать могут только участники." };
+  const subject = c.participants.find((p) => p.user_id === subjectId);
+  if (!subject || subject.status !== "accepted" || subject.proof_status === "none") return { error: "Доказательства пока нет." };
+  if (c.status !== "active" && c.status !== "pending") return { error: "Вызов уже закончился." };
+
+  const text = (comment ?? "").trim().slice(0, 200) || null;
+  await admin
+    .from("challenge_votes")
+    .upsert({ challenge_id: id, subject_id: subjectId, voter_id: userId, approve, comment: text, created_at: new Date().toISOString() }, { onConflict: "challenge_id,subject_id,voter_id" });
+  const fresh = (await loadChallenges(admin, userId, { id }))[0];
+  if (fresh) {
+    await recountProof(admin, fresh, subjectId);
+    await settleOne(admin, fresh, nowMs());
+  }
+  revalidatePath("/people", "layout");
+  revalidatePath("/");
+  return { ok: approve ? "Засчитано 👏" : "Не засчитано. Участник сможет прислать новое доказательство." };
+}

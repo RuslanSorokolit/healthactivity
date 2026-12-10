@@ -1,0 +1,489 @@
+"use client";
+
+import clsx from "clsx";
+import { useActionState, useMemo, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Camera, Check, Upload, X } from "lucide-react";
+import type { FormState } from "@/app/actions/auth";
+import { createChallenge, leaveChallenge, respondChallenge, submitProof, voteProof } from "@/app/actions/challenges";
+import { METRICS, METRIC_KEYS, autoTitle, defaultTarget, type Metric, type Mode, type ProofKind } from "@/lib/challenges/rules";
+import { resizeImage } from "@/lib/image-client";
+import { createClient } from "@/lib/supabase/client";
+import { Avatar } from "@/components/game";
+import { SubmitButton, Spinner, buttonClass } from "@/components/submit-button";
+import { Notice } from "@/components/ui";
+
+// ---------------------------------------------------------------------------
+// Answering, leaving, voting
+// ---------------------------------------------------------------------------
+
+export function RespondButtons({ id, compact = false }: { id: string; compact?: boolean }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [state, setState] = useState<FormState>({});
+  const answer = (accept: boolean) =>
+    start(async () => {
+      const res = await respondChallenge(id, accept);
+      setState(res);
+      router.refresh();
+    });
+  if (state.ok) return <p className="text-sm text-good-ink">{state.ok}</p>;
+  return (
+    <div className="space-y-2">
+      <div className={clsx("flex gap-2", compact && "justify-end")}>
+        <button type="button" disabled={pending} onClick={() => answer(true)} className={clsx(buttonClass("primary"), !compact && "flex-1")}>
+          {pending ? <Spinner /> : <Check aria-hidden className="size-4" />} Принять
+        </button>
+        <button type="button" disabled={pending} onClick={() => answer(false)} className={clsx(buttonClass("secondary"), !compact && "flex-1")}>
+          Отказаться
+        </button>
+      </div>
+      {state.error && <Notice tone="error">{state.error}</Notice>}
+    </div>
+  );
+}
+
+export function LeaveButton({ id, cancel }: { id: string; cancel: boolean }) {
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const question = cancel ? "Отменить вызов? Приглашения пропадут." : "Выйти из вызова? Вернуться в него будет нельзя.";
+  return (
+    <div>
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => {
+          if (!confirm(question)) return;
+          start(async () => {
+            const res = await leaveChallenge(id);
+            if (res?.error) setError(res.error);
+          });
+        }}
+        className="text-sm text-critical-ink disabled:opacity-50"
+      >
+        {pending ? "Минутку…" : cancel ? "Отменить вызов" : "Выйти из вызова"}
+      </button>
+      {error && <p className="mt-1 text-sm text-critical-ink">{error}</p>}
+    </div>
+  );
+}
+
+export function VoteButtons({ id, subjectId, name, myVote }: { id: string; subjectId: string; name: string; myVote: boolean | null }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [rejecting, setRejecting] = useState(false);
+  const [comment, setComment] = useState("");
+  const [state, setState] = useState<FormState>({});
+  const vote = (approve: boolean) =>
+    start(async () => {
+      const res = await voteProof(id, subjectId, approve, approve ? undefined : comment);
+      setState(res);
+      setRejecting(false);
+      router.refresh();
+    });
+
+  if (rejecting) {
+    return (
+      <div className="space-y-2">
+        <label className="block">
+          <span className="mb-1 block text-sm text-ink-2">Что не так? {name} увидит это и сможет прислать новое доказательство.</span>
+          <input className="field" value={comment} onChange={(e) => setComment(e.target.value)} maxLength={200} placeholder="Например: не видно, что мячей три" />
+        </label>
+        <div className="flex gap-2">
+          <button type="button" disabled={pending} onClick={() => vote(false)} className={buttonClass("danger")}>
+            {pending && <Spinner />} Не засчитать
+          </button>
+          <button type="button" disabled={pending} onClick={() => setRejecting(false)} className={buttonClass("ghost")}>
+            Назад
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      {myVote !== null && <p className="text-xs text-ink-2">Ваша оценка: {myVote ? "засчитано" : "не засчитано"}. Можно передумать.</p>}
+      <div className="flex flex-wrap gap-2">
+        {myVote !== true && (
+          <button type="button" disabled={pending} onClick={() => vote(true)} className={buttonClass("primary")}>
+            {pending ? <Spinner /> : <Check aria-hidden className="size-4" />} Засчитать
+          </button>
+        )}
+        {myVote !== false && (
+          <button type="button" disabled={pending} onClick={() => setRejecting(true)} className={buttonClass("secondary")}>
+            <X aria-hidden className="size-4" /> Не засчитать
+          </button>
+        )}
+      </div>
+      {state.error && <Notice tone="error">{state.error}</Notice>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Proof upload: straight from the browser to private storage (videos are too big for the server)
+// ---------------------------------------------------------------------------
+
+const MAX_VIDEO_MB = 50;
+const VIDEO_EXT: Record<string, string> = { "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm" };
+
+export function ProofUpload({ id, userId, proof, replacing }: { id: string; userId: string; proof: ProofKind; replacing: boolean }) {
+  const router = useRouter();
+  const input = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [state, setState] = useState<FormState>({});
+
+  const accept = proof === "photo" ? "image/*" : proof === "video" ? "video/*" : "image/*,video/*";
+  const what = proof === "photo" ? "фото" : proof === "video" ? "видео" : "фото или видео";
+
+  function choose(f: File | null) {
+    setState({});
+    if (preview) URL.revokeObjectURL(preview);
+    setFile(f);
+    setPreview(f ? URL.createObjectURL(f) : null);
+  }
+
+  async function send() {
+    if (!file) return;
+    setState({});
+    const isVideo = file.type.startsWith("video/");
+    if (proof === "photo" && isVideo) return setState({ error: "Здесь нужно фото." });
+    if (proof === "video" && !isVideo) return setState({ error: "Здесь нужно видео." });
+    try {
+      let body: Blob = file;
+      let type = file.type;
+      let ext = "jpg";
+      if (isVideo) {
+        ext = VIDEO_EXT[file.type] ?? "";
+        if (!ext) return setState({ error: "Этот формат видео не подходит. Снимите видео обычной камерой телефона." });
+        if (file.size > MAX_VIDEO_MB * 1024 * 1024) {
+          return setState({ error: `Видео больше ${MAX_VIDEO_MB} МБ. Обрежьте его в приложении «Фото» (кнопка «Изменить») или снимите покороче, до 30–40 секунд.` });
+        }
+      } else {
+        setBusy("Готовлю фото…");
+        body = await resizeImage(file, 1600, 0.85);
+        type = "image/jpeg";
+      }
+      setBusy(isVideo ? "Загружаю видео… Не закрывайте страницу." : "Загружаю…");
+      const path = `${id}/${userId}/${Date.now().toString(36)}.${ext}`;
+      const { error } = await createClient().storage.from("proofs").upload(path, body, { contentType: type, upsert: false });
+      if (error) throw new Error(error.message);
+      setBusy("Сохраняю…");
+      const res = await submitProof(id, { path, type: isVideo ? "video" : "photo", note });
+      setState(res);
+      if (res.ok) {
+        choose(null);
+        setNote("");
+        router.refresh();
+      }
+    } catch {
+      setState({ error: "Не получилось загрузить. Проверьте интернет и попробуйте ещё раз." });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <input ref={input} type="file" accept={accept} className="sr-only" onChange={(e) => choose(e.target.files?.[0] ?? null)} />
+      {!file ? (
+        <button type="button" onClick={() => input.current?.click()} className={clsx(buttonClass(replacing ? "secondary" : "primary"), "w-full")}>
+          <Camera aria-hidden className="size-4" /> {replacing ? `Прислать другое ${what}` : `Добавить ${what}`}
+        </button>
+      ) : (
+        <>
+          <div className="overflow-hidden rounded-2xl border border-line bg-black/30">
+            {file.type.startsWith("video/") ? (
+              <video src={preview ?? undefined} controls playsInline preload="metadata" className="max-h-80 w-full" />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={preview ?? undefined} alt="Ваше доказательство" className="max-h-80 w-full object-contain" />
+            )}
+          </div>
+          <label className="block">
+            <span className="mb-1 block text-sm text-ink-2">Комментарий (необязательно)</span>
+            <input className="field" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Например: получилось с 5-й попытки 😅" />
+          </label>
+          <div className="flex gap-2">
+            <button type="button" disabled={busy != null} onClick={send} className={clsx(buttonClass("primary"), "flex-1")}>
+              {busy ? <Spinner /> : <Upload aria-hidden className="size-4" />} {busy ?? "Отправить"}
+            </button>
+            <button type="button" disabled={busy != null} onClick={() => choose(null)} className={buttonClass("secondary")}>
+              Другой файл
+            </button>
+          </div>
+        </>
+      )}
+      {state.error && <Notice tone="error">{state.error}</Notice>}
+      {state.ok && <Notice tone="ok">{state.ok}</Notice>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// New challenge
+// ---------------------------------------------------------------------------
+
+export interface PickPerson {
+  id: string;
+  name: string;
+  avatar: string | null;
+  level: number;
+}
+
+export interface PickGroup {
+  id: string;
+  name: string;
+  emoji: string;
+  members: number;
+}
+
+const PERIODS = [
+  { days: 1, label: "1 день" },
+  { days: 3, label: "3 дня" },
+  { days: 7, label: "Неделя" },
+  { days: 14, label: "2 недели" },
+  { days: 30, label: "30 дней" },
+] as const;
+
+const TEMPLATES: Array<{ emoji: string; title: string; proof: ProofKind; days: number }> = [
+  { emoji: "🤹", title: "Научиться жонглировать тремя мячами", proof: "video", days: 14 },
+  { emoji: "💪", title: "Отжаться 50 раз подряд", proof: "video", days: 30 },
+  { emoji: "🧱", title: "Простоять в планке 3 минуты", proof: "video", days: 14 },
+  { emoji: "🏃", title: "Пробежать 5 км без остановки", proof: "any", days: 14 },
+  { emoji: "🧘", title: "Достать ладонями до пола, не сгибая колени", proof: "photo", days: 30 },
+  { emoji: "🥗", title: "Приготовить полезный ужин и показать", proof: "photo", days: 3 },
+  { emoji: "🌅", title: "Встретить рассвет на прогулке", proof: "photo", days: 7 },
+  { emoji: "🧊", title: "Принять холодный душ 1 минуту", proof: "video", days: 7 },
+];
+
+const PROOFS: Array<{ value: ProofKind; label: string }> = [
+  { value: "video", label: "Видео" },
+  { value: "photo", label: "Фото" },
+  { value: "any", label: "Фото или видео" },
+];
+
+function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={clsx(
+        "inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-left text-sm font-medium transition-colors",
+        active ? "border-accent/60 bg-accent-wash text-ink" : "border-line-2 bg-surface-2 text-ink-2 hover:bg-surface-3",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function ChallengeForm({
+  people,
+  groups,
+  preset,
+}: {
+  people: PickPerson[];
+  groups: PickGroup[];
+  preset: { with: string[]; group: string | null; kind: "metric" | "custom" };
+}) {
+  const [state, action] = useActionState<FormState, FormData>(createChallenge, {});
+  const [group, setGroup] = useState<string | null>(preset.group);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(preset.with.filter((id) => people.some((p) => p.id === id))));
+  const [kind, setKind] = useState<"metric" | "custom">(preset.kind);
+  const [metric, setMetric] = useState<Metric>("steps");
+  const [mode, setMode] = useState<Mode>("most");
+  const [target, setTarget] = useState("");
+  const [days, setDays] = useState(7);
+  const [start, setStart] = useState<"today" | "tomorrow">("today");
+  const [title, setTitle] = useState("");
+  const [proof, setProof] = useState<ProofKind>("video");
+
+  const suggested = useMemo(() => defaultTarget(metric, days), [metric, days]);
+  const targetNum = Number(target.replace(/\s/g, "").replace(",", ".")) || suggested;
+  const metricTitle = autoTitle(metric, mode, mode === "target" ? targetNum : null, days);
+  const who = group ? groups.find((g) => g.id === group) : null;
+  const count = who ? who.members - 1 : picked.size;
+
+  const toggle = (id: string) => {
+    setGroup(null);
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  return (
+    <form action={action} className="space-y-5">
+      <input type="hidden" name="kind" value={kind} />
+      <input type="hidden" name="metric" value={metric} />
+      <input type="hidden" name="mode" value={mode} />
+      <input type="hidden" name="days" value={days} />
+      <input type="hidden" name="start" value={start} />
+      <input type="hidden" name="proof" value={proof} />
+      <input type="hidden" name="with" value={group ? "" : [...picked].join(",")} />
+      <input type="hidden" name="group" value={group ?? ""} />
+      {kind === "metric" && <input type="hidden" name="target" value={mode === "target" ? String(targetNum) : ""} />}
+
+      <fieldset>
+        <legend className="mb-2 text-sm font-semibold">Кого вызываете</legend>
+        <div className="flex flex-wrap gap-2">
+          {people.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              aria-pressed={!group && picked.has(p.id)}
+              onClick={() => toggle(p.id)}
+              className={clsx(
+                "inline-flex min-h-11 items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-sm font-medium transition-colors",
+                !group && picked.has(p.id) ? "border-accent/60 bg-accent-wash text-ink" : "border-line-2 bg-surface-2 text-ink-2 hover:bg-surface-3",
+              )}
+            >
+              <Avatar id={p.id} name={p.name} avatar={p.avatar} size={32} />
+              {p.name}
+              {!group && picked.has(p.id) && <Check aria-hidden className="size-4 text-accent" />}
+            </button>
+          ))}
+        </div>
+        {groups.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {groups.map((g) => (
+              <Chip key={g.id} active={group === g.id} onClick={() => setGroup(group === g.id ? null : g.id)}>
+                <span aria-hidden>{g.emoji}</span> Вся группа «{g.name}»
+              </Chip>
+            ))}
+          </div>
+        )}
+        <p className="mt-2 text-xs text-ink-3">Можно выбрать одного человека, нескольких или всю группу.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend className="mb-2 text-sm font-semibold">Какой вызов</legend>
+        <div className="grid grid-cols-2 gap-2">
+          <Chip active={kind === "metric"} onClick={() => setKind("metric")}>
+            📊 По данным часов
+          </Chip>
+          <Chip active={kind === "custom"} onClick={() => setKind("custom")}>
+            🎯 Своё задание
+          </Chip>
+        </div>
+      </fieldset>
+
+      {kind === "metric" ? (
+        <>
+          <fieldset>
+            <legend className="mb-2 text-sm font-semibold">В чём соревнуемся</legend>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {METRIC_KEYS.map((m) => (
+                <Chip key={m} active={metric === m} onClick={() => setMetric(m)}>
+                  <span aria-hidden>{METRICS[m].emoji}</span> {METRICS[m].label}
+                </Chip>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-ink-3">
+              Считается одинаково для Garmin, Apple Watch и Android-часов. «Очки усилий» идут от личных целей каждого, поэтому это самое честное
+              соревнование между разными людьми.
+            </p>
+          </fieldset>
+          <fieldset>
+            <legend className="mb-2 text-sm font-semibold">Как побеждают</legend>
+            <div className="grid grid-cols-2 gap-2">
+              <Chip active={mode === "most"} onClick={() => setMode("most")}>
+                🏆 Кто больше
+              </Chip>
+              <Chip active={mode === "target"} onClick={() => setMode("target")}>
+                🎯 Дойти до цели
+              </Chip>
+            </div>
+            {mode === "target" && (
+              <label className="mt-3 block">
+                <span className="mb-1 block text-sm text-ink-2">Цель на весь срок ({METRICS[metric].label.toLowerCase()})</span>
+                <input className="field" inputMode="numeric" value={target} onChange={(e) => setTarget(e.target.value)} placeholder={String(suggested)} />
+                <span className="mt-1 block text-xs text-ink-3">Побеждают все, кто дойдёт до цели. Пусто — {METRICS[metric].format(suggested)}.</span>
+              </label>
+            )}
+          </fieldset>
+        </>
+      ) : (
+        <>
+          <fieldset>
+            <legend className="mb-2 text-sm font-semibold">Идеи</legend>
+            <div className="flex flex-wrap gap-2">
+              {TEMPLATES.map((t) => (
+                <Chip
+                  key={t.title}
+                  active={title === t.title}
+                  onClick={() => {
+                    setTitle(t.title);
+                    setProof(t.proof);
+                    setDays(t.days);
+                  }}
+                >
+                  <span aria-hidden>{t.emoji}</span> {t.title}
+                </Chip>
+              ))}
+            </div>
+          </fieldset>
+          <label className="block">
+            <span className="mb-1 block text-sm font-semibold">Что нужно сделать</span>
+            <input className="field" name="title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} required placeholder="Например: научиться жонглировать" />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-sm text-ink-2">Условия (необязательно)</span>
+            <textarea className="field min-h-20" name="details" maxLength={500} placeholder="Например: 3 мяча, минимум 20 бросков без падения" />
+          </label>
+          <fieldset>
+            <legend className="mb-2 text-sm font-semibold">Доказательство</legend>
+            <div className="flex flex-wrap gap-2">
+              {PROOFS.map((p) => (
+                <Chip key={p.value} active={proof === p.value} onClick={() => setProof(p.value)}>
+                  {p.label}
+                </Chip>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-ink-3">
+              Каждый присылает доказательство, остальные участники его засчитывают. Если никто не возразил до конца срока, оно засчитывается само.
+            </p>
+          </fieldset>
+        </>
+      )}
+
+      <fieldset>
+        <legend className="mb-2 text-sm font-semibold">Срок</legend>
+        <div className="flex flex-wrap gap-2">
+          {PERIODS.map((p) => (
+            <Chip key={p.days} active={days === p.days} onClick={() => setDays(p.days)}>
+              {p.label}
+            </Chip>
+          ))}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Chip active={start === "today"} onClick={() => setStart("today")}>
+            Начать сегодня
+          </Chip>
+          <Chip active={start === "tomorrow"} onClick={() => setStart("tomorrow")}>
+            Начать завтра
+          </Chip>
+        </div>
+      </fieldset>
+
+      {kind === "metric" && (
+        <div className="rounded-2xl border border-line bg-surface-2 px-3.5 py-3 text-sm">
+          <span className="text-ink-2">Название: </span>
+          <b>{metricTitle}</b>
+        </div>
+      )}
+
+      {state.error && <Notice tone="error">{state.error}</Notice>}
+      <SubmitButton pendingText="Отправляю…" className="w-full">
+        {count > 1 ? `Бросить вызов (${count} чел.)` : "Бросить вызов"}
+      </SubmitButton>
+    </form>
+  );
+}

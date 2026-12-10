@@ -8,11 +8,12 @@ import { hasAiKey } from "@/lib/ai/client";
 import { AI_MODELS, isAiModel } from "@/lib/ai/models";
 import type { Recommendation } from "@/lib/ai/recommendation";
 import type { ReadinessComponent } from "@/lib/metrics/readiness";
-import { addDays, formatDayRu, formatMinutes, formatTimeIn, nowMs } from "@/lib/utils/dates";
+import { addDays, formatDayRu, formatMinutes, formatTimeIn, nowMs, plural } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/num";
 import { Card, IconChip, Notice, PageHeader, PageSkeleton, Split, Stat } from "@/components/ui";
 import { buttonClass } from "@/components/button-class";
 import { SHORTCUT_RUN_URL } from "@/lib/sources/apple/shortcut";
+import { pendingActions } from "@/lib/challenges/server";
 import { ReadinessHero, type Vital } from "@/components/readiness";
 import { Avatar, Flame, PointsChip, PointsRing, daysWord, pointsWord } from "@/components/game";
 import { PART_MAX } from "@/lib/game/points";
@@ -45,7 +46,7 @@ const DAY_TYPE: Record<Recommendation["day_type"], string> = {
 
 async function Today() {
   const { supabase, userId, profile, today } = await requireUser();
-  const [connRes, runRes, scoreRes, recRes, days, mealsRes, checkinRes, statsRes, pointsRes, sessionRes, planRes, fbRes, learnRes, focusRes, pushRes] = await Promise.all([
+  const [connRes, runRes, scoreRes, recRes, days, mealsRes, checkinRes, statsRes, pointsRes, sessionRes, planRes, fbRes, learnRes, focusRes, pushRes, waiting] = await Promise.all([
     supabase.from("source_connections").select("source, status, last_success_at, last_error, key_expires_on").eq("user_id", userId),
     supabase.from("sync_runs").select("status, trigger, started_at").eq("user_id", userId).order("started_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("daily_scores").select("readiness, calibrating, components, load").eq("user_id", userId).eq("date", today).maybeSingle(),
@@ -61,6 +62,7 @@ async function Today() {
     supabase.from("learning").select("targets").eq("user_id", userId).maybeSingle(),
     supabase.from("focus_sessions").select("id").eq("user_id", userId).eq("status", "running").maybeSingle(),
     supabase.from("sync_runs").select("stats").eq("user_id", userId).eq("source", "apple_health").eq("trigger", "push").order("started_at", { ascending: false }).limit(1).maybeSingle(),
+    pendingActions(supabase, userId).catch(() => ({ invites: 0, reviews: 0 })),
   ]);
 
   const conns = connRes.data ?? [];
@@ -194,6 +196,23 @@ async function Today() {
         </Notice>
       )}
       {syncing && <Notice tone="info">Загружаю данные с часов… Страница обновится сама.</Notice>}
+      {(waiting.invites > 0 || waiting.reviews > 0) && (
+        <Link href="/people" className="flex items-center gap-3 rounded-2xl border border-accent/40 bg-accent-wash px-4 py-3">
+          <span aria-hidden className="text-2xl">
+            {waiting.invites > 0 ? "⚔️" : "👀"}
+          </span>
+          <span className="min-w-0 flex-1 text-sm">
+            {waiting.invites > 0 && (
+              <b>
+                {waiting.invites === 1 ? "Вам бросили вызов" : `Вам бросили ${waiting.invites} ${plural(waiting.invites, ["вызов", "вызова", "вызовов"])}`}
+              </b>
+            )}
+            {waiting.invites > 0 && waiting.reviews > 0 && " · "}
+            {waiting.reviews > 0 && <>{waiting.reviews === 1 ? "Нужно оценить доказательство" : `Нужно оценить ${waiting.reviews} ${plural(waiting.reviews, ["доказательство", "доказательства", "доказательств"])}`}</>}
+          </span>
+          <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
+        </Link>
+      )}
 
       <ReadinessHero score={score?.readiness ?? null} components={components} dayType={content ? DAY_TYPE[content.day_type] : null} note={heroNote} vitals={vitals} />
 

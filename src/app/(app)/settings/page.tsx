@@ -227,7 +227,8 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
       </Card>
 
       {profile.is_admin && (
-        <Card title="Приглашения">
+        <Card title="Приглашения" className="scroll-mt-4">
+          <div id="invites" />
           <p className="mb-3 text-sm text-ink-2">Зарегистрироваться можно только по ссылке. Создайте ссылку и отправьте её человеку в мессенджере.</p>
           <InviteForm />
           {invites.length > 0 && (
