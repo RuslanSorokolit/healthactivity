@@ -4,7 +4,7 @@ import { useActionState, useState, useTransition } from "react";
 import { Avatar } from "@/components/game";
 import { Check, Copy } from "lucide-react";
 import type { FormState } from "@/app/actions/auth";
-import { connectApple, connectGarmin, createInvite, disconnectApple, disconnectGarmin, revokeInvite, updateAiSettings, updateGameSettings, updateProfile } from "@/app/actions/settings";
+import { connectAndroid, connectApple, connectGarmin, createInvite, disconnectAndroid, disconnectApple, disconnectGarmin, revokeInvite, updateAiSettings, updateGameSettings, updateProfile } from "@/app/actions/settings";
 import { AVATAR_CHOICES } from "@/lib/game/labels";
 import { SubmitButton, buttonClass } from "@/components/submit-button";
 import { Notice } from "@/components/ui";
@@ -84,6 +84,66 @@ export function DisconnectApple() {
         Отключить Apple Watch
       </SubmitButton>
     </form>
+  );
+}
+
+export function AndroidConnectButton({ rotate = false }: { rotate?: boolean }) {
+  const [state, action] = useActionState<FormState, FormData>(connectAndroid, {});
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => {
+        if (rotate && !confirm("Создать новую ссылку? Старая перестанет работать, её нужно будет заменить в HC Webhook.")) e.preventDefault();
+      }}
+      className="space-y-2"
+    >
+      <Result state={state} />
+      <SubmitButton variant={rotate ? "ghost" : "primary"} pendingText="Создаю ссылку…" className={rotate ? "min-h-9 px-0 text-sm" : undefined}>
+        {rotate ? "Создать новую ссылку" : "Получить мою ссылку"}
+      </SubmitButton>
+    </form>
+  );
+}
+
+export function DisconnectAndroid() {
+  const [state, action] = useActionState<FormState, FormData>(disconnectAndroid, {});
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => {
+        if (!confirm("Отключить Android-часы? Ссылка перестанет принимать данные, загруженное останется.")) e.preventDefault();
+      }}
+      className="space-y-2"
+    >
+      <Result state={state} />
+      <SubmitButton variant="danger" pendingText="Отключаю…">
+        Отключить Android-часы
+      </SubmitButton>
+    </form>
+  );
+}
+
+/** Two or three versions of the same instructions (e.g. for an iPhone in Russian or Ukrainian). */
+export function LangTabs({ tabs }: { tabs: Array<{ label: string; content: React.ReactNode }> }) {
+  const [active, setActive] = useState(0);
+  return (
+    <div className="mt-3">
+      <div role="tablist" className="flex flex-wrap gap-2">
+        {tabs.map((tab, i) => (
+          <button
+            key={tab.label}
+            type="button"
+            role="tab"
+            aria-selected={i === active}
+            onClick={() => setActive(i)}
+            className={`rounded-full px-3 py-1.5 text-sm font-medium ${i === active ? "bg-accent text-white" : "bg-surface text-ink-2"}`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel">{tabs[active]?.content}</div>
+    </div>
   );
 }
 

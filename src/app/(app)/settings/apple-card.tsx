@@ -4,7 +4,7 @@ import { formatDayRu, formatTimeIn, localDate } from "@/lib/utils/dates";
 import { SHORTCUT_NAME, SHORTCUT_RUN_URL } from "@/lib/sources/apple/shortcut";
 import { buttonClass } from "@/components/button-class";
 import { Card, Notice } from "@/components/ui";
-import { AppleConnectButton, CopyField, DisconnectApple } from "./settings-client";
+import { AppleConnectButton, CopyField, DisconnectApple, LangTabs } from "./settings-client";
 
 export interface AppleConn {
   status: string;
@@ -77,77 +77,168 @@ function Code({ children }: { children: React.ReactNode }) {
   return <code className="rounded bg-surface px-1 py-0.5 font-mono text-[13px]">{children}</code>;
 }
 
-function ShortcutSteps() {
+/** Button names on an iPhone in Russian and in Ukrainian (the steps themselves stay in Russian). */
+const LABELS = {
+  ru: {
+    app: "Быстрые команды",
+    rename: "Переименовать",
+    search: "Поиск действий",
+    searchWord: "образц",
+    find: "Найти образцы здоровья",
+    steps: "Шаги",
+    startDate: "Дата начала",
+    inLast: "за последние",
+    days: "дн.",
+    addFilter: "Добавить фильтр",
+    groupBy: "Группировать по",
+    day: "День",
+    none: "Нет",
+    duplicate: "Дублировать",
+    energy: "Активная энергия",
+    exercise: "Минуты упражнений",
+    rhr: "Пульс в покое",
+    hrv: "Вариабельность ЧСС",
+    sleep: "Анализ сна",
+    text: "Текст",
+    selectVar: "Выбрать переменную",
+    samples: "Образцы здоровья",
+    endDate: "Дата окончания",
+    value: "Значение",
+    dateFormat: "Формат даты",
+    isoTime: "Время ISO 8601",
+    getUrl: "Получить содержимое URL",
+    method: "Метод",
+    body: "Тело запроса",
+    file: "Файл",
+    done: "Готово",
+    allowAll: "Включить все",
+    allow: "Разрешить",
+    automation: "Автоматизация",
+    newAutomation: "Новая автоматизация",
+    timeOfDay: "Время суток",
+    daily: "Ежедневно",
+    runNow: "Запускать сразу",
+    askBefore: "Спрашивать до запуска",
+    next: "Далее",
+  },
+  uk: {
+    app: "Швидкі команди",
+    rename: "Перейменувати",
+    search: "Пошук дій",
+    searchWord: "зразк",
+    find: "Знайти зразки Здоровʼя",
+    steps: "Кроки",
+    startDate: "Дата початку",
+    inLast: "за останні",
+    days: "дн.",
+    addFilter: "Додати фільтр",
+    groupBy: "Групувати за",
+    day: "День",
+    none: "Немає",
+    duplicate: "Дублювати",
+    energy: "Активна енергія",
+    exercise: "Хвилини вправ",
+    rhr: "Пульс у спокої",
+    hrv: "Варіабельність серцевого ритму",
+    sleep: "Аналіз сну",
+    text: "Текст",
+    selectVar: "Вибрати змінну",
+    samples: "Зразки Здоровʼя",
+    endDate: "Дата завершення",
+    value: "Значення",
+    dateFormat: "Формат дати",
+    isoTime: "Час ISO 8601",
+    getUrl: "Отримати вміст URL",
+    method: "Метод",
+    body: "Тіло запиту",
+    file: "Файл",
+    done: "Готово",
+    allowAll: "Увімкнути всі",
+    allow: "Дозволити",
+    automation: "Автоматизація",
+    newAutomation: "Нова автоматизація",
+    timeOfDay: "Час доби",
+    daily: "Щодня",
+    runNow: "Запускати одразу",
+    askBefore: "Запитувати перед запуском",
+    next: "Далі",
+  },
+} as const;
+
+type Labels = (typeof LABELS)[keyof typeof LABELS];
+
+function ShortcutSteps({ t }: { t: Labels }) {
   return (
     <>
       <p className="mt-3 font-medium">Часть 1. Собрать команду (один раз, около 15 минут)</p>
       <ol className="mt-2 list-decimal space-y-2.5 pl-5">
         <li>
-          Откройте приложение <Q>Быстрые команды</Q>
+          Откройте приложение <Q>{t.app}</Q>
           <En>Shortcuts</En>. Если его нет на iPhone, оно бесплатно скачивается в App Store.
         </li>
         <li>
-          На вкладке <Q>Быстрые команды</Q> нажмите <Q>+</Q> справа вверху. Нажмите на название сверху → <Q>Переименовать</Q> и введите <Code>{SHORTCUT_NAME}</Code>: латиницей,
-          ровно так. По этому имени наше приложение потом запускает команду.
+          На вкладке <Q>{t.app}</Q> нажмите <Q>+</Q> справа вверху. Нажмите на название сверху → <Q>{t.rename}</Q> и введите <Code>{SHORTCUT_NAME}</Code>: латиницей, ровно так.
+          По этому имени наше приложение потом запускает команду.
         </li>
         <li>
-          Нажмите <Q>Поиск действий</Q> внизу, наберите <Code>образц</Code> и выберите <Q>Найти образцы здоровья</Q>
+          Нажмите <Q>{t.search}</Q> внизу, наберите <Code>{t.searchWord}</Code> и выберите <Q>{t.find}</Q>
           <En>Find Health Samples</En>, это значок с сердцем.
         </li>
         <li>
-          Настройте это действие: тип (синее слово) → <Q>Шаги</Q>. Условие даты → <Q>Дата начала</Q> <Q>за последние</Q> <Q>7</Q> <Q>дн.</Q> Если строки с датой нет, нажмите{" "}
-          <Q>Добавить фильтр</Q>. Затем нажмите стрелку <Q>&gt;</Q>, чтобы раскрыть настройки, и в <Q>Группировать по</Q>
-          <En>Group By</En> выберите <Q>День</Q>.
+          Настройте это действие: тип (синее слово) → <Q>{t.steps}</Q>. Условие даты → <Q>{t.startDate}</Q> <Q>{t.inLast}</Q> <Q>7</Q> <Q>{t.days}</Q> Если строки с датой нет,
+          нажмите <Q>{t.addFilter}</Q>. Затем нажмите стрелку <Q>&gt;</Q>, чтобы раскрыть настройки, и в <Q>{t.groupBy}</Q>
+          <En>Group By</En> выберите <Q>{t.day}</Q>.
         </li>
         <li>
-          Удерживайте палец на этом действии → <Q>Дублировать</Q>. В копии поменяйте только тип на <Q>Активная энергия</Q>. Ещё раз <Q>Дублировать</Q> и тип{" "}
-          <Q>Минуты упражнений</Q>
+          Удерживайте палец на этом действии → <Q>{t.duplicate}</Q>. В копии поменяйте только тип на <Q>{t.energy}</Q>
+          <En>Active Energy</En>. Ещё раз <Q>{t.duplicate}</Q> и тип <Q>{t.exercise}</Q>
           <En>Exercise Minutes</En>.
         </li>
         <li>
-          Сделайте ещё три копии, и у каждой поставьте <Q>Группировать по</Q> → <Q>Нет</Q>. Типы: <Q>Пульс в покое</Q>, <Q>Вариабельность ЧСС</Q>
-          <En>Heart Rate Variability</En> и <Q>Анализ сна</Q>
+          Сделайте ещё три копии, и у каждой поставьте <Q>{t.groupBy}</Q> → <Q>{t.none}</Q>. Типы: <Q>{t.rhr}</Q>
+          <En>Resting Heart Rate</En>, <Q>{t.hrv}</Q>
+          <En>Heart Rate Variability</En> и <Q>{t.sleep}</Q>
           <En>Sleep Analysis</En>. Должно получиться 6 действий по порядку: шаги, энергия, упражнения, пульс в покое, вариабельность, сон.
         </li>
         <li>
-          Добавьте действие <Q>Текст</Q> и напишите в нём вот это, каждый пункт с новой строки. Слова с <Code>#</Code> печатаются как есть, а вместо скобок вставляются синие
+          Добавьте действие <Q>{t.text}</Q> и напишите в нём вот это, каждый пункт с новой строки. Слова с <Code>#</Code> печатаются как есть, а вместо скобок вставляются синие
           плашки (как это сделать, написано ниже):
           <pre className="mt-2 overflow-x-auto rounded-xl bg-surface p-3 font-mono text-[13px] leading-relaxed">
             {`#steps
-[Дата начала из 1-го]
-[Значение из 1-го]
+[${t.startDate} из 1-го]
+[${t.value} из 1-го]
 #energy
-[Дата начала из 2-го]
-[Значение из 2-го]
+[${t.startDate} из 2-го]
+[${t.value} из 2-го]
 #exercise
-[Дата начала из 3-го]
-[Значение из 3-го]
+[${t.startDate} из 3-го]
+[${t.value} из 3-го]
 #rhr
-[Дата начала из 4-го]
-[Значение из 4-го]
+[${t.startDate} из 4-го]
+[${t.value} из 4-го]
 #hrv
-[Дата начала из 5-го]
-[Значение из 5-го]
+[${t.startDate} из 5-го]
+[${t.value} из 5-го]
 #sleep
-[Дата начала из 6-го]
-[Дата окончания из 6-го]
-[Значение из 6-го]`}
+[${t.startDate} из 6-го]
+[${t.endDate} из 6-го]
+[${t.value} из 6-го]`}
           </pre>
           <span className="mt-2 block">
-            Как вставить плашку: над клавиатурой нажмите <Q>Выбрать переменную</Q>
-            <En>Select Variable</En>, прокрутите вверх и нажмите <Q>Образцы здоровья</Q> под нужным по счёту действием. В тексте появится синяя плашка. Нажмите на неё и выберите{" "}
-            <Q>Дата начала</Q> (или <Q>Дата окончания</Q>, <Q>Значение</Q>). У плашек с датой ещё поставьте <Q>Формат даты</Q> → <Q>ISO 8601</Q>, а у двух плашек сна включите и{" "}
-            <Q>Время ISO 8601</Q>
+            Как вставить плашку: над клавиатурой нажмите <Q>{t.selectVar}</Q>
+            <En>Select Variable</En>, прокрутите вверх и нажмите <Q>{t.samples}</Q> под нужным по счёту действием. В тексте появится синяя плашка. Нажмите на неё и выберите{" "}
+            <Q>{t.startDate}</Q> (или <Q>{t.endDate}</Q>, <Q>{t.value}</Q>). У плашек с датой ещё поставьте <Q>{t.dateFormat}</Q> → <Q>ISO 8601</Q>, а у двух плашек сна включите и{" "}
+            <Q>{t.isoTime}</Q>
             <En>Include ISO 8601 Time</En>.
           </span>
         </li>
         <li>
-          Добавьте действие <Q>Получить содержимое URL</Q>
-          <En>Get Contents of URL</En>. Нажмите на <Q>URL</Q> и вставьте вашу ссылку (кнопка «Копировать» выше). Нажмите стрелку <Q>&gt;</Q>: <Q>Метод</Q> → <Q>POST</Q>,{" "}
-          <Q>Тело запроса</Q> → <Q>Файл</Q>, а в поле <Q>Файл</Q> выберите переменную <Q>Текст</Q>.
+          Добавьте действие <Q>{t.getUrl}</Q>
+          <En>Get Contents of URL</En>. Нажмите на <Q>URL</Q> и вставьте вашу ссылку (кнопка «Копировать» выше). Нажмите стрелку <Q>&gt;</Q>: <Q>{t.method}</Q> → <Q>POST</Q>,{" "}
+          <Q>{t.body}</Q> → <Q>{t.file}</Q>, а в поле <Q>{t.file}</Q> выберите переменную <Q>{t.text}</Q>.
         </li>
         <li>
-          Нажмите <Q>Готово</Q> и запустите команду кнопкой ▶︎. iPhone спросит доступ к «Здоровью»: <Q>Включить все</Q> → <Q>Разрешить</Q>. Через минуту обновите эту страницу:
+          Нажмите <Q>{t.done}</Q> и запустите команду кнопкой ▶︎. iPhone спросит доступ к «Здоровью»: <Q>{t.allowAll}</Q> → <Q>{t.allow}</Q>. Через минуту обновите эту страницу:
           здесь появится «Данные получены».
         </li>
       </ol>
@@ -155,17 +246,18 @@ function ShortcutSteps() {
       <p className="mt-4 font-medium">Часть 2. Чтобы данные отправлялись сами</p>
       <ol start={10} className="mt-2 list-decimal space-y-2.5 pl-5">
         <li>
-          Внизу откройте <Q>Автоматизация</Q> → <Q>+</Q> (или <Q>Новая автоматизация</Q>) → <Q>Время суток</Q>. Поставьте 9:00 и <Q>Ежедневно</Q>, выберите <Q>Запускать сразу</Q>{" "}
-          (на старых iOS выключите <Q>Спрашивать до запуска</Q>). Нажмите <Q>Далее</Q> и выберите <Code>{SHORTCUT_NAME}</Code>.
+          Внизу откройте <Q>{t.automation}</Q> → <Q>+</Q> (или <Q>{t.newAutomation}</Q>) → <Q>{t.timeOfDay}</Q>. Поставьте 9:00 и <Q>{t.daily}</Q>, выберите <Q>{t.runNow}</Q>{" "}
+          (на старых iOS выключите <Q>{t.askBefore}</Q>). Нажмите <Q>{t.next}</Q> и выберите <Code>{SHORTCUT_NAME}</Code>.
         </li>
         <li>Сделайте вторую такую же автоматизацию на 21:00.</li>
       </ol>
       <p className="mt-3 text-xs text-ink-2">
-        Когда iPhone заблокирован, «Здоровье» закрыто для команд, и такой запуск пропускается. Ничего страшного: данные придут при следующем. Чтобы отправить их прямо сейчас,
-        нажмите «📲 Отправить из Здоровья» на экране «Сегодня». Тренировки в бесплатном способе отдельно не передаются, но минуты упражнений засчитываются как активность.
+        Названия кнопок на вашем iPhone могут чуть отличаться: тогда ориентируйтесь на английское название в скобках и на значки. Когда iPhone заблокирован, «Здоровье» закрыто для
+        команд, и такой запуск пропускается. Ничего страшного: данные придут при следующем. Чтобы отправить их прямо сейчас, нажмите «Обновить» на экране «Сегодня». Тренировки в
+        бесплатном способе отдельно не передаются, но минуты упражнений засчитываются как активность.
       </p>
       <p className="mt-2 text-xs text-ink-2">
-        Не делитесь этой командой с другими: в ней ваша личная ссылка. Если команда понадобится кому-то ещё, сначала замените в ней ссылку.
+        Ссылка и команда личные: данные по ним попадают в профиль того, кто создал ссылку. Не делитесь ими. Каждому нужна своя ссылка из его собственных настроек.
       </p>
     </>
   );
@@ -283,7 +375,12 @@ export async function AppleCard({ userId, timezone, conn, lastPush }: { userId: 
 
           <details open={!gotData} className="group rounded-xl bg-surface-2 p-3">
             <summary className="cursor-pointer list-none font-medium text-accent-ink">Бесплатно: «Быстрые команды» (шаги настройки)</summary>
-            <ShortcutSteps />
+            <LangTabs
+              tabs={[
+                { label: "iPhone на русском", content: <ShortcutSteps t={LABELS.ru} /> },
+                { label: "iPhone українською", content: <ShortcutSteps t={LABELS.uk} /> },
+              ]}
+            />
           </details>
 
           <details open={false} className="group rounded-xl bg-surface-2 p-3">

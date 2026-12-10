@@ -66,7 +66,8 @@ async function Today() {
   const conns = connRes.data ?? [];
   const conn = conns.find((c) => c.source === "garmin" && c.status !== "disconnected") ?? null;
   const apple = conns.find((c) => c.source === "apple_health" && c.status !== "disconnected") ?? null;
-  const lastData = [conn?.last_success_at, apple?.last_success_at].filter(Boolean).sort().at(-1) ?? null;
+  const android = conns.find((c) => c.source === "health_connect" && c.status !== "disconnected") ?? null;
+  const lastData = [conn?.last_success_at, apple?.last_success_at, android?.last_success_at].filter(Boolean).sort().at(-1) ?? null;
   const run = runRes.data;
   const syncing = run?.status === "running" && nowMs() - Date.parse(run.started_at) < 6 * 60_000;
   const score = scoreRes.data;
@@ -78,9 +79,9 @@ async function Today() {
   const meals = (mealsRes.data ?? []).filter((m) => m.status === "ready");
   const eaten = { kcal: meals.reduce((s, m) => s + Number(m.kcal), 0), protein: meals.reduce((s, m) => s + Number(m.protein_g), 0) };
   const aiReady = hasAiKey();
-  const connected = Boolean(conn || apple);
+  const connected = Boolean(conn || apple || android);
   // Apple Watch through the free shortcut: "Обновить" runs it on the iPhone, which sends fresh data.
-  const viaShortcut = Boolean(apple && !conn && (pushRes.data?.stats as { format?: string } | null)?.format === "shortcut");
+  const viaShortcut = Boolean(apple && !conn && !android && (pushRes.data?.stats as { format?: string } | null)?.format === "shortcut");
   const keyExpiresSoon = conn?.key_expires_on && conn.key_expires_on <= addDays(today, 7);
   const planSession = sessionRes.data as { title: string; kind: SessionKind; duration_min: number; intensity: string; mark: string | null } | null;
   const hasPlan = (planRes.data ?? []).length > 0;
@@ -160,8 +161,9 @@ async function Today() {
 
       {!connected && (
         <Notice tone="info">
-          Подключите часы, чтобы появились данные: <Link href="/settings#apple" className="font-medium text-accent-ink underline">Apple Watch</Link> или{" "}
-          <Link href="/settings#garmin" className="font-medium text-accent-ink underline">Garmin</Link> в настройках.
+          Подключите часы, чтобы появились данные: <Link href="/settings#apple" className="font-medium text-accent-ink underline">Apple Watch</Link>,{" "}
+          <Link href="/settings#garmin" className="font-medium text-accent-ink underline">Garmin</Link> или{" "}
+          <Link href="/settings#android" className="font-medium text-accent-ink underline">часы на Android</Link> в настройках.
         </Notice>
       )}
       {conn?.status === "expired" && (
@@ -177,6 +179,15 @@ async function Today() {
         <Notice tone="info">
           Ссылка для Apple Watch готова, но данных ещё не было. Закончите настройку по шагам в{" "}
           <Link href="/settings#apple" className="font-medium text-accent-ink underline">
+            настройках
+          </Link>
+          .
+        </Notice>
+      )}
+      {android && !android.last_success_at && (
+        <Notice tone="info">
+          Ссылка для Android-часов готова, но данных ещё не было. Закончите настройку HC Webhook по шагам в{" "}
+          <Link href="/settings#android" className="font-medium text-accent-ink underline">
             настройках
           </Link>
           .

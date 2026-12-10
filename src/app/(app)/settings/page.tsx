@@ -13,6 +13,7 @@ import { AiForm, DisconnectGarmin, GameSettingsForm, GarminForm, InviteForm, Pro
 import { shareOf } from "@/lib/game/engine";
 import { Bubbles, GAME_GRADIENT } from "@/components/game";
 import { AppleCard, type ApplePush } from "./apple-card";
+import { AndroidCard, type AndroidPush } from "./android-card";
 import { AvatarPhotoPicker } from "@/components/photo-picker";
 import { isPhotoAvatar } from "@/lib/photos";
 import { latestStoredAvatar } from "@/lib/photos-server";
@@ -51,7 +52,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
   const sp = await searchParams;
   const since30 = new Date(nowMs() - 30 * 86_400_000).toISOString();
   const since24 = nowMs() - 24 * 3600_000;
-  const [connRes, runRes, usageRes, appleRes, pushRes, groupsRes, statsRes, storedPhoto] = await Promise.all([
+  const [connRes, runRes, usageRes, appleRes, pushRes, groupsRes, statsRes, storedPhoto, androidRes, androidPushRes] = await Promise.all([
     supabase.from("source_connections").select("status, last_success_at, last_error, key_expires_on, backfilled_from").eq("user_id", userId).eq("source", "garmin").maybeSingle(),
     supabase.from("sync_runs").select("status, trigger, started_at, finished_at, error, stats").eq("user_id", userId).eq("source", "garmin").order("started_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("ai_usage").select("cost_usd, created_at").eq("user_id", userId).gte("created_at", since30),
@@ -60,11 +61,18 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
     sp.welcome ? supabase.from("groups").select("name, emoji").limit(1) : Promise.resolve({ data: [] as Array<{ name: string; emoji: string }> }),
     supabase.from("player_stats").select("level").eq("user_id", userId).maybeSingle(),
     isPhotoAvatar(profile.avatar) ? Promise.resolve(profile.avatar ?? null) : latestStoredAvatar(supabase, userId),
+    supabase.from("source_connections").select("status, last_success_at, last_error").eq("user_id", userId).eq("source", "health_connect").maybeSingle(),
+    supabase.from("sync_runs").select("stats").eq("user_id", userId).eq("source", "health_connect").eq("trigger", "push").order("started_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
   const level = Number(statsRes.data?.level ?? 1);
   const conn = connRes.data;
   const apple = appleRes.data;
   const appleConnected = Boolean(apple && apple.status !== "disconnected");
+  const android = androidRes.data;
+  const androidConnected = Boolean(android && android.status !== "disconnected");
+  const androidCard = (
+    <AndroidCard userId={userId} timezone={profile.timezone} conn={android} lastPush={(androidPushRes.data?.stats as AndroidPush | null) ?? null} />
+  );
   const run = runRes.data;
   const connected = Boolean(conn && conn.status !== "disconnected");
   const syncing = run?.status === "running" && nowMs() - Date.parse(run.started_at) < 6 * 60_000;
@@ -89,7 +97,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
     // Laptops: cards flow into two balanced columns.
     <div className="space-y-4 lg:columns-2 lg:gap-5 lg:space-y-0 lg:[&>*]:mb-5 [&>*]:break-inside-avoid">
       {syncing && <AutoRefresh />}
-      {sp.welcome && !connected && !appleConnected && (
+      {sp.welcome && !connected && !appleConnected && !androidConnected && (
         <section className="relative overflow-hidden rounded-3xl p-5 text-white shadow-lg shadow-accent/20 lg:[column-span:all]" style={{ background: GAME_GRADIENT }}>
           <Bubbles />
           <div className="relative">
@@ -99,13 +107,16 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
                 Вы уже в группе {(groupsRes.data ?? [])[0].emoji} «{(groupsRes.data ?? [])[0].name}».
               </p>
             )}
-            <p className="mt-2 text-sm text-white/90">Остался один шаг: подключите часы ниже. Подойдут Apple Watch (есть бесплатный способ) или Garmin. А ещё добавьте своё фото, чтобы друзья видели вас в рейтинге.</p>
+            <p className="mt-2 text-sm text-white/90">Остался один шаг: подключите часы ниже. Подойдут Apple Watch (есть бесплатный способ), Garmin или часы на Android. А ещё добавьте своё фото, чтобы друзья видели вас в рейтинге.</p>
             <div className="mt-3 flex flex-wrap gap-2">
               <a href="#apple" className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-[#3b4fd8]">
                 У меня Apple Watch
               </a>
               <a href="#garmin" className="rounded-full bg-white/20 px-3 py-1.5 text-sm font-semibold">
                 У меня Garmin
+              </a>
+              <a href="#android" className="rounded-full bg-white/20 px-3 py-1.5 text-sm font-semibold">
+                У меня часы на Android
               </a>
               <a href="#photo" className="rounded-full bg-white/20 px-3 py-1.5 text-sm font-semibold">
                 📸 Моё фото
@@ -114,7 +125,8 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
           </div>
         </section>
       )}
-      {(appleConnected || !connected) && <AppleCard userId={userId} timezone={profile.timezone} conn={apple} lastPush={(pushRes.data?.stats as ApplePush | null) ?? null} />}
+      {androidConnected && androidCard}
+      {(appleConnected || (!connected && !androidConnected)) && <AppleCard userId={userId} timezone={profile.timezone} conn={apple} lastPush={(pushRes.data?.stats as ApplePush | null) ?? null} />}
       <Card title="Garmin" className="scroll-mt-4">
         <div id="garmin" />
         {connected ? (
@@ -136,7 +148,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
             {syncing && <Notice tone="info">Загружаю историю… Страница обновится сама.</Notice>}
             {conn!.last_error && !syncing && <Notice tone={conn!.status === "active" ? "warn" : "error"}>{conn!.last_error}</Notice>}
           </div>
-        ) : appleConnected ? (
+        ) : appleConnected || androidConnected ? (
           <p className="mb-3 text-sm text-ink-2">Если у вас ещё и часы Garmin, их можно подключить здесь же.</p>
         ) : (
           <div className="mb-4 space-y-2 text-sm">
@@ -156,7 +168,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
             <p className="text-ink-2">Ключ хранится зашифрованным, его видит только сервер приложения. После подключения загрузится история за 90 дней.</p>
           </div>
         )}
-        {appleConnected && !connected ? (
+        {(appleConnected || androidConnected) && !connected ? (
           <details className="text-sm">
             <summary className="cursor-pointer font-medium text-accent-ink">Подключить Garmin</summary>
             <ol className="mb-3 mt-2 list-decimal space-y-1 pl-5">
@@ -181,7 +193,8 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
         )}
       </Card>
 
-      {!appleConnected && connected && <AppleCard userId={userId} timezone={profile.timezone} conn={apple} lastPush={null} />}
+      {!appleConnected && (connected || androidConnected) && <AppleCard userId={userId} timezone={profile.timezone} conn={apple} lastPush={null} />}
+      {!androidConnected && androidCard}
 
       <Card title="Профиль">
         <p className="mb-3 text-sm text-ink-2">Возраст, пол и рост нужны для пульсовых зон и расчёта калорий.</p>
