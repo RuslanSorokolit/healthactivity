@@ -63,8 +63,10 @@ export async function runUserSync(userId: string, trigger: SyncTrigger): Promise
   const { data: conns } = await db.from("source_connections").select("*").eq("user_id", userId);
   const conn = (conns ?? []).find((c) => c.source === "garmin" && c.status !== "disconnected" && c.status !== "expired");
   if (!conn) {
-    // Apple Health pushes its data; there is nothing to pull, but scores, the plan and points still run.
-    if ((conns ?? []).some((c) => c.source === "apple_health" && c.status === "active")) return runPushPipeline(db, profile, trigger);
+    // Apple Health and Health Connect push their data; there is nothing to pull, but scores,
+    // the plan and points still run.
+    const push = (conns ?? []).find((c) => (c.source === "apple_health" || c.source === "health_connect") && c.status === "active");
+    if (push) return runPushPipeline(db, profile, trigger, push.source as "apple_health" | "health_connect");
     const expired = (conns ?? []).some((c) => c.source === "garmin" && c.status === "expired");
     return { status: "skipped", message: expired ? "Ключ Garmin истёк: вставьте новый в настройках." : "Часы не подключены" };
   }
@@ -178,18 +180,19 @@ export async function runUserSync(userId: string, trigger: SyncTrigger): Promise
 }
 
 /**
- * Scores, the morning plan and points for a user whose tracker pushes data (Apple Health).
+ * Scores, the morning plan and points for a user whose tracker pushes data (Apple Health,
+ * Health Connect).
  * Called by the hourly dispatcher and by the "Обновить" button.
  */
-async function runPushPipeline(db: SupabaseClient, profile: Profile, trigger: SyncTrigger): Promise<SyncOutcome> {
+async function runPushPipeline(db: SupabaseClient, profile: Profile, trigger: SyncTrigger, source: "apple_health" | "health_connect"): Promise<SyncOutcome> {
   const today = localDate(profile.timezone);
   const start = addDays(today, trigger === "cron_refresh" ? -1 : -OVERLAP_DAYS);
   const { data: run } = await db
     .from("sync_runs")
-    .insert({ user_id: profile.id, source: "apple_health", trigger, status: "running" })
+    .insert({ user_id: profile.id, source, trigger, status: "running" })
     .select("id")
     .single();
-  const stats: Record<string, unknown> = { range: [start, today], source: "apple_health" };
+  const stats: Record<string, unknown> = { range: [start, today], source };
   let outcome: SyncOutcome;
   try {
     Object.assign(stats, await afterNewData(db, profile, start, today, trigger === "cron_refresh" ? null : trigger));

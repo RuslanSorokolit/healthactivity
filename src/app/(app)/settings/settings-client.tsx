@@ -4,7 +4,7 @@ import { useActionState, useState, useTransition } from "react";
 import { Avatar } from "@/components/game";
 import { Check, Copy } from "lucide-react";
 import type { FormState } from "@/app/actions/auth";
-import { connectApple, connectGarmin, createInvite, disconnectApple, disconnectGarmin, revokeInvite, updateAiSettings, updateGameSettings, updateProfile } from "@/app/actions/settings";
+import { connectAndroid, connectApple, connectGarmin, createInvite, disconnectAndroid, disconnectApple, disconnectGarmin, revokeInvite, updateAiSettings, updateGameSettings, updateProfile } from "@/app/actions/settings";
 import { AVATAR_CHOICES } from "@/lib/game/labels";
 import { SubmitButton, buttonClass } from "@/components/submit-button";
 import { Notice } from "@/components/ui";
@@ -82,6 +82,42 @@ export function DisconnectApple() {
       <Result state={state} />
       <SubmitButton variant="danger" pendingText="Отключаю…">
         Отключить Apple Watch
+      </SubmitButton>
+    </form>
+  );
+}
+
+export function AndroidConnectButton({ rotate = false }: { rotate?: boolean }) {
+  const [state, action] = useActionState<FormState, FormData>(connectAndroid, {});
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => {
+        if (rotate && !confirm("Создать новую ссылку? Старая перестанет работать, её нужно будет заменить в HC Webhook.")) e.preventDefault();
+      }}
+      className="space-y-2"
+    >
+      <Result state={state} />
+      <SubmitButton variant={rotate ? "ghost" : "primary"} pendingText="Создаю ссылку…" className={rotate ? "min-h-9 px-0 text-sm" : undefined}>
+        {rotate ? "Создать новую ссылку" : "Получить мою ссылку"}
+      </SubmitButton>
+    </form>
+  );
+}
+
+export function DisconnectAndroid() {
+  const [state, action] = useActionState<FormState, FormData>(disconnectAndroid, {});
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => {
+        if (!confirm("Отключить Android-часы? Ссылка перестанет принимать данные, загруженное останется.")) e.preventDefault();
+      }}
+      className="space-y-2"
+    >
+      <Result state={state} />
+      <SubmitButton variant="danger" pendingText="Отключаю…">
+        Отключить Android-часы
       </SubmitButton>
     </form>
   );

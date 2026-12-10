@@ -138,7 +138,7 @@ async function Body() {
                   {kg(p.weight_kg, 2)}
                   {p.body_fat_pct != null && <span className="ml-2 font-normal text-ink-2">жир {p.body_fat_pct}%</span>}
                   {p.waist_cm != null && <span className="ml-2 font-normal text-ink-2">талия {p.waist_cm} см</span>}
-                  {p.source !== "manual" && <span className="ml-2 font-normal text-ink-2">{p.source === "apple_health" ? "Apple" : "Garmin"}</span>}
+                  {p.source !== "manual" && <span className="ml-2 font-normal text-ink-2">{p.source === "apple_health" ? "Apple" : p.source === "health_connect" ? "Android" : "Garmin"}</span>}
                 </span>
                 {p.source === "manual" ? <DeleteWeightButton id={p.id} /> : <span className="size-9" />}
               </li>

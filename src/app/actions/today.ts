@@ -17,6 +17,9 @@ export async function syncNow(_prev: FormState, _formData: FormData): Promise<Fo
   revalidatePath("/", "layout");
   if (outcome.status === "error") return { error: outcome.message ?? "Синхронизация не удалась." };
   if (outcome.status === "skipped") return { error: outcome.message ?? "Синхронизация пропущена." };
+  if (outcome.stats?.source === "health_connect") {
+    return { ok: "Пересчитано. Свежие данные с часов присылает HC Webhook на телефоне. Чтобы прямо сейчас, нажмите в нём «Sync Now»." };
+  }
   if (outcome.stats?.source === "apple_health") {
     return { ok: "Пересчитано. Свежие данные с Apple Watch присылает iPhone: команда Health Sync или Health Auto Export. Чтобы прямо сейчас, запустите команду (или «Run Now» в Health Auto Export)." };
   }

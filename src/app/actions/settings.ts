@@ -108,6 +108,35 @@ export async function disconnectApple(_prev: FormState, _formData: FormData): Pr
   return { ok: "Apple Watch отключены: ссылка больше не принимает данные. Загруженные данные остались." };
 }
 
+/** Creates (or replaces) the personal upload link for the HC Webhook Android app. */
+export async function connectAndroid(_prev: FormState, _formData: FormData): Promise<FormState> {
+  const { userId } = await requireUser();
+  if (!hasAdminKey()) return { error: "Сервер ещё не настроен." };
+  const admin = createAdminClient();
+  const key = newIngestKey();
+  const { error } = await admin.rpc("set_source_secret", { p_user: userId, p_source: "health_connect", p_secret: key, p_expires_on: null });
+  if (error) return { error: `Не удалось создать ссылку: ${error.message}` };
+  const { error: hashError } = await admin
+    .from("source_connections")
+    .update({ ingest_token_hash: hashIngestKey(key), last_error: null })
+    .eq("user_id", userId)
+    .eq("source", "health_connect");
+  if (hashError) return { error: `Не удалось создать ссылку: ${hashError.message}` };
+  revalidatePath("/", "layout");
+  return { ok: "Ссылка готова. Скопируйте её и следуйте шагам ниже." };
+}
+
+export async function disconnectAndroid(_prev: FormState, _formData: FormData): Promise<FormState> {
+  const { userId } = await requireUser();
+  if (!hasAdminKey()) return { error: "Сервер ещё не настроен." };
+  const admin = createAdminClient();
+  const { error } = await admin.rpc("delete_source_secret", { p_user: userId, p_source: "health_connect" });
+  if (error) return { error: error.message };
+  await admin.from("source_connections").update({ ingest_token_hash: null }).eq("user_id", userId).eq("source", "health_connect");
+  revalidatePath("/", "layout");
+  return { ok: "Android-часы отключены: ссылка больше не принимает данные. Загруженные данные остались." };
+}
+
 export async function updateAiSettings(_prev: FormState, formData: FormData): Promise<FormState> {
   const { supabase, userId } = await requireUser();
   const models: Partial<Record<AiTask, keyof typeof AI_MODELS>> = {};
