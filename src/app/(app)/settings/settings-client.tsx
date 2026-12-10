@@ -3,7 +3,7 @@
 import { useActionState, useState, useTransition } from "react";
 import { Check, Copy } from "lucide-react";
 import type { FormState } from "@/app/actions/auth";
-import { connectGarmin, createInvite, disconnectGarmin, revokeInvite, updateAiSettings, updateGameSettings, updateProfile } from "@/app/actions/settings";
+import { connectApple, connectGarmin, createInvite, disconnectApple, disconnectGarmin, revokeInvite, updateAiSettings, updateGameSettings, updateProfile } from "@/app/actions/settings";
 import { AVATAR_CHOICES } from "@/lib/game/labels";
 import { SubmitButton, buttonClass } from "@/components/submit-button";
 import { Notice } from "@/components/ui";
@@ -47,6 +47,68 @@ export function DisconnectGarmin() {
         Отключить Garmin
       </SubmitButton>
     </form>
+  );
+}
+
+export function AppleConnectButton({ rotate = false }: { rotate?: boolean }) {
+  const [state, action] = useActionState<FormState, FormData>(connectApple, {});
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => {
+        if (rotate && !confirm("Создать новую ссылку? Старая перестанет работать, её нужно будет заменить в Health Auto Export.")) e.preventDefault();
+      }}
+      className="space-y-2"
+    >
+      <Result state={state} />
+      <SubmitButton variant={rotate ? "ghost" : "primary"} pendingText="Создаю ссылку…" className={rotate ? "min-h-9 px-0 text-sm" : undefined}>
+        {rotate ? "Создать новую ссылку" : "Получить мою ссылку"}
+      </SubmitButton>
+    </form>
+  );
+}
+
+export function DisconnectApple() {
+  const [state, action] = useActionState<FormState, FormData>(disconnectApple, {});
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => {
+        if (!confirm("Отключить Apple Watch? Ссылка перестанет принимать данные, загруженное останется.")) e.preventDefault();
+      }}
+      className="space-y-2"
+    >
+      <Result state={state} />
+      <SubmitButton variant="danger" pendingText="Отключаю…">
+        Отключить Apple Watch
+      </SubmitButton>
+    </form>
+  );
+}
+
+/** A long value with a big copy button, for pasting into another app on the phone. */
+export function CopyField({ value, label }: { value: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="flex items-stretch gap-2">
+      <input className="field min-w-0 flex-1 font-mono text-xs" readOnly value={value} aria-label={label} onFocus={(e) => e.currentTarget.select()} />
+      <button
+        type="button"
+        className={`${buttonClass("primary")} shrink-0`}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(value);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+          } catch {
+            /* the field is selectable as a fallback */
+          }
+        }}
+      >
+        {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+        {copied ? "Скопировано" : "Копировать"}
+      </button>
+    </div>
   );
 }
 

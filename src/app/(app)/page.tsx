@@ -19,7 +19,7 @@ import { GameBootstrap } from "./game/game-client";
 import { AutoRefresh, CheckinForm, RecommendButton, SyncButton, TaskList } from "./today-client";
 
 export const metadata: Metadata = { title: "Сегодня" };
-// Server actions on this page sync Garmin and call Claude.
+// Server actions on this page sync the tracker and call Claude.
 export const maxDuration = 300;
 
 export default function TodayPage() {
@@ -40,7 +40,7 @@ const DAY_TYPE: Record<Recommendation["day_type"], string> = {
 async function Today() {
   const { supabase, userId, profile, today } = await requireUser();
   const [connRes, runRes, scoreRes, recRes, days, mealsRes, checkinRes, statsRes, pointsRes] = await Promise.all([
-    supabase.from("source_connections").select("status, last_success_at, last_error, key_expires_on").eq("user_id", userId).eq("source", "garmin").maybeSingle(),
+    supabase.from("source_connections").select("source, status, last_success_at, last_error, key_expires_on").eq("user_id", userId),
     supabase.from("sync_runs").select("status, trigger, started_at").eq("user_id", userId).order("started_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("daily_scores").select("readiness, calibrating, components, load").eq("user_id", userId).eq("date", today).maybeSingle(),
     supabase.from("recommendations").select("content, task_state, model, created_at").eq("user_id", userId).eq("date", today).eq("kind", "daily").maybeSingle(),
@@ -51,7 +51,10 @@ async function Today() {
     supabase.from("daily_points").select("points, goal").eq("user_id", userId).eq("date", today).maybeSingle(),
   ]);
 
-  const conn = connRes.data;
+  const conns = connRes.data ?? [];
+  const conn = conns.find((c) => c.source === "garmin" && c.status !== "disconnected") ?? null;
+  const apple = conns.find((c) => c.source === "apple_health" && c.status !== "disconnected") ?? null;
+  const lastData = [conn?.last_success_at, apple?.last_success_at].filter(Boolean).sort().at(-1) ?? null;
   const run = runRes.data;
   const syncing = run?.status === "running" && nowMs() - Date.parse(run.started_at) < 6 * 60_000;
   const score = scoreRes.data;
@@ -63,7 +66,7 @@ async function Today() {
   const meals = (mealsRes.data ?? []).filter((m) => m.status === "ready");
   const eaten = { kcal: meals.reduce((s, m) => s + Number(m.kcal), 0), protein: meals.reduce((s, m) => s + Number(m.protein_g), 0) };
   const aiReady = hasAiKey();
-  const connected = conn && conn.status !== "disconnected";
+  const connected = Boolean(conn || apple);
   const keyExpiresSoon = conn?.key_expires_on && conn.key_expires_on <= addDays(today, 7);
 
   return (
@@ -74,7 +77,7 @@ async function Today() {
         subtitle={
           <>
             {formatDayRu(today, { weekday: true })}
-            {conn?.last_success_at && <> · обновлено в {formatTimeIn(profile.timezone, conn.last_success_at)}</>}
+            {lastData && <> · обновлено в {formatTimeIn(profile.timezone, lastData)}</>}
           </>
         }
         action={
@@ -91,7 +94,8 @@ async function Today() {
 
       {!connected && (
         <Notice tone="info">
-          Подключите часы, чтобы появились данные: <Link href="/settings#garmin" className="font-medium text-accent-ink underline">Настройки → Garmin</Link>.
+          Подключите часы, чтобы появились данные: <Link href="/settings#apple" className="font-medium text-accent-ink underline">Apple Watch</Link> или{" "}
+          <Link href="/settings#garmin" className="font-medium text-accent-ink underline">Garmin</Link> в настройках.
         </Notice>
       )}
       {conn?.status === "expired" && (
@@ -103,7 +107,16 @@ async function Today() {
       {keyExpiresSoon && conn?.status === "active" && (
         <Notice tone="warn">Ключ Garmin истекает {formatDayRu(conn.key_expires_on!)}. Заранее создайте новый и вставьте в настройках.</Notice>
       )}
-      {syncing && <Notice tone="info">Загружаю данные Garmin… Страница обновится сама.</Notice>}
+      {apple && !apple.last_success_at && (
+        <Notice tone="info">
+          Ссылка для Apple Watch готова, но данных ещё не было. Закончите настройку Health Auto Export по шагам в{" "}
+          <Link href="/settings#apple" className="font-medium text-accent-ink underline">
+            настройках
+          </Link>
+          .
+        </Notice>
+      )}
+      {syncing && <Notice tone="info">Загружаю данные с часов… Страница обновится сама.</Notice>}
 
       {/* Readiness */}
       <Card>
@@ -116,7 +129,13 @@ async function Today() {
             {score?.calibrating && (
               <p className="text-xs text-ink-2">Калибровка: личная норма считается по 28 дням, точность растёт с каждым днём.</p>
             )}
-            {!score && connected && <p className="text-sm text-ink-2">Сегодняшних данных пока нет: синхронизируйте часы с Garmin Connect и нажмите «Обновить».</p>}
+            {!score && connected && (
+              <p className="text-sm text-ink-2">
+                {conn
+                  ? "Сегодняшних данных пока нет: синхронизируйте часы с Garmin Connect и нажмите «Обновить»."
+                  : "Сегодняшних данных пока нет: откройте Health Auto Export на iPhone и нажмите «Run Now» в обеих автоматизациях."}
+              </p>
+            )}
           </div>
         </div>
         {components.length > 0 && (

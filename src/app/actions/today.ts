@@ -17,6 +17,9 @@ export async function syncNow(_prev: FormState, _formData: FormData): Promise<Fo
   revalidatePath("/", "layout");
   if (outcome.status === "error") return { error: outcome.message ?? "Синхронизация не удалась." };
   if (outcome.status === "skipped") return { error: outcome.message ?? "Синхронизация пропущена." };
+  if (outcome.stats?.source === "apple_health") {
+    return { ok: "Пересчитано. Свежие данные с Apple Watch присылает Health Auto Export примерно раз в час; чтобы прямо сейчас, нажмите в нём «Run Now»." };
+  }
   const warn = (outcome.stats?.warnings as string[] | undefined)?.length;
   return { ok: warn ? "Данные обновлены, но часть разделов Garmin не ответила." : "Данные обновлены." };
 }

@@ -6,14 +6,14 @@ import { fetchGarminRange } from "../sources/garmin/adapter";
 import { persistBatch } from "./persist";
 import { loadActivities, loadDays, loadWeights, dailyWeights } from "../data/days";
 import { scoreDays, scoreRow } from "../metrics/scores";
-import { addDays, formatTimeIn, localDate } from "../utils/dates";
+import { addDays, formatTimeIn, localDate, localHour } from "../utils/dates";
 import { buildSnapshot } from "../ai/snapshot";
 import { generateDailyRecommendation } from "../ai/recommendation";
 import { describeAiError, hasAiKey } from "../ai/client";
 import type { AiSettings } from "../ai/models";
 import { updateGame } from "../game/engine";
 
-export type SyncTrigger = "cron" | "cron_retry" | "cron_refresh" | "manual" | "connect";
+export type SyncTrigger = "cron" | "cron_retry" | "cron_refresh" | "manual" | "connect" | "push";
 
 export const BACKFILL_DAYS = 90;
 /** Days re-read on every sync: Garmin keeps updating the last days after the watch syncs. */
@@ -53,14 +53,13 @@ export async function runUserSync(userId: string, trigger: SyncTrigger): Promise
   const profile = await getProfile(db, userId);
   if (!profile) return { status: "skipped", message: "Профиль не найден" };
 
-  const { data: conn } = await db
-    .from("source_connections")
-    .select("*")
-    .eq("user_id", userId)
-    .eq("source", "garmin")
-    .maybeSingle();
-  if (!conn || conn.status === "disconnected" || conn.status === "expired") {
-    return { status: "skipped", message: "Garmin не подключён" };
+  const { data: conns } = await db.from("source_connections").select("*").eq("user_id", userId);
+  const conn = (conns ?? []).find((c) => c.source === "garmin" && c.status !== "disconnected" && c.status !== "expired");
+  if (!conn) {
+    // Apple Health pushes its data; there is nothing to pull, but scores, the plan and points still run.
+    if ((conns ?? []).some((c) => c.source === "apple_health" && c.status === "active")) return runPushPipeline(db, profile, trigger);
+    const expired = (conns ?? []).some((c) => c.source === "garmin" && c.status === "expired");
+    return { status: "skipped", message: expired ? "Ключ Garmin истёк: вставьте новый в настройках." : "Часы не подключены" };
   }
 
   // One sync at a time per user.
@@ -168,6 +167,62 @@ export async function runUserSync(userId: string, trigger: SyncTrigger): Promise
   }
 }
 
+/**
+ * Scores, the morning plan and points for a user whose tracker pushes data (Apple Health).
+ * Called by the hourly dispatcher and by the "Обновить" button.
+ */
+async function runPushPipeline(db: SupabaseClient, profile: Profile, trigger: SyncTrigger): Promise<SyncOutcome> {
+  const today = localDate(profile.timezone);
+  const start = addDays(today, trigger === "cron_refresh" ? -1 : -OVERLAP_DAYS);
+  const { data: run } = await db
+    .from("sync_runs")
+    .insert({ user_id: profile.id, source: "apple_health", trigger, status: "running" })
+    .select("id")
+    .single();
+  const stats: Record<string, unknown> = { range: [start, today], source: "apple_health" };
+  let outcome: SyncOutcome;
+  try {
+    Object.assign(stats, await afterNewData(db, profile, start, today, trigger === "cron_refresh" ? null : trigger));
+    outcome = { status: "ok", stats };
+  } catch (err) {
+    outcome = { status: "error", message: err instanceof Error ? err.message : String(err), stats };
+  }
+  if (run?.id) {
+    await db
+      .from("sync_runs")
+      .update({ status: outcome.status, finished_at: new Date().toISOString(), stats, error: outcome.status === "ok" ? null : (outcome.message ?? null) })
+      .eq("id", run.id);
+  }
+  return outcome;
+}
+
+/**
+ * Everything that follows new tracker data: readiness for the touched days, the morning
+ * plan when it is due (pass null to skip it), then points, streak and awards.
+ */
+export async function afterNewData(
+  db: SupabaseClient,
+  profile: Profile,
+  from: string,
+  to: string,
+  recommendTrigger: SyncTrigger | null,
+): Promise<Record<string, unknown>> {
+  const today = localDate(profile.timezone);
+  const lo = from < addDays(today, -(BACKFILL_DAYS - 1)) ? addDays(today, -(BACKFILL_DAYS - 1)) : from;
+  const hi = to > today ? today : to;
+  const stats: Record<string, unknown> = {};
+  if (lo <= hi) stats.scored = await recomputeScores(db, profile.id, lo, hi);
+  if (recommendTrigger) stats.recommendation = await maybeRecommend(db, profile, today, recommendTrigger);
+  try {
+    const game = await updateGame(db, profile.id, { from: lo <= hi ? lo : today });
+    stats.points_today = game.today?.points ?? 0;
+    if (game.newAwards) stats.new_awards = game.newAwards;
+  } catch (err) {
+    stats.game_error = err instanceof Error ? err.message : String(err);
+  }
+  return stats;
+}
+
 export async function recomputeScores(db: SupabaseClient, userId: string, from: string, to: string): Promise<number> {
   const historyFrom = addDays(from, -29);
   const [days, activities] = await Promise.all([
@@ -200,7 +255,8 @@ async function maybeRecommend(db: SupabaseClient, profile: Profile, today: strin
     .maybeSingle();
   if (existing) return "exists";
 
-  if (trigger === "cron") {
+  if (trigger === "push" && localHour(profile.timezone) < profile.sync_hour) return "too_early";
+  if (trigger === "cron" || trigger === "push") {
     const { data: sleep } = await db
       .from("sleep_sessions")
       .select("date")

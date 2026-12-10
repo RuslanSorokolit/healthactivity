@@ -1,0 +1,102 @@
+import { after } from "next/server";
+import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
+import { INGEST_KEY_RE, hashIngestKey } from "@/lib/sources/apple/key";
+import { mapHealthAutoExport } from "@/lib/sources/apple/map";
+import { persistBatch } from "@/lib/sync/persist";
+import { afterNewData, getProfile } from "@/lib/sync/run";
+
+// A first upload can carry 90 days; scores and points for them take a few seconds.
+export const maxDuration = 120;
+
+/** Vercel rejects bodies over ~4.5 MB before they reach us; this guards smaller limits. */
+const MAX_BYTES = 4_400_000;
+
+function keyFrom(request: Request): string {
+  const url = new URL(request.url);
+  const q = url.searchParams.get("key");
+  if (q) return q.trim();
+  const auth = request.headers.get("authorization") ?? "";
+  if (auth.toLowerCase().startsWith("bearer ")) return auth.slice(7).trim();
+  return (request.headers.get("x-api-key") ?? "").trim();
+}
+
+/**
+ * Receives Apple Health data from the Health Auto Export iOS app ("REST API" automation,
+ * JSON, Version 2). Each user has a personal link with a random key from the settings page.
+ */
+export async function POST(request: Request) {
+  if (!hasAdminKey()) return Response.json({ error: "not_configured" }, { status: 503 });
+
+  const key = keyFrom(request);
+  if (!INGEST_KEY_RE.test(key)) return Response.json({ error: "unauthorized" }, { status: 401 });
+
+  const db = createAdminClient();
+  const { data: conn } = await db
+    .from("source_connections")
+    .select("id, user_id, status")
+    .eq("source", "apple_health")
+    .eq("ingest_token_hash", hashIngestKey(key))
+    .maybeSingle();
+  if (!conn || conn.status === "disconnected") return Response.json({ error: "unauthorized" }, { status: 401 });
+
+  const length = Number(request.headers.get("content-length") ?? 0);
+  if (length > MAX_BYTES) return Response.json({ error: "too_large", hint: "Turn on Batch Requests and turn off route data." }, { status: 413 });
+
+  let payload: unknown;
+  try {
+    payload = await request.json();
+  } catch {
+    return Response.json({ error: "bad_json", hint: "Choose JSON as the export format." }, { status: 400 });
+  }
+
+  const userId = conn.user_id as string;
+  const profile = await getProfile(db, userId);
+  if (!profile) return Response.json({ error: "unauthorized" }, { status: 401 });
+
+  const { batch, from, to, unknownMetrics } = mapHealthAutoExport(payload);
+  const counts = { days: batch.daily.length, nights: batch.sleep.length, workouts: batch.activities.length, weights: batch.body.length };
+  const now = new Date().toISOString();
+
+  try {
+    await persistBatch(db, userId, "apple_health", batch);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    await db.from("source_connections").update({ status: "error", last_sync_at: now, last_error: message.slice(0, 500) }).eq("id", conn.id);
+    console.error(`[apple] ${userId} save failed: ${message}`);
+    return Response.json({ error: "save_failed" }, { status: 500 });
+  }
+
+  await db
+    .from("source_connections")
+    .update({ status: "active", last_sync_at: now, last_success_at: from ? now : undefined, last_error: null })
+    .eq("id", conn.id);
+
+  const run = await db
+    .from("sync_runs")
+    .insert({
+      user_id: userId,
+      source: "apple_health",
+      trigger: "push",
+      status: "ok",
+      finished_at: now,
+      stats: { ...counts, range: [from, to], automation: request.headers.get("automation-name"), unknown: unknownMetrics.slice(0, 20) },
+    })
+    .select("id")
+    .single();
+
+  // Readiness, the morning plan and points run after the response, so the app on the phone isn't kept waiting.
+  if (from && to) {
+    after(async () => {
+      try {
+        const stats = await afterNewData(db, profile, from, to, "push");
+        if (run.data?.id) {
+          await db.from("sync_runs").update({ stats: { ...counts, range: [from, to], ...stats } }).eq("id", run.data.id);
+        }
+      } catch (err) {
+        console.error(`[apple] ${userId} post-processing failed:`, err);
+      }
+    });
+  }
+
+  return Response.json({ ok: true, ...counts });
+}

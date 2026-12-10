@@ -9,6 +9,7 @@ import { requireUser } from "@/lib/auth";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { GarminApiError, GarminAuthError, GarminClient } from "@/lib/sources/garmin/client";
 import { runUserSync } from "@/lib/sync/run";
+import { hashIngestKey, newIngestKey } from "@/lib/sources/apple/key";
 import { AI_MODELS, AI_TASKS, isAiModel, type AiSettings, type AiTask } from "@/lib/ai/models";
 import { isIsoDate, isValidTimeZone } from "@/lib/utils/dates";
 import { AVATAR_CHOICES } from "@/lib/game/labels";
@@ -74,6 +75,35 @@ export async function disconnectGarmin(_prev: FormState, _formData: FormData): P
   if (error) return { error: error.message };
   revalidatePath("/", "layout");
   return { ok: "Garmin отключён, ключ удалён. Загруженные данные остались." };
+}
+
+/** Creates (or replaces) the personal upload link for the Health Auto Export app. */
+export async function connectApple(_prev: FormState, _formData: FormData): Promise<FormState> {
+  const { userId } = await requireUser();
+  if (!hasAdminKey()) return { error: "Сервер ещё не настроен." };
+  const admin = createAdminClient();
+  const key = newIngestKey();
+  const { error } = await admin.rpc("set_source_secret", { p_user: userId, p_source: "apple_health", p_secret: key, p_expires_on: null });
+  if (error) return { error: `Не удалось создать ссылку: ${error.message}` };
+  const { error: hashError } = await admin
+    .from("source_connections")
+    .update({ ingest_token_hash: hashIngestKey(key), last_error: null })
+    .eq("user_id", userId)
+    .eq("source", "apple_health");
+  if (hashError) return { error: `Не удалось создать ссылку: ${hashError.message}` };
+  revalidatePath("/", "layout");
+  return { ok: "Ссылка готова. Скопируйте её и следуйте шагам ниже." };
+}
+
+export async function disconnectApple(_prev: FormState, _formData: FormData): Promise<FormState> {
+  const { userId } = await requireUser();
+  if (!hasAdminKey()) return { error: "Сервер ещё не настроен." };
+  const admin = createAdminClient();
+  const { error } = await admin.rpc("delete_source_secret", { p_user: userId, p_source: "apple_health" });
+  if (error) return { error: error.message };
+  await admin.from("source_connections").update({ ingest_token_hash: null }).eq("user_id", userId).eq("source", "apple_health");
+  revalidatePath("/", "layout");
+  return { ok: "Apple Watch отключены: ссылка больше не принимает данные. Загруженные данные остались." };
 }
 
 export async function updateAiSettings(_prev: FormState, formData: FormData): Promise<FormState> {

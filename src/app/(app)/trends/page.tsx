@@ -139,7 +139,7 @@ async function Trends({ searchParams }: { searchParams: PageProps<"/trends">["se
       <>
         <RangePicker value={range} />
         <Card>
-          <p className="text-sm text-ink-2">Данных пока нет. Подключите Garmin в настройках, и через минуту здесь появятся графики.</p>
+          <p className="text-sm text-ink-2">Данных пока нет. Подключите часы (Apple Watch или Garmin) в настройках, и скоро здесь появятся графики.</p>
         </Card>
       </>
     );

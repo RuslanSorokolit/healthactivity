@@ -1,20 +1,17 @@
 "use client";
 
 import { useActionState } from "react";
-import { useSearchParams } from "next/navigation";
 import { register, type FormState } from "@/app/actions/auth";
 import { SubmitButton } from "@/components/submit-button";
 import { Notice } from "@/components/ui";
 
-export function RegisterForm() {
-  const code = useSearchParams().get("code") ?? "";
+/** Sign-up with a personal invite code or a group link code. */
+export function RegisterForm({ code, group }: { code?: string; group?: string }) {
   const [state, action] = useActionState<FormState, FormData>(register, {});
-  if (!code) {
-    return <Notice tone="warn">В ссылке нет кода приглашения. Попросите новую ссылку у того, кто вас пригласил.</Notice>;
-  }
   return (
     <form action={action} className="space-y-3">
-      <input type="hidden" name="code" value={code} />
+      {code && <input type="hidden" name="code" value={code} />}
+      {group && <input type="hidden" name="group" value={group} />}
       <label className="block">
         <span className="mb-1 block text-sm text-ink-2">Имя</span>
         <input className="field" name="name" autoComplete="given-name" required maxLength={60} />
@@ -29,7 +26,7 @@ export function RegisterForm() {
       </label>
       {state.error && <Notice tone="error">{state.error}</Notice>}
       <SubmitButton className="w-full" pendingText="Создаём аккаунт…">
-        Создать аккаунт
+        {group ? "Создать аккаунт и вступить" : "Создать аккаунт"}
       </SubmitButton>
     </form>
   );

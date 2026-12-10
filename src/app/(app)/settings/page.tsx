@@ -11,17 +11,19 @@ import { SubmitButton } from "@/components/submit-button";
 import { AutoRefresh } from "../today-client";
 import { AiForm, DisconnectGarmin, GameSettingsForm, GarminForm, InviteForm, ProfileForm, RevokeInvite } from "./settings-client";
 import { shareOf } from "@/lib/game/engine";
+import { Bubbles, GAME_GRADIENT } from "@/components/game";
+import { AppleCard } from "./apple-card";
 
 export const metadata: Metadata = { title: "Настройки" };
 // Connecting Garmin starts a 90-day backfill in the background.
 export const maxDuration = 300;
 
-export default function SettingsPage() {
+export default function SettingsPage({ searchParams }: PageProps<"/settings">) {
   return (
     <>
       <PageHeader title="Настройки" />
       <Suspense fallback={<PageSkeleton />}>
-        <Settings />
+        <Settings searchParams={searchParams} />
       </Suspense>
     </>
   );
@@ -41,16 +43,22 @@ const SYNC_STATUS: Record<string, string> = {
   skipped: "пропущена",
 };
 
-async function Settings() {
+async function Settings({ searchParams }: { searchParams: PageProps<"/settings">["searchParams"] }) {
   const { supabase, userId, email, profile } = await requireUser();
+  const sp = await searchParams;
   const since30 = new Date(nowMs() - 30 * 86_400_000).toISOString();
   const since24 = nowMs() - 24 * 3600_000;
-  const [connRes, runRes, usageRes] = await Promise.all([
+  const [connRes, runRes, usageRes, appleRes, pushRes, groupsRes] = await Promise.all([
     supabase.from("source_connections").select("status, last_success_at, last_error, key_expires_on, backfilled_from").eq("user_id", userId).eq("source", "garmin").maybeSingle(),
-    supabase.from("sync_runs").select("status, trigger, started_at, finished_at, error, stats").eq("user_id", userId).order("started_at", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("sync_runs").select("status, trigger, started_at, finished_at, error, stats").eq("user_id", userId).eq("source", "garmin").order("started_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("ai_usage").select("cost_usd, created_at").eq("user_id", userId).gte("created_at", since30),
+    supabase.from("source_connections").select("status, last_success_at, last_error").eq("user_id", userId).eq("source", "apple_health").maybeSingle(),
+    supabase.from("sync_runs").select("stats").eq("user_id", userId).eq("source", "apple_health").eq("trigger", "push").order("started_at", { ascending: false }).limit(1).maybeSingle(),
+    sp.welcome ? supabase.from("groups").select("name, emoji").limit(1) : Promise.resolve({ data: [] as Array<{ name: string; emoji: string }> }),
   ]);
   const conn = connRes.data;
+  const apple = appleRes.data;
+  const appleConnected = Boolean(apple && apple.status !== "disconnected");
   const run = runRes.data;
   const connected = Boolean(conn && conn.status !== "disconnected");
   const syncing = run?.status === "running" && nowMs() - Date.parse(run.started_at) < 6 * 60_000;
@@ -74,6 +82,29 @@ async function Settings() {
   return (
     <div className="space-y-4">
       {syncing && <AutoRefresh />}
+      {sp.welcome && !connected && !appleConnected && (
+        <section className="relative overflow-hidden rounded-3xl p-5 text-white shadow-lg shadow-accent/20" style={{ background: GAME_GRADIENT }}>
+          <Bubbles />
+          <div className="relative">
+            <h2 className="text-xl font-bold">Добро пожаловать, {profile.display_name}! 🎉</h2>
+            {(groupsRes.data ?? [])[0] && (
+              <p className="mt-1 text-sm text-white/90">
+                Вы уже в группе {(groupsRes.data ?? [])[0].emoji} «{(groupsRes.data ?? [])[0].name}».
+              </p>
+            )}
+            <p className="mt-2 text-sm text-white/90">Остался один шаг: подключите часы ниже. Apple Watch или Garmin, подойдут любые из них.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <a href="#apple" className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-accent-ink">
+                У меня Apple Watch
+              </a>
+              <a href="#garmin" className="rounded-full bg-white/20 px-3 py-1.5 text-sm font-semibold">
+                У меня Garmin
+              </a>
+            </div>
+          </div>
+        </section>
+      )}
+      {(appleConnected || !connected) && <AppleCard userId={userId} timezone={profile.timezone} conn={apple} lastPush={(pushRes.data?.stats as { days?: number } | null) ?? null} />}
       <Card title="Garmin" className="scroll-mt-4">
         <div id="garmin" />
         {connected ? (
@@ -95,6 +126,8 @@ async function Settings() {
             {syncing && <Notice tone="info">Загружаю историю… Страница обновится сама.</Notice>}
             {conn!.last_error && !syncing && <Notice tone={conn!.status === "active" ? "warn" : "error"}>{conn!.last_error}</Notice>}
           </div>
+        ) : appleConnected ? (
+          <p className="mb-3 text-sm text-ink-2">Если у вас ещё и часы Garmin, их можно подключить здесь же.</p>
         ) : (
           <div className="mb-4 space-y-2 text-sm">
             <p>Как получить ключ (нужно один раз):</p>
@@ -113,13 +146,32 @@ async function Settings() {
             <p className="text-ink-2">Ключ хранится зашифрованным, его видит только сервер приложения. После подключения загрузится история за 90 дней.</p>
           </div>
         )}
-        <GarminForm connected={connected} />
+        {appleConnected && !connected ? (
+          <details className="text-sm">
+            <summary className="cursor-pointer font-medium text-accent-ink">Подключить Garmin</summary>
+            <ol className="mb-3 mt-2 list-decimal space-y-1 pl-5">
+              <li>
+                Откройте{" "}
+                <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noreferrer" className="font-medium text-accent-ink underline">
+                  страницу ключей Garmin Connect
+                </a>
+                , создайте ключ на 1 год и скопируйте его.
+              </li>
+              <li>Вставьте ключ в поле ниже и нажмите «Подключить Garmin».</li>
+            </ol>
+            <GarminForm connected={false} />
+          </details>
+        ) : (
+          <GarminForm connected={connected} />
+        )}
         {connected && (
           <div className="mt-4 border-t border-line pt-4">
             <DisconnectGarmin />
           </div>
         )}
       </Card>
+
+      {!appleConnected && connected && <AppleCard userId={userId} timezone={profile.timezone} conn={apple} lastPush={null} />}
 
       <Card title="Профиль">
         <p className="mb-3 text-sm text-ink-2">Возраст, пол и рост нужны для пульсовых зон и расчёта калорий.</p>

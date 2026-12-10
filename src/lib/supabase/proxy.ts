@@ -35,10 +35,26 @@ export async function updateSession(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const isPublic = PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
 
+  // Someone already signed in who opens a group sign-up link just joins the group.
+  const inviteGroup = user && path === "/invite" ? request.nextUrl.searchParams.get("group") : null;
+  if (inviteGroup) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/join";
+    url.search = `?code=${encodeURIComponent(inviteGroup)}`;
+    return NextResponse.redirect(url);
+  }
+
   if (!user && !isPublic) {
     const url = request.nextUrl.clone();
-    url.pathname = "/login";
-    url.search = "";
+    // A group link opened by someone without an account goes to sign-up for that group.
+    const groupCode = path === "/join" ? request.nextUrl.searchParams.get("code") : null;
+    if (groupCode) {
+      url.pathname = "/invite";
+      url.search = `?group=${encodeURIComponent(groupCode)}`;
+    } else {
+      url.pathname = "/login";
+      url.search = path === "/" ? "" : `?next=${encodeURIComponent(path + request.nextUrl.search)}`;
+    }
     return NextResponse.redirect(url);
   }
 

@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import clsx from "clsx";
 import { Plus } from "lucide-react";
 import { requireUser } from "@/lib/auth";
+import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { loadBoard, loadFeed, loadGroups, loadPeople, type BoardRow } from "@/lib/game/queries";
 import { addDays, formatMinutes, plural, weekStart } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/num";
@@ -49,6 +50,7 @@ async function League({ searchParams }: { searchParams: PageProps<"/game/league"
 
   let board: BoardRow[] = [];
   let members: Array<{ user_id: string; role: string; name: string; avatar: string | null }> = [];
+  let ownerAdmin = false;
   if (group) {
     const [b, m, people] = await Promise.all([
       loadBoard(supabase, group.id, range[0], range[1]).catch(() => []),
@@ -57,7 +59,16 @@ async function League({ searchParams }: { searchParams: PageProps<"/game/league"
     ]);
     board = b;
     members = (m.data ?? []).map((x) => ({ user_id: x.user_id, role: x.role, name: people.get(x.user_id)?.name ?? "Участник", avatar: people.get(x.user_id)?.avatar ?? null }));
+    const ownerId = members.find((x) => x.role === "owner")?.user_id;
+    if (ownerId === userId) ownerAdmin = profile.is_admin;
+    else if (ownerId && hasAdminKey()) {
+      const { data } = await createAdminClient().from("profiles").select("is_admin").eq("id", ownerId).maybeSingle();
+      ownerAdmin = Boolean(data?.is_admin);
+    }
   }
+  const linkNote = ownerAdmin
+    ? "По ссылке можно сразу создать аккаунт и вступить, даже если человек ещё не пользуется приложением."
+    : "По этой ссылке вступают те, у кого уже есть аккаунт. Новых людей регистрирует администратор.";
   const isOwner = group?.role === "owner";
   const link = group ? `${await origin()}/join?code=${group.invite_code}` : "";
   const elapsed = period === "week" ? Math.min(7, Math.round((Date.parse(today) - Date.parse(monday)) / 86_400_000) + 1) : period === "last" ? 7 : 30;
@@ -106,7 +117,7 @@ async function League({ searchParams }: { searchParams: PageProps<"/game/league"
         <>
           {sp.created === "1" && (
             <Card title="Группа создана! Пригласите близких">
-              <p className="mb-3 text-sm text-ink-2">Отправьте ссылку в мессенджере. У кого уже есть аккаунт, откроет её и вступит одной кнопкой.</p>
+              <p className="mb-3 text-sm text-ink-2">Отправьте ссылку в мессенджере. {linkNote}</p>
               <InviteShare link={link} groupName={group.name} />
             </Card>
           )}
@@ -175,7 +186,7 @@ async function League({ searchParams }: { searchParams: PageProps<"/game/league"
             {isOwner && <ResetInviteButton groupId={group.id} />}
           </div>
           <InviteShare link={link} groupName={group.name} />
-          <p className="mt-2 text-xs text-ink-3">Пока по ссылке вступают те, у кого уже есть аккаунт. Новым людям сначала нужна ссылка-регистрация из настроек.</p>
+          <p className="mt-2 text-xs text-ink-3">{linkNote} Если ссылка попала не туда, нажмите «Новая ссылка»: старая перестанет работать.</p>
           <div className="mt-4 border-t border-line pt-3">
             <LeaveGroupButton groupId={group.id} owner={isOwner} alone={members.length <= 1} />
           </div>
