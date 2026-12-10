@@ -9,6 +9,7 @@ import { levelFor } from "./levels";
 import { dayPoints, DAY_NORM } from "./points";
 import { freshRecords, personalRecords } from "./records";
 import { computeStreak } from "./streaks";
+import { stepGoalOn, type Targets } from "../learning/targets";
 import { emptyFacts, hasAnyData, type DayFacts, type DayPoints, type PointsRow } from "./types";
 
 export interface ShareSettings {
@@ -82,7 +83,7 @@ export async function updateGame(db: Db, userId: string, opts: { from?: string }
   if (from > today) from = today;
 
   // 1. Facts and points for the window.
-  const [days, activities, meals, recs, checkins, weights, scores] = await Promise.all([
+  const [days, activities, meals, recs, checkins, weights, scores, learning, marked] = await Promise.all([
     loadDays(db, userId, from, today),
     must(
       db.from("activities").select("id, local_date, type, name, duration_s, distance_m, kcal, start_at").eq("user_id", userId).gte("local_date", from).lte("local_date", today),
@@ -99,7 +100,13 @@ export async function updateGame(db: Db, userId: string, opts: { from?: string }
       "body_measurements",
     ),
     must(db.from("daily_scores").select("date, readiness").eq("user_id", userId).gte("date", from).lte("date", today), "daily_scores"),
+    must(db.from("learning").select("targets").eq("user_id", userId).maybeSingle(), "learning"),
+    must(
+      db.from("plan_sessions").select("date, duration_min, kind").eq("user_id", userId).eq("mark", "done").gte("date", from).lte("date", today),
+      "plan_sessions",
+    ),
   ]);
+  const targets = ((learning as { targets?: Targets } | null)?.targets ?? null) as Targets | null;
 
   const dates: string[] = [];
   for (let d = from; d <= today; d = addDays(d, 1)) dates.push(d);
@@ -113,6 +120,8 @@ export async function updateGame(db: Db, userId: string, opts: { from?: string }
     checkins: checkins ?? [],
     weights: (weights ?? []).map((w) => ({ date: w.date, weight_kg: Number(w.weight_kg) })),
     scores: scores ?? [],
+    stepGoalOn: (date) => stepGoalOn(date, targets),
+    markedSessions: (marked ?? []).map((m) => ({ date: m.date, duration_min: Number(m.duration_min), kind: m.kind })),
   });
   const computed = facts.map((f) => ({ facts: f, pts: dayPoints(f) }));
   const nowIso = new Date().toISOString();

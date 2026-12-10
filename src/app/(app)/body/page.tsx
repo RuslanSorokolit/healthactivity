@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
+import { ChevronLeft } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { dailyWeights, loadWeights } from "@/lib/data/days";
 import { projectedDate, smoothed, weeklyTrend } from "@/lib/metrics/weight";
@@ -16,6 +18,10 @@ export const metadata: Metadata = { title: "Вес" };
 export default function BodyPage() {
   return (
     <>
+      <Link href="/plan" className="mb-2 inline-flex items-center gap-1 text-sm text-accent-ink lg:hidden">
+        <ChevronLeft aria-hidden className="size-4" />
+        План
+      </Link>
       <PageHeader title="Вес" subtitle="Записывайте вес 2–3 раза в неделю, утром" />
       <Suspense fallback={<PageSkeleton />}>
         <Body />

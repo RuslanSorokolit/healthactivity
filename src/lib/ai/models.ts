@@ -6,12 +6,13 @@ export const AI_MODELS = {
 } as const;
 
 export type AiModel = keyof typeof AI_MODELS;
-export type AiTask = "daily" | "food" | "weekly" | "chat";
+export type AiTask = "daily" | "food" | "plan" | "weekly" | "chat";
 
 export const AI_TASKS: Record<AiTask, string> = {
   daily: "Рекомендация дня",
   food: "Разбор фото еды",
-  weekly: "Недельный отчёт",
+  plan: "Составление плана",
+  weekly: "Итоги недели и подстройка плана",
   chat: "Вопросы тренеру",
 };
 

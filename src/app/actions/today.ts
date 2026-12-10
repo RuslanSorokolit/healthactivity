@@ -44,7 +44,7 @@ export async function toggleTask(date: string, taskId: string, done: boolean): P
   if (!isIsoDate(date) || !/^t\d{1,2}$/.test(taskId) || date > today) return;
   const { data } = await supabase
     .from("recommendations")
-    .select("id, task_state")
+    .select("id, task_state, content")
     .eq("user_id", userId)
     .eq("date", date)
     .eq("kind", "daily")
@@ -52,6 +52,18 @@ export async function toggleTask(date: string, taskId: string, done: boolean): P
   if (!data) return;
   const state = { ...((data.task_state as Record<string, boolean>) ?? {}), [taskId]: done };
   await supabase.from("recommendations").update({ task_state: state }).eq("id", data.id);
+
+  // The planned workout as a task: ticking it marks the plan session done as well.
+  const task = ((data.content as { tasks?: Array<{ id: string; plan?: boolean }> } | null)?.tasks ?? []).find((t) => t.id === taskId);
+  if (task?.plan) {
+    const q = supabase
+      .from("plan_sessions")
+      .update({ mark: done ? "done" : null, marked_at: done ? new Date().toISOString() : null })
+      .eq("user_id", userId)
+      .eq("date", date)
+      .neq("kind", "rest");
+    await (done ? q.is("mark", null) : q.eq("mark", "done"));
+  }
   await refreshGame(userId, date);
   refresh();
 }

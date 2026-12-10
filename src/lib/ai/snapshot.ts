@@ -47,6 +47,10 @@ export interface SnapshotInput {
   meals: SnapshotMealDay[];
   yesterdayTasks?: Array<{ title: string; done: boolean }>;
   checkin?: { energy?: number | null; mood?: number | null; focus?: number | null; note?: string | null } | null;
+  /** Today's planned session, the week around it and the nutrition targets (null without a plan). */
+  plan?: unknown;
+  /** How the person responds to advice, personal patterns and adapted targets. */
+  learning?: unknown;
 }
 
 const r0 = (v: number | null | undefined) => (v == null ? null : Math.round(v));
@@ -209,5 +213,7 @@ export function buildSnapshot(input: SnapshotInput) {
     },
     yesterday_tasks: input.yesterdayTasks ?? null,
     checkin: input.checkin ?? null,
+    plan: input.plan ?? null,
+    learning: input.learning ?? null,
   };
 }

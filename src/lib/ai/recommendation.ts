@@ -8,6 +8,8 @@ export const RecommendationSchema = z.object({
   day_type: z.enum(["hard", "moderate", "easy", "rest"]),
   headline: z.string(),
   summary: z.string(),
+  /** Why today's workout differs from the plan; empty when it follows the plan (or there is none). */
+  plan_note: z.string(),
   training: z.object({
     title: z.string(),
     kind: z.enum(["run", "ride", "walk", "swim", "strength", "hiit", "mobility", "rest", "other"]),
@@ -35,6 +37,8 @@ export const RecommendationSchema = z.object({
       id: z.string(),
       title: z.string(),
       category: z.enum(["training", "nutrition", "sleep", "recovery", "focus"]),
+      /** The planned workout (or its replacement): ticking it marks the plan session done. */
+      plan: z.boolean(),
     }),
   ),
   warnings: z.array(z.string()),

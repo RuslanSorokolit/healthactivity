@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import { effectiveNutrition } from "@/lib/plan/nutrition";
+import type { NutritionTargets } from "@/lib/plan/types";
+import type { Targets } from "@/lib/learning/targets";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -54,7 +57,7 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
   const date = isIsoDate(raw) && raw <= today && raw >= addDays(today, -30) ? raw : today;
   const isToday = date === today;
 
-  const [mealsRes, recRes] = await Promise.all([
+  const [mealsRes, recRes, planRes, learnRes] = await Promise.all([
     supabase
       .from("meals")
       .select("id, eaten_at, meal_type, title, note, photo_path, status, ai_comment, ai_confidence, error, kcal, protein_g, fat_g, carbs_g, fiber_g, meal_items(id, name, grams, kcal_per_100g, protein_per_100g, confidence, edited, position)")
@@ -62,9 +65,17 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
       .eq("local_date", date)
       .order("eaten_at", { ascending: true }),
     supabase.from("recommendations").select("content").eq("user_id", userId).eq("date", date).eq("kind", "daily").maybeSingle(),
+    supabase.from("plans").select("targets").eq("user_id", userId).eq("status", "active").maybeSingle(),
+    supabase.from("learning").select("targets").eq("user_id", userId).maybeSingle(),
   ]);
   const meals = (mealsRes.data ?? []) as unknown as MealRow[];
-  const target = (recRes.data?.content as Recommendation | undefined)?.nutrition;
+  // The day's advice sets the target; without it, the plan's numbers.
+  const planNutrition = effectiveNutrition(
+    (planRes.data?.targets as { nutrition?: NutritionTargets } | undefined)?.nutrition,
+    (learnRes.data?.targets as Targets | undefined)?.kcal?.value,
+  );
+  const target =
+    (recRes.data?.content as Recommendation | undefined)?.nutrition ?? (planNutrition ? { kcal_target: planNutrition.kcal, protein_g: planNutrition.protein_g } : undefined);
 
   const paths = meals.map((m) => m.photo_path).filter((p): p is string => Boolean(p));
   const urls = new Map<string, string>();
@@ -105,7 +116,16 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
           <Meter label="Белок" value={total.protein} target={target?.protein_g} unit="г" />
           <p className="text-sm text-ink-2">
             Жиры {fmt(total.fat)} г · углеводы {fmt(total.carbs)} г
-            {!target && " · цель по калориям появится вместе с утренним советом"}
+            {planNutrition && <> из {fmt(planNutrition.fat_g)} и {fmt(planNutrition.carbs_g)} г по плану</>}
+            {!target && (
+              <>
+                {" "}
+                · цель по калориям появится с утренним советом или{" "}
+                <Link href="/plan" className="text-accent-ink underline">
+                  планом
+                </Link>
+              </>
+            )}
           </p>
         </div>
       </Card>

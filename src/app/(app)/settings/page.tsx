@@ -206,7 +206,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
         </p>
         <AiForm
           models={Object.entries(AI_MODELS).map(([id, m]) => ({ id, label: m.label, price: `$${m.input} / $${m.output}` }))}
-          tasks={(Object.keys(AI_TASKS) as AiTask[]).filter((t) => t === "daily" || t === "food").map((t) => ({ id: t, label: AI_TASKS[t] }))}
+          tasks={(Object.keys(AI_TASKS) as AiTask[]).filter((t) => t !== "chat").map((t) => ({ id: t, label: AI_TASKS[t] }))}
           current={{ daily: modelFor(profile.ai_settings, "daily"), food: modelFor(profile.ai_settings, "food") }}
           budget={dailyBudget(profile.ai_settings)}
         />

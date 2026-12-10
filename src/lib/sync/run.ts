@@ -13,6 +13,8 @@ import { generateDailyRecommendation } from "../ai/recommendation";
 import { describeAiError, hasAiKey } from "../ai/client";
 import type { AiSettings } from "../ai/models";
 import { updateGame } from "../game/engine";
+import { loadAdviceContext } from "../learning/context";
+import { maybeRunWeekly } from "../learning/weekly";
 
 export type SyncTrigger = "cron" | "cron_retry" | "cron_refresh" | "manual" | "connect" | "push";
 
@@ -142,6 +144,9 @@ export async function runUserSync(userId: string, trigger: SyncTrigger): Promise
     const scored = await recomputeScores(db, userId, start, today);
     stats.scored = scored;
 
+    // Once a week: personal patterns, adapted targets and the plan review (before the advice uses them).
+    if (trigger !== "cron_refresh") stats.weekly = await maybeRunWeekly(db, profile, today, { allowAi: true });
+
     // The morning recommendation.
     const rec = trigger === "cron_refresh" ? "skipped" : await maybeRecommend(db, profile, today, trigger);
     stats.recommendation = rec;
@@ -216,6 +221,9 @@ export async function afterNewData(
   const hi = to > today ? today : to;
   const stats: Record<string, unknown> = {};
   if (lo <= hi) stats.scored = await recomputeScores(db, profile.id, lo, hi);
+  if (recommendTrigger && !(recommendTrigger === "push" && localHour(profile.timezone) < profile.sync_hour)) {
+    stats.weekly = await maybeRunWeekly(db, profile, today, { allowAi: true });
+  }
   if (recommendTrigger) stats.recommendation = await maybeRecommend(db, profile, today, recommendTrigger);
   try {
     const game = await updateGame(db, profile.id, { from: lo <= hi ? lo : today });
@@ -311,6 +319,9 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
     mealDays.set(m.local_date, d);
   }
 
+  // The personal plan and what the app has learned from past advice.
+  const advice = await loadAdviceContext(db, userId, today, activities180);
+
   const yContent = yRecRes.data?.content as { tasks?: Array<{ id: string; title: string }> } | undefined;
   const yState = (yRecRes.data?.task_state ?? {}) as Record<string, boolean>;
 
@@ -339,6 +350,8 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
     })),
     yesterdayTasks: yContent?.tasks?.map((t) => ({ title: t.title, done: Boolean(yState[t.id]) })),
     checkin: checkinRes.data ?? null,
+    plan: advice.plan,
+    learning: advice.learning,
   });
 
   const { content, model } = await generateDailyRecommendation({

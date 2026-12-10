@@ -17,6 +17,10 @@ export interface FactsInput {
   checkins: Array<{ date: string; energy?: number | null; mood?: number | null; focus?: number | null; note?: string | null }>;
   weights: Array<{ date: string; weight_kg: number }>;
   scores: Array<{ date: string; readiness: number | null }>;
+  /** Plan sessions the person marked done themselves (workouts the watch did not record). */
+  markedSessions?: Array<{ date: string; duration_min: number; kind: string }>;
+  /** The app's adaptive step goal in force on a date (wins over the tracker's goal). */
+  stepGoalOn?: (date: string) => number | null;
 }
 
 interface RecLike {
@@ -40,7 +44,7 @@ export function buildFacts(input: FactsInput): DayFacts[] {
     const d = dayBy.get(date);
     if (d) {
       f.steps = d.steps;
-      f.step_goal = d.step_goal;
+      f.step_goal = input.stepGoalOn?.(date) ?? d.step_goal;
       const active = (d.intensity_moderate_min ?? 0) + 2 * (d.intensity_vigorous_min ?? 0);
       f.active_min = d.intensity_moderate_min == null && d.intensity_vigorous_min == null ? null : active;
       f.hrv = d.hrv_ms != null ? round(d.hrv_ms, 1) : null;
@@ -63,6 +67,15 @@ export function buildFacts(input: FactsInput): DayFacts[] {
       if (a.start_at) {
         const t = localTimeOf(input.timezone, a.start_at);
         if (t >= "04:00" && t < "07:00") f.early_workout = true;
+      }
+    }
+
+    if (f.workouts === 0) {
+      const marked = (input.markedSessions ?? []).find((s) => s.date === date && s.kind !== "rest");
+      if (marked) {
+        f.workouts = 1;
+        f.workout_min = marked.duration_min;
+        f.workout_type = marked.kind;
       }
     }
 

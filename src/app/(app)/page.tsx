@@ -17,6 +17,10 @@ import { PART_MAX } from "@/lib/game/points";
 import { levelFor } from "@/lib/game/levels";
 import { GameBootstrap } from "./game/game-client";
 import { AutoRefresh, CheckinForm, RecommendButton, SyncButton, TaskList } from "./today-client";
+import { AdviceFeedback } from "@/components/feedback";
+import type { FeedbackSection } from "@/lib/learning/stats";
+import type { Targets } from "@/lib/learning/targets";
+import { KIND_LABELS, type SessionKind } from "@/lib/plan/types";
 
 export const metadata: Metadata = { title: "Сегодня" };
 // Server actions on this page sync the tracker and call Claude.
@@ -39,7 +43,7 @@ const DAY_TYPE: Record<Recommendation["day_type"], string> = {
 
 async function Today() {
   const { supabase, userId, profile, today } = await requireUser();
-  const [connRes, runRes, scoreRes, recRes, days, mealsRes, checkinRes, statsRes, pointsRes] = await Promise.all([
+  const [connRes, runRes, scoreRes, recRes, days, mealsRes, checkinRes, statsRes, pointsRes, sessionRes, planRes, fbRes, learnRes] = await Promise.all([
     supabase.from("source_connections").select("source, status, last_success_at, last_error, key_expires_on").eq("user_id", userId),
     supabase.from("sync_runs").select("status, trigger, started_at").eq("user_id", userId).order("started_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("daily_scores").select("readiness, calibrating, components, load").eq("user_id", userId).eq("date", today).maybeSingle(),
@@ -49,6 +53,10 @@ async function Today() {
     supabase.from("checkins").select("energy, mood, focus, note").eq("user_id", userId).eq("date", today).maybeSingle(),
     supabase.from("player_stats").select("xp, level, streak_current, streak_today").eq("user_id", userId).maybeSingle(),
     supabase.from("daily_points").select("points, goal").eq("user_id", userId).eq("date", today).maybeSingle(),
+    supabase.from("plan_sessions").select("title, kind, duration_min, intensity, mark, plans!inner(status)").eq("user_id", userId).eq("date", today).eq("plans.status", "active").maybeSingle(),
+    supabase.from("plans").select("id, status").eq("user_id", userId).in("status", ["active", "generating"]).limit(1),
+    supabase.from("advice_feedback").select("section, vote, reason").eq("user_id", userId).eq("date", today),
+    supabase.from("learning").select("targets").eq("user_id", userId).maybeSingle(),
   ]);
 
   const conns = connRes.data ?? [];
@@ -68,6 +76,11 @@ async function Today() {
   const aiReady = hasAiKey();
   const connected = Boolean(conn || apple);
   const keyExpiresSoon = conn?.key_expires_on && conn.key_expires_on <= addDays(today, 7);
+  const planSession = sessionRes.data as { title: string; kind: SessionKind; duration_min: number; intensity: string; mark: string | null } | null;
+  const hasPlan = (planRes.data ?? []).length > 0;
+  const fb = new Map((fbRes.data ?? []).map((f) => [f.section, { vote: f.vote, reason: f.reason }]));
+  const stepGoal = (learnRes.data?.targets as Targets | undefined)?.steps?.value ?? t?.step_goal ?? null;
+  const feedback = (section: FeedbackSection) => <AdviceFeedback date={today} section={section} initial={fb.get(section) ?? null} className="mt-2" />;
 
   return (
     <div className="space-y-4">
@@ -168,7 +181,12 @@ async function Today() {
           )}
 
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <Section icon={<Dumbbell className="size-4" />} title="Тренировка">
+            <Section icon={<Dumbbell className="size-4" />} title="Тренировка" footer={feedback("training")}>
+              {planSession && planSession.kind !== "rest" && (
+                <p className={`mb-1 text-xs font-medium ${content.plan_note ? "text-ink-2" : "text-accent-ink"}`}>
+                  {content.plan_note ? `↻ Изменено: по плану было «${planSession.title}»` : `${KIND_LABELS[planSession.kind].emoji} По вашему плану`}
+                </p>
+              )}
               <p className="font-medium">{content.training.title}</p>
               <p className="text-sm text-ink-2">
                 {content.training.duration_min > 0 && <>{content.training.duration_min} мин · </>}
@@ -180,9 +198,10 @@ async function Today() {
                   </>
                 )}
               </p>
-              <p className="mt-1 text-sm">{content.training.details}</p>
+              <p className="mt-1 whitespace-pre-line text-sm">{content.training.details}</p>
+              {content.plan_note && <p className="mt-1.5 text-sm text-ink-2">Почему: {content.plan_note}</p>}
             </Section>
-            <Section icon={<Salad className="size-4" />} title="Питание">
+            <Section icon={<Salad className="size-4" />} title="Питание" footer={feedback("nutrition")}>
               <p className="font-medium">
                 {fmt(content.nutrition.kcal_target)} ккал · белок {content.nutrition.protein_g} г
               </p>
@@ -194,10 +213,10 @@ async function Today() {
               </p>
               <p className="mt-1 text-sm">{content.nutrition.advice}</p>
             </Section>
-            <Section icon={<BedDouble className="size-4" />} title={`Сон: отбой в ${content.sleep.bedtime}`}>
+            <Section icon={<BedDouble className="size-4" />} title={`Сон: отбой в ${content.sleep.bedtime}`} footer={feedback("sleep")}>
               <p className="text-sm">{content.sleep.advice}</p>
             </Section>
-            <Section icon={<Brain className="size-4" />} title={`Фокус: ${content.focus.best_window}`}>
+            <Section icon={<Brain className="size-4" />} title={`Фокус: ${content.focus.best_window}`} footer={feedback("focus")}>
               <p className="text-sm">{content.focus.advice}</p>
             </Section>
           </div>
@@ -207,9 +226,12 @@ async function Today() {
             <PointsChip value={PART_MAX.tasks} prefix="до" done={content.tasks.length > 0 && content.tasks.every((task) => (rec?.task_state as Record<string, boolean> | null)?.[task.id])} />
           </div>
           <TaskList date={today} tasks={content.tasks} state={(rec?.task_state as Record<string, boolean>) ?? {}} />
-          <p className="mt-3 text-xs text-ink-3">
-            {rec?.model && isAiModel(rec.model) ? AI_MODELS[rec.model].label : rec?.model} · {formatTimeIn(profile.timezone, rec!.created_at)} · не медицинская консультация
-          </p>
+          <div className="mt-3 flex flex-wrap items-start justify-between gap-2 border-t border-line pt-2">
+            <p className="pt-2 text-xs text-ink-3">
+              {rec?.model && isAiModel(rec.model) ? AI_MODELS[rec.model].label : rec?.model} · {formatTimeIn(profile.timezone, rec!.created_at)} · не медицинская консультация
+            </p>
+            <AdviceFeedback date={today} section="overall" initial={fb.get("overall") ?? null} label="Совет полезен?" />
+          </div>
         </Card>
       ) : (
         <Card title="Совет на сегодня">
@@ -228,6 +250,21 @@ async function Today() {
         </Card>
       )}
 
+      {!hasPlan && connected && (
+        <Link href="/plan" className="block rounded-2xl transition active:scale-[0.99]">
+          <section className="flex items-center gap-3 rounded-2xl border border-accent/30 bg-accent-wash p-3.5 sm:p-4">
+            <span aria-hidden className="text-2xl">
+              🎯
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-[15px] font-semibold">Составить план под вашу цель</p>
+              <p className="text-sm text-ink-2">Тренировки на 4 недели, калории и меню. Подстраивается каждую неделю.</p>
+            </div>
+            <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
+          </section>
+        </Link>
+      )}
+
       {/* Last night and today in numbers */}
       {t && (
         <Card title="Ночь и утро">
@@ -236,7 +273,7 @@ async function Today() {
             <Stat label="HRV за ночь" value={t.hrv_ms != null ? Math.round(t.hrv_ms) : "—"} unit={t.hrv_ms != null ? "мс" : undefined} hint={hrvStatus(t.hrv_status)} />
             <Stat label="Пульс покоя" value={t.resting_hr ?? y?.resting_hr ?? "—"} unit="уд/мин" />
             <Stat label="Body Battery утром" value={t.body_battery_wake ?? "—"} />
-            <Stat label="Шаги сегодня" value={fmt(t.steps)} hint={t.step_goal ? `цель ${fmt(t.step_goal)}` : undefined} />
+            <Stat label="Шаги сегодня" value={fmt(t.steps)} hint={stepGoal ? `цель ${fmt(stepGoal)}` : undefined} />
             <Stat label="Стресс вчера" value={y?.stress_avg ?? "—"} hint={stressLabel(y?.stress_avg)} />
             <Stat label="Активные ккал вчера" value={fmt(y?.active_kcal)} />
           </div>
@@ -296,14 +333,15 @@ function ProgressStrip({
   );
 }
 
-function Section({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
+function Section({ icon, title, children, footer }: { icon: React.ReactNode; title: string; children: React.ReactNode; footer?: React.ReactNode }) {
   return (
-    <div className="rounded-xl bg-surface-2 p-3">
+    <div className="flex flex-col rounded-xl bg-surface-2 p-3">
       <div className="mb-1 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-ink-2">
         {icon}
         {title}
       </div>
-      {children}
+      <div className="flex-1">{children}</div>
+      {footer}
     </div>
   );
 }
