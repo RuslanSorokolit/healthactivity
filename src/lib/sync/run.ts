@@ -12,6 +12,7 @@ import { buildSnapshot } from "../ai/snapshot";
 import { generateDailyRecommendation } from "../ai/recommendation";
 import { describeAiError, hasAiKey } from "../ai/client";
 import type { AiSettings } from "../ai/models";
+import { settleForUser } from "../challenges/server";
 import { updateGame } from "../game/engine";
 import { brainForPrompt, loadBrain } from "../brain/context";
 import { loadAdviceContext } from "../learning/context";
@@ -162,6 +163,7 @@ export async function runUserSync(userId: string, trigger: SyncTrigger): Promise
     } catch (err) {
       stats.game_error = err instanceof Error ? err.message : String(err);
     }
+    await settleChallenges(db, userId, stats);
 
     return await finish({ status: batch.warnings.length ? "partial" : "ok", stats });
   } catch (err) {
@@ -236,7 +238,18 @@ export async function afterNewData(
   } catch (err) {
     stats.game_error = err instanceof Error ? err.message : String(err);
   }
+  await settleChallenges(db, profile.id, stats);
   return stats;
+}
+
+/** Sums up challenges whose time has come, now that the day totals are fresh. Never fails the sync. */
+async function settleChallenges(db: SupabaseClient, userId: string, stats: Record<string, unknown>) {
+  try {
+    const settled = await settleForUser(db, userId, Date.now());
+    if (settled) stats.challenges_settled = settled;
+  } catch (err) {
+    stats.challenge_error = err instanceof Error ? err.message : String(err);
+  }
 }
 
 export async function recomputeScores(db: SupabaseClient, userId: string, from: string, to: string): Promise<number> {

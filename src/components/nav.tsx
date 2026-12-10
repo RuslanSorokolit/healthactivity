@@ -3,8 +3,8 @@
 import clsx from "clsx";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
-import { Brain, ChartLine, ClipboardList, HeartPulse, Scale, Settings, Trophy, Utensils } from "lucide-react";
+import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { Brain, ChartLine, ClipboardList, HeartPulse, Scale, Settings, Trophy, Users, Utensils } from "lucide-react";
 
 const ITEMS = [
   // On phones "Фокус" opens from the focus section of "Сегодня", so that tab lights up there.
@@ -16,9 +16,55 @@ const ITEMS = [
   { href: "/trends", label: "Тренды", icon: ChartLine, tab: true },
   { href: "/body", label: "Вес", icon: Scale, tab: false },
   { href: "/game", label: "Прогресс", icon: Trophy, tab: true },
+  { href: "/people", label: "Люди", icon: Users, tab: true },
   // On phones settings open from the gear on "Сегодня".
   { href: "/settings", label: "Настройки", icon: Settings, tab: false },
 ] as const;
+
+const badge = { value: 0, at: 0, loading: false, listeners: new Set<() => void>() };
+
+function subscribeBadge(cb: () => void) {
+  badge.listeners.add(cb);
+  return () => void badge.listeners.delete(cb);
+}
+
+/**
+ * Challenges waiting for an answer or a vote, shown as a dot on «Люди». Checked when the app
+ * opens, on every visit to /people and at most once a minute while moving between pages.
+ */
+function usePeopleBadge(): number {
+  const path = usePathname();
+  const count = useSyncExternalStore(subscribeBadge, () => badge.value, () => 0);
+  useEffect(() => {
+    if (badge.loading) return;
+    if (Date.now() - badge.at < 60_000 && !path.startsWith("/people")) return;
+    badge.at = Date.now();
+    badge.loading = true;
+    fetch("/api/people/badge", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { count?: number } | null) => {
+        badge.value = Number(d?.count ?? 0) || 0;
+        badge.listeners.forEach((cb) => cb());
+      })
+      .catch(() => {})
+      .finally(() => {
+        badge.loading = false;
+      });
+  }, [path]);
+  return count;
+}
+
+function Badge({ count, className }: { count: number; className?: string }) {
+  if (count <= 0) return null;
+  return (
+    <span
+      aria-label={`ждут ответа: ${count}`}
+      className={clsx("inline-flex min-w-4 items-center justify-center rounded-full bg-critical px-1 text-[10px] font-bold leading-4 text-page", className)}
+    >
+      {count > 9 ? "9+" : count}
+    </span>
+  );
+}
 
 function useActive() {
   const path = usePathname();
@@ -28,12 +74,13 @@ function useActive() {
 /** Bottom tab bar on phones. */
 export function TabBar() {
   const isActive = useActive();
+  const badge = usePeopleBadge();
   return (
     <nav
       aria-label="Разделы"
       className="glass fixed inset-x-0 bottom-0 z-20 border-t border-line pb-[env(safe-area-inset-bottom)] lg:hidden"
     >
-      <ul className="mx-auto grid max-w-lg grid-cols-5">
+      <ul className="mx-auto grid max-w-lg grid-cols-6">
         {ITEMS.filter((i) => i.tab).map((item) => {
           const { href, label, icon: Icon } = item;
           const active = isActive(href) || ("also" in item && isActive(item.also));
@@ -47,7 +94,10 @@ export function TabBar() {
                   active ? "text-ink" : "text-ink-3",
                 )}
               >
-                <Icon aria-hidden className={clsx("size-6", active && "text-accent")} strokeWidth={active ? 2.2 : 1.7} />
+                <span className="relative">
+                  <Icon aria-hidden className={clsx("size-6", active && "text-accent")} strokeWidth={active ? 2.2 : 1.7} />
+                  {href === "/people" && <Badge count={badge} className="absolute -right-2.5 -top-1" />}
+                </span>
                 {label}
               </Link>
             </li>
@@ -61,6 +111,7 @@ export function TabBar() {
 /** Sidebar on laptops and tablets in landscape. `footer` shows who is signed in. */
 export function SideNav({ footer }: { footer?: ReactNode }) {
   const isActive = useActive();
+  const badge = usePeopleBadge();
   return (
     <nav aria-label="Разделы" className="sticky top-0 hidden h-dvh w-[248px] shrink-0 flex-col border-r border-line bg-page/60 px-4 pb-5 pt-7 lg:flex">
       <Link href="/" className="mb-7 flex items-center gap-2.5 px-3">
@@ -84,6 +135,7 @@ export function SideNav({ footer }: { footer?: ReactNode }) {
             >
               <Icon aria-hidden className={clsx("size-5", active && "text-accent")} strokeWidth={active ? 2.2 : 1.8} />
               {label}
+              {href === "/people" && <Badge count={badge} className="ml-auto" />}
             </Link>
           );
         })}
