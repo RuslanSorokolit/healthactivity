@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { isPhotoAvatar } from "@/lib/photos";
 import Link from "next/link";
 import { Suspense } from "react";
 import clsx from "clsx";
@@ -72,12 +73,17 @@ async function Overview() {
         <Bubbles />
         <div className="relative">
           <div className="flex items-center gap-3">
-            <Avatar id={userId} name={profile.display_name} avatar={profile.avatar} size={52} className="ring-2 ring-white/70" />
+            <Avatar id={userId} name={profile.display_name} avatar={profile.avatar} size={68} level={level.level} eager />
             <div className="min-w-0 flex-1">
               <div className="truncate text-lg font-semibold leading-tight">{profile.display_name}</div>
               <div className="text-sm text-white/85">
                 Уровень {level.level} · {level.title}
               </div>
+              {!isPhotoAvatar(profile.avatar) && (
+                <Link href="/settings#photo" className="mt-1.5 inline-flex rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-semibold">
+                  📸 Добавить своё фото
+                </Link>
+              )}
             </div>
             <div className="text-right">
               <div className="tabular text-2xl font-bold leading-none">{fmt(stats.xp)}</div>
@@ -239,7 +245,7 @@ async function Overview() {
                 {board.slice(0, 3).map((r, i) => (
                   <li key={r.user_id} className={clsx("flex items-center gap-3 rounded-xl px-2 py-1.5", r.is_me && "bg-accent-wash")}>
                     <span className="w-6 text-center text-lg">{["🥇", "🥈", "🥉"][i]}</span>
-                    <Avatar id={r.user_id} name={r.display_name} avatar={r.avatar} size={32} />
+                    <Avatar id={r.user_id} name={r.display_name} avatar={r.avatar} size={36} level={r.level} />
                     <span className="min-w-0 flex-1 truncate text-sm font-medium">{r.is_me ? "Вы" : r.display_name}</span>
                     <Flame days={r.streak} active={r.streak_today} className="text-sm" />
                     <span className="tabular w-14 text-right font-semibold">{fmt(r.points)}</span>

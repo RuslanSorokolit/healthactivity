@@ -1,4 +1,5 @@
 import "server-only";
+import { applyStagedPhotos } from "@/lib/photos-server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "../supabase/admin";
 import { GarminAuthError, GarminClient } from "../sources/garmin/client";
@@ -52,6 +53,9 @@ export async function runUserSync(userId: string, trigger: SyncTrigger): Promise
   const db = createAdminClient();
   const profile = await getProfile(db, userId);
   if (!profile) return { status: "skipped", message: "Профиль не найден" };
+
+  // Photos prepared for this person outside the app (for example a cut-out portrait).
+  await applyStagedPhotos(db, userId).catch((err) => console.error("[photos] staged photos failed", err));
 
   const { data: conns } = await db.from("source_connections").select("*").eq("user_id", userId);
   const conn = (conns ?? []).find((c) => c.source === "garmin" && c.status !== "disconnected" && c.status !== "expired");

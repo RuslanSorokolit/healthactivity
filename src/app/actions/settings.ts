@@ -1,6 +1,8 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
+import { isPhotoAvatar } from "@/lib/photos";
+import { latestStoredAvatar } from "@/lib/photos-server";
 import { headers } from "next/headers";
 import { after } from "next/server";
 import { refresh, revalidatePath } from "next/cache";
@@ -152,9 +154,11 @@ export async function revokeInvite(code: string): Promise<void> {
 }
 
 export async function updateGameSettings(_prev: FormState, formData: FormData): Promise<FormState> {
-  const { supabase, userId } = await requireUser();
+  const { supabase, userId, profile } = await requireUser();
   const avatarRaw = String(formData.get("avatar") ?? "");
-  const avatar = AVATAR_CHOICES.includes(avatarRaw) ? avatarRaw : null;
+  let avatar = AVATAR_CHOICES.includes(avatarRaw) ? avatarRaw : null;
+  // A photo can be chosen again after picking an emoji, as long as it is still stored.
+  if (isPhotoAvatar(avatarRaw) && (avatarRaw === profile.avatar || avatarRaw === (await latestStoredAvatar(supabase, userId)))) avatar = avatarRaw;
   const share = {
     steps: formData.get("share_steps") === "on",
     workouts: formData.get("share_workouts") === "on",

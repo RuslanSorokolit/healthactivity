@@ -2,19 +2,97 @@ import clsx from "clsx";
 import type { ReactNode } from "react";
 import { Lock } from "lucide-react";
 import { avatarColor } from "@/lib/game/labels";
+import { avatarPhotoPath, levelFrame, photoUrl } from "@/lib/photos";
 import { TIER_NAMES, type AwardDef } from "@/lib/game/awards";
 import { fmt } from "@/lib/utils/num";
 import { plural } from "@/lib/utils/dates";
 
-export function Avatar({ id, name, avatar, size = 36, className }: { id: string; name: string; avatar?: string | null; size?: number; className?: string }) {
+/**
+ * A person's photo, emoji or initial in a circle. With `level` it gets a frame that grows with the
+ * level (bronze, silver from 5, gold from 10, a glowing "legend" frame from 20) and a level badge.
+ */
+export function Avatar({
+  id,
+  name,
+  avatar,
+  size = 36,
+  level,
+  badge = true,
+  eager = false,
+  className,
+}: {
+  id: string;
+  name: string;
+  avatar?: string | null;
+  size?: number;
+  level?: number | null;
+  badge?: boolean;
+  eager?: boolean;
+  className?: string;
+}) {
   const initials = name.trim().slice(0, 1).toUpperCase() || "?";
+  const photo = avatarPhotoPath(id, avatar);
+  const frame = level != null && level > 0 ? levelFrame(level) : null;
+  const pad = frame ? Math.max(2, Math.round(size * 0.065)) : 0;
+  const gap = frame ? Math.max(1, Math.round(size * 0.025)) : 0;
+  const inner = size - 2 * pad;
+  const face = (
+    <span
+      className={clsx("inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full font-semibold text-white", !frame && className)}
+      style={{
+        width: inner,
+        height: inner,
+        background: photo || avatar ? "var(--surface-2)" : avatarColor(id),
+        fontSize: avatar && !photo ? inner * 0.55 : inner * 0.42,
+        boxShadow: frame ? `0 0 0 ${gap}px var(--surface)` : undefined,
+      }}
+    >
+      {photo ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={photoUrl(photo)}
+          alt=""
+          width={inner}
+          height={inner}
+          loading={eager ? "eager" : "lazy"}
+          decoding="async"
+          draggable={false}
+          className="size-full object-cover"
+        />
+      ) : (
+        avatar || initials
+      )}
+    </span>
+  );
+  if (!frame) {
+    return (
+      <span aria-hidden className="inline-flex shrink-0">
+        {face}
+      </span>
+    );
+  }
   return (
     <span
       aria-hidden
-      className={clsx("inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white", className)}
-      style={{ width: size, height: size, background: avatar ? "var(--surface-2)" : avatarColor(id), fontSize: avatar ? size * 0.55 : size * 0.42 }}
+      className={clsx("relative inline-flex shrink-0 rounded-full", frame.glow && "animate-frame-glow", className)}
+      style={{ width: size, height: size, padding: pad, background: frame.background }}
     >
-      {avatar || initials}
+      {face}
+      {badge && size >= 40 && (
+        <span
+          className="tabular absolute -bottom-1 -right-1 flex items-center justify-center rounded-full px-1 font-bold leading-none shadow"
+          style={{
+            minWidth: Math.round(size * 0.36),
+            height: Math.round(size * 0.36),
+            fontSize: Math.max(10, Math.round(size * 0.2)),
+            background: frame.badge,
+            color: frame.badgeText,
+            boxShadow: "0 0 0 2px var(--surface)",
+          }}
+        >
+          {level}
+        </span>
+      )}
     </span>
   );
 }

@@ -7,6 +7,8 @@ import { formatDayRu, formatMinutes, plural } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/num";
 import { Avatar, AwardMedal, tierName } from "@/components/game";
 import { ReactionBar } from "./game-client";
+import { RemoveWorkoutPhoto, WorkoutPhotoButton } from "./feed-photo";
+import { photoUrl } from "@/lib/photos";
 
 const WORKOUT_EMOJI: Record<string, string> = {
   run: "🏃", ride: "🚴", walk: "🚶", hike: "🥾", swim: "🏊", strength: "🏋️", hiit: "⚡", mobility: "🧘", cardio: "❤️‍🔥", other: "💪",
@@ -116,7 +118,7 @@ export function FeedList({ items, meId, now, tz }: { items: FeedItem[]; meId: st
         const own = item.user_id === meId;
         return (
           <li key={item.id} className="flex gap-3 py-3">
-            <Avatar id={item.user_id} name={item.author.name} avatar={item.author.avatar} size={40} />
+            <Avatar id={item.user_id} name={item.author.name} avatar={item.author.avatar} size={40} level={item.author.level} badge={false} />
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="truncate text-sm font-semibold">
@@ -134,6 +136,20 @@ export function FeedList({ items, meId, now, tz }: { items: FeedItem[]; meId: st
                   {d.sub && <p className="mt-0.5 text-xs text-ink-2">{d.sub}</p>}
                 </div>
               </div>
+              {item.photo && (
+                <div className="relative mt-2 w-full max-w-sm overflow-hidden rounded-2xl bg-surface-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={photoUrl(item.photo)}
+                    alt={own ? "Ваше фото с тренировки" : `Фото с тренировки: ${item.author.name}`}
+                    loading="lazy"
+                    decoding="async"
+                    className="aspect-[4/5] w-full object-cover"
+                  />
+                  {own && <RemoveWorkoutPhoto eventId={item.id} />}
+                </div>
+              )}
+              {own && item.kind === "workout" && !item.photo && now - Date.parse(item.created_at) < 3 * 86_400_000 && <WorkoutPhotoButton eventId={item.id} shared={item.visibility === "groups"} />}
               {item.visibility === "groups" && <ReactionBar eventId={item.id} reactions={item.reactions} own={own} />}
             </div>
           </li>

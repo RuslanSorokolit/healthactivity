@@ -58,7 +58,8 @@ export interface FeedItem {
   created_at: string;
   visibility: "groups" | "private";
   payload: Record<string, unknown>;
-  author: { name: string; avatar: string | null };
+  photo: string | null;
+  author: Person;
   reactions: Array<{ emoji: string; count: number; mine: boolean; names: string[] }>;
 }
 
@@ -101,15 +102,26 @@ export async function loadBoard(db: SupabaseClient, groupId: string, from: strin
   }));
 }
 
-export async function loadPeople(db: SupabaseClient): Promise<Map<string, { name: string; avatar: string | null }>> {
+export interface Person {
+  name: string;
+  avatar: string | null;
+  level: number;
+}
+
+export async function loadPeople(db: SupabaseClient): Promise<Map<string, Person>> {
   const { data } = await db.rpc("group_people");
-  return new Map(((data ?? []) as Array<{ user_id: string; display_name: string; avatar: string | null }>).map((p) => [p.user_id, { name: p.display_name, avatar: p.avatar }]));
+  return new Map(
+    ((data ?? []) as Array<{ user_id: string; display_name: string; avatar: string | null; level?: number | null }>).map((p) => [
+      p.user_id,
+      { name: p.display_name, avatar: p.avatar, level: Number(p.level ?? 1) },
+    ]),
+  );
 }
 
 /** Feed of my own events and those my group mates share, newest first, with reactions. */
 export async function loadFeed(db: SupabaseClient, userId: string, limit = 30): Promise<FeedItem[]> {
   const [{ data: events }, people] = await Promise.all([
-    db.from("feed_events").select("id, user_id, kind, occurred_on, created_at, visibility, payload").order("created_at", { ascending: false }).limit(limit),
+    db.from("feed_events").select("id, user_id, kind, occurred_on, created_at, visibility, payload, photo").order("created_at", { ascending: false }).limit(limit),
     loadPeople(db),
   ]);
   if (!events?.length) return [];
@@ -132,7 +144,7 @@ export async function loadFeed(db: SupabaseClient, userId: string, limit = 30): 
     }
     return {
       ...(e as Omit<FeedItem, "author" | "reactions">),
-      author: people.get(e.user_id as string) ?? { name: "Участник", avatar: null },
+      author: people.get(e.user_id as string) ?? { name: "Участник", avatar: null, level: 1 },
       reactions: [...grouped.values()],
     };
   });

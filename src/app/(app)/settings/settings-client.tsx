@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
+import { Avatar } from "@/components/game";
 import { Check, Copy } from "lucide-react";
 import type { FormState } from "@/app/actions/auth";
 import { connectApple, connectGarmin, createInvite, disconnectApple, disconnectGarmin, revokeInvite, updateAiSettings, updateGameSettings, updateProfile } from "@/app/actions/settings";
@@ -266,13 +267,33 @@ const SHARE_OPTIONS = [
   { key: "sleep", label: "Сон (средняя длительность и рекорды)" },
 ] as const;
 
-export function GameSettingsForm({ avatar, initial, share }: { avatar: string | null; initial: string; share: { steps: boolean; workouts: boolean; sleep: boolean } }) {
+export function GameSettingsForm({
+  userId,
+  avatar,
+  photoAvatar,
+  initial,
+  share,
+}: {
+  userId: string;
+  avatar: string | null;
+  photoAvatar: string | null;
+  initial: string;
+  share: { steps: boolean; workouts: boolean; sleep: boolean };
+}) {
   const [state, action] = useActionState<FormState, FormData>(updateGameSettings, {});
   return (
     <form action={action} className="space-y-4">
       <fieldset>
-        <legend className="mb-1.5 text-sm text-ink-2">Аватар в рейтинге и ленте</legend>
+        <legend className="mb-1.5 text-sm text-ink-2">{photoAvatar ? "Что показывать вместо фото, если хочется" : "Или выберите значок"}</legend>
         <div className="flex flex-wrap gap-1.5">
+          {photoAvatar && (
+            <label className="cursor-pointer" title="Моё фото">
+              <input type="radio" name="avatar" value={photoAvatar} defaultChecked={avatar === photoAvatar} className="peer sr-only" />
+              <span className="flex size-10 overflow-hidden rounded-full border border-line peer-checked:ring-2 peer-checked:ring-accent peer-checked:ring-offset-2 peer-checked:ring-offset-surface peer-focus-visible:ring-2">
+                <Avatar id={userId} name={initial} avatar={photoAvatar} size={40} />
+              </span>
+            </label>
+          )}
           <label className="cursor-pointer">
             <input type="radio" name="avatar" value="" defaultChecked={!avatar} className="peer sr-only" />
             <span className="flex size-10 items-center justify-center rounded-full border border-line bg-accent text-base font-semibold text-white peer-checked:ring-2 peer-checked:ring-accent peer-checked:ring-offset-2 peer-checked:ring-offset-surface">

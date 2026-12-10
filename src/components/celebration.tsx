@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { markCelebrated } from "@/app/actions/game";
-import { AwardMedal, Bubbles, GAME_GRADIENT, tierName } from "./game";
+import { isPhotoAvatar, levelFrame } from "@/lib/photos";
+import { Avatar, AwardMedal, Bubbles, GAME_GRADIENT, tierName } from "./game";
 
 export interface CelebrationAward {
   code: string;
@@ -12,6 +13,9 @@ export interface CelebrationAward {
   tiers: number[];
   what: string;
 }
+
+/** Levels where the photo frame changes. */
+const LEVEL_UPGRADES = new Set([5, 10, 20]);
 
 const COLORS = ["#257de0", "#f47230", "#0aac23", "#e7a90d", "#a855f7", "#e11d74", "#06b6d4"];
 
@@ -74,7 +78,17 @@ function Confetti() {
 }
 
 /** Shown once after new awards or a new level; closing marks them as seen. */
-export function Celebration({ awards, level, levelTitle }: { awards: CelebrationAward[]; level: number | null; levelTitle: string | null }) {
+export function Celebration({
+  awards,
+  level,
+  levelTitle,
+  me,
+}: {
+  awards: CelebrationAward[];
+  level: number | null;
+  levelTitle: string | null;
+  me?: { id: string; name: string; avatar: string | null };
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(true);
   const [pending, start] = useTransition();
@@ -115,14 +129,19 @@ export function Celebration({ awards, level, levelTitle }: { awards: Celebration
           <p className="relative mt-1 text-sm text-white/85">{level && !awards.length ? "Новое звание за ваши старания" : "Так держать!"}</p>
           {level && (
             <div className="animate-pop-in relative mt-5 flex flex-col items-center">
-              <span className="relative flex size-24 items-center justify-center rounded-full bg-white/20 text-5xl ring-4 ring-white/70">
-                ⭐
-                <span className="absolute -bottom-2 rounded-full bg-white px-2.5 py-0.5 text-sm font-bold text-xp">{level}</span>
-              </span>
+              {me && isPhotoAvatar(me.avatar) ? (
+                <Avatar id={me.id} name={me.name} avatar={me.avatar} size={112} level={level} eager />
+              ) : (
+                <span className="relative flex size-24 items-center justify-center rounded-full bg-white/20 text-5xl ring-4 ring-white/70">
+                  ⭐
+                  <span className="absolute -bottom-2 rounded-full bg-white px-2.5 py-0.5 text-sm font-bold text-xp">{level}</span>
+                </span>
+              )}
               <p className="mt-4 text-[15px]">
                 Уровень <b>{level}</b>
                 {levelTitle && <> · звание «{levelTitle}»</>}
               </p>
+              {LEVEL_UPGRADES.has(level) && <p className="mt-1 text-sm font-semibold">Новая рамка для фото: {levelFrame(level).name.toLowerCase()}!</p>}
             </div>
           )}
         </div>

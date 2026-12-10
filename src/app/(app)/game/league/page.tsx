@@ -197,9 +197,9 @@ async function League({ searchParams }: { searchParams: PageProps<"/game/league"
 }
 
 const PODIUM = [
-  { place: 2, medal: "🥈", height: 60, avatar: 44 },
-  { place: 1, medal: "🥇", height: 84, avatar: 56 },
-  { place: 3, medal: "🥉", height: 44, avatar: 44 },
+  { place: 2, medal: "🥈", height: 60, avatar: 54 },
+  { place: 1, medal: "🥇", height: 84, avatar: 68 },
+  { place: 3, medal: "🥉", height: 44, avatar: 54 },
 ] as const;
 
 /** Top three on a podium: 2nd | 1st | 3rd. */
@@ -218,7 +218,7 @@ function Podium({ rows }: { rows: BoardRow[] }) {
                   👑
                 </span>
               )}
-              <Avatar id={r.user_id} name={r.display_name} avatar={r.avatar} size={p.avatar} className="ring-2 ring-white/80" />
+              <Avatar id={r.user_id} name={r.display_name} avatar={r.avatar} size={p.avatar} level={r.level} eager />
               <span className="mt-1 max-w-full truncate text-sm font-semibold">{r.is_me ? "Вы" : r.display_name}</span>
               <span className="tabular text-xs text-white/85">
                 {fmt(r.points)} {pointsWord(r.points)}
@@ -248,7 +248,7 @@ function BoardItem({ row: r, rank, elapsed, leader }: { row: BoardRow; rank: num
     <li className={clsx("rounded-xl border p-3", r.is_me ? "border-accent/40 bg-accent-wash" : "border-line")}>
       <div className="flex items-center gap-3">
         <span className="w-7 text-center text-lg font-semibold tabular">{rank <= 3 ? ["🥇", "🥈", "🥉"][rank - 1] : rank}</span>
-        <Avatar id={r.user_id} name={r.display_name} avatar={r.avatar} size={40} />
+        <Avatar id={r.user_id} name={r.display_name} avatar={r.avatar} size={44} level={r.level} badge={false} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate font-medium">{r.is_me ? `${r.display_name} (вы)` : r.display_name}</span>

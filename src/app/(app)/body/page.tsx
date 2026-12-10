@@ -8,6 +8,8 @@ import { round } from "@/lib/utils/num";
 import { Card, PageHeader, PageSkeleton, Stat } from "@/components/ui";
 import { LineBandChart } from "@/components/charts";
 import { ClearGoalButton, DeleteWeightButton, GoalForm, WeightForm } from "./body-client";
+import { ProgressPhotos, type ProgressPhoto } from "./progress-photos";
+import { photoUrl } from "@/lib/photos";
 
 export const metadata: Metadata = { title: "Вес" };
 
@@ -28,10 +30,17 @@ const signed = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(rou
 async function Body() {
   const { supabase, userId, today, profile } = await requireUser();
   const from = addDays(today, -179);
-  const [points, goalRes] = await Promise.all([
+  const [points, goalRes, photosRes] = await Promise.all([
     loadWeights(supabase, userId, from, today),
     supabase.from("goals").select("target_value, start_value, start_date, target_date, rate_per_week").eq("user_id", userId).eq("kind", "weight").eq("active", true).maybeSingle(),
+    supabase.from("body_photos").select("id, taken_on, path, weight_kg").eq("user_id", userId).order("taken_on").order("created_at").limit(200),
   ]);
+  const photos: ProgressPhoto[] = (photosRes.data ?? []).map((p) => ({
+    id: p.id,
+    url: photoUrl(p.path),
+    taken_on: p.taken_on,
+    weight_kg: p.weight_kg != null ? Number(p.weight_kg) : null,
+  }));
   const daily = dailyWeights(points);
   const latest = daily.at(-1) ?? null;
   const trend = weeklyTrend(daily, today);
@@ -85,6 +94,10 @@ async function Body() {
           )}
         </Card>
       )}
+
+      <Card title="Фото «до и после» 📸" action={<span className="text-xs text-ink-3">видите только вы</span>}>
+        <ProgressPhotos photos={photos} today={today} />
+      </Card>
 
       <Card title="Цель" action={goal ? <ClearGoalButton /> : undefined}>
         {goal && latest && (

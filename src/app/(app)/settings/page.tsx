@@ -13,6 +13,9 @@ import { AiForm, DisconnectGarmin, GameSettingsForm, GarminForm, InviteForm, Pro
 import { shareOf } from "@/lib/game/engine";
 import { Bubbles, GAME_GRADIENT } from "@/components/game";
 import { AppleCard } from "./apple-card";
+import { AvatarPhotoPicker } from "@/components/photo-picker";
+import { isPhotoAvatar } from "@/lib/photos";
+import { latestStoredAvatar } from "@/lib/photos-server";
 
 export const metadata: Metadata = { title: "Настройки" };
 // Connecting Garmin starts a 90-day backfill in the background.
@@ -48,14 +51,17 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
   const sp = await searchParams;
   const since30 = new Date(nowMs() - 30 * 86_400_000).toISOString();
   const since24 = nowMs() - 24 * 3600_000;
-  const [connRes, runRes, usageRes, appleRes, pushRes, groupsRes] = await Promise.all([
+  const [connRes, runRes, usageRes, appleRes, pushRes, groupsRes, statsRes, storedPhoto] = await Promise.all([
     supabase.from("source_connections").select("status, last_success_at, last_error, key_expires_on, backfilled_from").eq("user_id", userId).eq("source", "garmin").maybeSingle(),
     supabase.from("sync_runs").select("status, trigger, started_at, finished_at, error, stats").eq("user_id", userId).eq("source", "garmin").order("started_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("ai_usage").select("cost_usd, created_at").eq("user_id", userId).gte("created_at", since30),
     supabase.from("source_connections").select("status, last_success_at, last_error").eq("user_id", userId).eq("source", "apple_health").maybeSingle(),
     supabase.from("sync_runs").select("stats").eq("user_id", userId).eq("source", "apple_health").eq("trigger", "push").order("started_at", { ascending: false }).limit(1).maybeSingle(),
     sp.welcome ? supabase.from("groups").select("name, emoji").limit(1) : Promise.resolve({ data: [] as Array<{ name: string; emoji: string }> }),
+    supabase.from("player_stats").select("level").eq("user_id", userId).maybeSingle(),
+    isPhotoAvatar(profile.avatar) ? Promise.resolve(profile.avatar ?? null) : latestStoredAvatar(supabase, userId),
   ]);
+  const level = Number(statsRes.data?.level ?? 1);
   const conn = connRes.data;
   const apple = appleRes.data;
   const appleConnected = Boolean(apple && apple.status !== "disconnected");
@@ -92,13 +98,16 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
                 Вы уже в группе {(groupsRes.data ?? [])[0].emoji} «{(groupsRes.data ?? [])[0].name}».
               </p>
             )}
-            <p className="mt-2 text-sm text-white/90">Остался один шаг: подключите часы ниже. Apple Watch или Garmin, подойдут любые из них.</p>
+            <p className="mt-2 text-sm text-white/90">Остался один шаг: подключите часы ниже. Apple Watch или Garmin, подойдут любые из них. А ещё добавьте своё фото, чтобы друзья видели вас в рейтинге.</p>
             <div className="mt-3 flex flex-wrap gap-2">
               <a href="#apple" className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-accent-ink">
                 У меня Apple Watch
               </a>
               <a href="#garmin" className="rounded-full bg-white/20 px-3 py-1.5 text-sm font-semibold">
                 У меня Garmin
+              </a>
+              <a href="#photo" className="rounded-full bg-white/20 px-3 py-1.5 text-sm font-semibold">
+                📸 Моё фото
               </a>
             </div>
           </div>
@@ -178,8 +187,12 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
         <ProfileForm profile={profile} timezones={timezones} />
       </Card>
 
-      <Card title="Игра и приватность">
+      <Card title="Фото и приватность" className="scroll-mt-4">
+        <AvatarPhotoPicker userId={userId} name={profile.display_name} avatar={profile.avatar ?? null} level={level} />
+        <div className="my-4 border-t border-line" />
         <GameSettingsForm
+          userId={userId}
+          photoAvatar={storedPhoto}
           avatar={profile.avatar ?? null}
           initial={profile.display_name.slice(0, 1).toUpperCase() || "?"}
           share={shareOf(profile.share)}
