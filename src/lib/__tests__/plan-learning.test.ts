@@ -208,6 +208,7 @@ describe("patterns", () => {
     caffeine_late: null,
     morning_light: null,
     breath: null,
+    alcohol: null,
     ...over,
   });
 

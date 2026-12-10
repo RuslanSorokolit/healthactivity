@@ -13,6 +13,7 @@ import { generateDailyRecommendation } from "../ai/recommendation";
 import { describeAiError, hasAiKey } from "../ai/client";
 import type { AiSettings } from "../ai/models";
 import { settleForUser } from "../challenges/server";
+import { alcoholForPrompt, type DrinkRow } from "../alcohol/rules";
 import { updateGame } from "../game/engine";
 import { brainForPrompt, loadBrain } from "../brain/context";
 import { loadAdviceContext } from "../learning/context";
@@ -338,6 +339,13 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
 
   // The personal plan and what the app has learned from past advice.
   const advice = await loadAdviceContext(db, userId, today, activities180);
+  // Private alcohol log: last evening and the week (never blocks the advice).
+  const alcohol = await db
+    .from("alcohol_drinks")
+    .select("date, drank_at, kind, volume_ml, abv, count, std_drinks, kcal")
+    .eq("user_id", userId)
+    .gte("date", addDays(today, -13))
+    .then(({ data }) => alcoholForPrompt((data ?? []) as DrinkRow[], today, profile.timezone), () => null);
   // Brain: state, focus windows, reaction tests, focus sessions (never blocks the advice).
   const brain = await loadBrain(db, userId, { today, timezone: profile.timezone, days, nowMs: Date.now() })
     .then((b) => brainForPrompt(b, today))
@@ -377,6 +385,7 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
     plan: advice.plan,
     learning: advice.learning,
     brain,
+    alcohol,
   });
 
   const { content, model } = await generateDailyRecommendation({

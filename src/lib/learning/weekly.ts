@@ -43,7 +43,7 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
   const from = addDays(today, -WINDOW_DAYS);
   const yesterday = addDays(today, -1);
 
-  const [days, activities, weightsRaw, checkinsRes, mealsRes, scoresRes, recsRes, fbRes, plan, insightsRes, testsRes, focusRes] = await Promise.all([
+  const [days, activities, weightsRaw, checkinsRes, mealsRes, scoresRes, recsRes, fbRes, plan, insightsRes, testsRes, focusRes, alcoholRes] = await Promise.all([
     loadDays(db, userId, from, today),
     loadActivities(db, userId, from, today),
     loadWeights(db, userId, addDays(today, -90), today),
@@ -56,6 +56,7 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
     db.from("insights").select("key, status").eq("user_id", userId),
     db.from("brain_tests").select("date, taken_at, device, median_ms").eq("user_id", userId).gte("date", from),
     db.from("focus_sessions").select("date, status, actual_min, rating, local_hour").eq("user_id", userId).gte("date", from),
+    db.from("alcohol_drinks").select("date, std_drinks").eq("user_id", userId).gte("date", from),
   ]);
   const tests = testsRes.data ?? [];
   const focus = (focusRes.data ?? []).map((f) => ({ ...f, local_hour: Number(f.local_hour) }));
@@ -73,6 +74,7 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
     scores: scoresRes.data ?? [],
     brainTests: tests,
     focusSessions: focus,
+    alcohol: (alcoholRes.data ?? []).map((a) => ({ date: a.date as string, std_drinks: Number(a.std_drinks) })),
   });
 
   // 2. Targets.

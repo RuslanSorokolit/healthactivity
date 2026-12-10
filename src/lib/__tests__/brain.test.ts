@@ -114,7 +114,7 @@ describe("brain patterns and points", () => {
   const day = (date: string, over: Partial<LearnDay>): LearnDay => ({
     date, steps: 8000, sleep_min: 420, sleep_score: 75, bedtime_min: 330, hrv: 50, rhr: 60, readiness: 70, stress: 30,
     workout_min: 0, workout_load: 0, workout_hour: null, energy: null, mood: null, focus: null, last_meal_hour: null,
-    reaction_ms: null, focus_min: 0, focus_rating: null, caffeine_late: null, morning_light: null, breath: null,
+    reaction_ms: null, focus_min: 0, focus_rating: null, caffeine_late: null, morning_light: null, breath: null, alcohol: null,
     ...over,
   });
 

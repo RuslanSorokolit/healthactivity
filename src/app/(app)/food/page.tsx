@@ -4,7 +4,7 @@ import type { NutritionTargets } from "@/lib/plan/types";
 import type { Targets } from "@/lib/learning/targets";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Wine } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import type { Recommendation } from "@/lib/ai/recommendation";
 import { addDays, formatDayRu, formatTimeIn, isIsoDate } from "@/lib/utils/dates";
@@ -13,6 +13,8 @@ import { Card, Split, Notice, PageHeader, PageSkeleton } from "@/components/ui";
 import { Spinner } from "@/components/submit-button";
 import { AutoRefresh } from "../today-client";
 import { AddItemForm, AddMealForm, DeleteItemButton, GramsInput, MealActions } from "./food-client";
+import { AlcoholLog, type DrinkItem } from "./alcohol-client";
+import { eveningOf, type DrinkKind } from "@/lib/alcohol/rules";
 
 export const metadata: Metadata = { title: "Еда" };
 // Claude analyses the photo inside the server action.
@@ -57,7 +59,9 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
   const date = isIsoDate(raw) && raw <= today && raw >= addDays(today, -30) ? raw : today;
   const isToday = date === today;
 
-  const [mealsRes, recRes, planRes, learnRes] = await Promise.all([
+  // Drinks after midnight still belong to last night, so today's list may show yesterday's evening.
+  const evening = isToday ? eveningOf(profile.timezone, new Date()) : date;
+  const [mealsRes, recRes, planRes, learnRes, drinksRes] = await Promise.all([
     supabase
       .from("meals")
       .select("id, eaten_at, meal_type, title, note, photo_path, status, ai_comment, ai_confidence, error, kcal, protein_g, fat_g, carbs_g, fiber_g, meal_items(id, name, grams, kcal_per_100g, protein_per_100g, confidence, edited, position)")
@@ -67,7 +71,27 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
     supabase.from("recommendations").select("content").eq("user_id", userId).eq("date", date).eq("kind", "daily").maybeSingle(),
     supabase.from("plans").select("targets").eq("user_id", userId).eq("status", "active").maybeSingle(),
     supabase.from("learning").select("targets").eq("user_id", userId).maybeSingle(),
+    supabase
+      .from("alcohol_drinks")
+      .select("id, date, drank_at, kind, volume_ml, abv, count, std_drinks, kcal")
+      .eq("user_id", userId)
+      .in("date", [...new Set([evening, date])])
+      .order("drank_at", { ascending: true }),
   ]);
+  const drinkRows = (drinksRes.data ?? []) as Array<{ id: string; date: string; drank_at: string; kind: DrinkKind; volume_ml: number; abv: number; count: number; std_drinks: number; kcal: number }>;
+  const drinks: DrinkItem[] = drinkRows
+    .filter((d) => d.date === evening)
+    .map((d) => ({
+      id: d.id,
+      kind: d.kind,
+      volume_ml: Number(d.volume_ml),
+      abv: Number(d.abv),
+      count: Number(d.count),
+      std_drinks: Number(d.std_drinks),
+      kcal: Number(d.kcal),
+      time: formatTimeIn(profile.timezone, d.drank_at),
+    }));
+  const alcoholKcal = drinkRows.filter((d) => d.date === date).reduce((s, d) => s + Number(d.kcal), 0);
   const meals = (mealsRes.data ?? []) as unknown as MealRow[];
   // The day's advice sets the target; without it, the plan's numbers.
   const planNutrition = effectiveNutrition(
@@ -86,7 +110,7 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
 
   const ready = meals.filter((m) => m.status === "ready");
   const total = {
-    kcal: ready.reduce((s, m) => s + Number(m.kcal), 0),
+    kcal: ready.reduce((s, m) => s + Number(m.kcal), 0) + alcoholKcal,
     protein: ready.reduce((s, m) => s + Number(m.protein_g), 0),
     fat: ready.reduce((s, m) => s + Number(m.fat_g), 0),
     carbs: ready.reduce((s, m) => s + Number(m.carbs_g), 0),
@@ -118,6 +142,7 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
           <div className="space-y-3">
             <Meter label="Калории" value={total.kcal} target={target?.kcal_target} unit="ккал" color="var(--m-food)" />
             <Meter label="Белок" value={total.protein} target={target?.protein_g} unit="г" color="var(--m-hrv)" />
+            {alcoholKcal > 0 && <p className="-mt-1 text-xs text-ink-2">в том числе алкоголь {fmt(alcoholKcal)} ккал</p>}
             <p className="text-sm text-ink-2">
               Жиры {fmt(total.fat)} г · углеводы {fmt(total.carbs)} г
               {planNutrition && <> из {fmt(planNutrition.fat_g)} и {fmt(planNutrition.carbs_g)} г по плану</>}
@@ -137,6 +162,17 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
       >
       <Card title="Добавить еду">
         <AddMealForm date={date} isToday={isToday} />
+      </Card>
+
+      <Card
+        title="Алкоголь"
+        eyebrow={
+          <span className="text-m-train">
+            <Wine aria-hidden className="inline size-3.5" /> {isToday ? (evening === today ? "Сегодня" : "Этот вечер") : formatDayRu(evening)}
+          </span>
+        }
+      >
+        <AlcoholLog logTo={isToday ? "now" : date} yesterday={isToday && evening === today ? addDays(today, -1) : null} drinks={drinks} />
       </Card>
 
       {meals.map((m) => (

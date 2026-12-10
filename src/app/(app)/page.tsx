@@ -1,19 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { Activity, BatteryMedium, BedDouble, Brain, ChevronRight, Dumbbell, Footprints, Heart, Moon, RefreshCw, Salad, Settings, Sparkles, Target, Timer, TriangleAlert, Zap } from "lucide-react";
+import { Wine, Activity, BatteryMedium, BedDouble, Brain, ChevronRight, Dumbbell, Footprints, Heart, Moon, RefreshCw, Salad, Settings, Sparkles, Target, Timer, TriangleAlert, Zap } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { loadDays, type SleepRecord } from "@/lib/data/days";
 import { hasAiKey } from "@/lib/ai/client";
 import { AI_MODELS, isAiModel } from "@/lib/ai/models";
 import type { Recommendation } from "@/lib/ai/recommendation";
 import type { ReadinessComponent } from "@/lib/metrics/readiness";
-import { addDays, formatDayRu, formatMinutes, formatTimeIn, nowMs, plural } from "@/lib/utils/dates";
+import { addDays, formatDayRu, formatMinutes, formatTimeIn, localHour, nowMs, plural } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/num";
 import { Card, IconChip, Notice, PageHeader, PageSkeleton, Split, Stat } from "@/components/ui";
 import { buttonClass } from "@/components/button-class";
 import { SHORTCUT_RUN_URL } from "@/lib/sources/apple/shortcut";
 import { pendingActions } from "@/lib/challenges/server";
+import { portions, portionsWord, recoveryTips } from "@/lib/alcohol/rules";
 import { ReadinessHero, type Vital } from "@/components/readiness";
 import { Avatar, Flame, PointsChip, PointsRing, daysWord, pointsWord } from "@/components/game";
 import { PART_MAX } from "@/lib/game/points";
@@ -46,7 +47,7 @@ const DAY_TYPE: Record<Recommendation["day_type"], string> = {
 
 async function Today() {
   const { supabase, userId, profile, today } = await requireUser();
-  const [connRes, runRes, scoreRes, recRes, days, mealsRes, checkinRes, statsRes, pointsRes, sessionRes, planRes, fbRes, learnRes, focusRes, pushRes, waiting] = await Promise.all([
+  const [connRes, runRes, scoreRes, recRes, days, mealsRes, checkinRes, statsRes, pointsRes, sessionRes, planRes, fbRes, learnRes, focusRes, pushRes, waiting, drinksRes] = await Promise.all([
     supabase.from("source_connections").select("source, status, last_success_at, last_error, key_expires_on").eq("user_id", userId),
     supabase.from("sync_runs").select("status, trigger, started_at").eq("user_id", userId).order("started_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("daily_scores").select("readiness, calibrating, components, load").eq("user_id", userId).eq("date", today).maybeSingle(),
@@ -63,7 +64,14 @@ async function Today() {
     supabase.from("focus_sessions").select("id").eq("user_id", userId).eq("status", "running").maybeSingle(),
     supabase.from("sync_runs").select("stats").eq("user_id", userId).eq("source", "apple_health").eq("trigger", "push").order("started_at", { ascending: false }).limit(1).maybeSingle(),
     pendingActions(supabase, userId).catch(() => ({ invites: 0, reviews: 0 })),
+    supabase.from("alcohol_drinks").select("std_drinks, kcal, created_at").eq("user_id", userId).eq("date", addDays(today, -1)),
   ]);
+  // The morning after: practical recovery tips (private; shown from 06:00).
+  const lastNight = (drinksRes.data ?? []).reduce(
+    (acc, d) => ({ std: acc.std + Number(d.std_drinks), kcal: acc.kcal + Number(d.kcal), at: d.created_at > acc.at ? d.created_at : acc.at }),
+    { std: 0, kcal: 0, at: "" },
+  );
+  const hangoverTips = localHour(profile.timezone) >= 6 ? recoveryTips(lastNight.std) : [];
 
   const conns = connRes.data ?? [];
   const conn = conns.find((c) => c.source === "garmin" && c.status !== "disconnected") ?? null;
@@ -248,6 +256,34 @@ async function Today() {
           </>
         }
       >
+        {hangoverTips.length > 0 && (
+          <Card
+            title="После вчерашнего вечера"
+            eyebrow={
+              <span className="text-m-train">
+                <Wine aria-hidden className="inline size-3.5" /> Восстановление
+              </span>
+            }
+            action={
+              <span className="tabular shrink-0 text-sm text-ink-2">
+                {portions(lastNight.std)} {portionsWord(lastNight.std)} · {fmt(lastNight.kcal)} ккал
+              </span>
+            }
+          >
+            <ul className="space-y-1.5 text-sm">
+              {hangoverTips.slice(0, 5).map((t) => (
+                <li key={t} className="flex gap-2">
+                  <span aria-hidden className="text-m-train">•</span>
+                  <span>{t}</span>
+                </li>
+              ))}
+            </ul>
+            {rec?.created_at && lastNight.at > rec.created_at && (
+              <p className="mt-2 text-xs text-ink-3">Совет ниже составлен до этой записи. Нажмите в нём «Пересоставить», чтобы он учёл вчерашний вечер.</p>
+            )}
+          </Card>
+        )}
+
         {/* Recommendation */}
         {content ? (
           <section className="card rounded-3xl p-4 sm:p-5 lg:p-6">

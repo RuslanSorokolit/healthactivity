@@ -53,6 +53,8 @@ export interface SnapshotInput {
   learning?: unknown;
   /** Brain state, the day's focus windows, reaction tests and focus sessions. */
   brain?: unknown;
+  /** Private alcohol log: last evening and the week (null when nothing logged lately). */
+  alcohol?: unknown;
 }
 
 const r0 = (v: number | null | undefined) => (v == null ? null : Math.round(v));
@@ -218,5 +220,6 @@ export function buildSnapshot(input: SnapshotInput) {
     plan: input.plan ?? null,
     learning: input.learning ?? null,
     brain: input.brain ?? null,
+    alcohol: input.alcohol ?? null,
   };
 }

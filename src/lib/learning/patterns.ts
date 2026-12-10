@@ -38,6 +38,8 @@ export interface LearnDay {
   caffeine_late: boolean | null;
   morning_light: boolean | null;
   breath: boolean | null;
+  /** Standard drinks that evening (null when the person does not log alcohol at all). */
+  alcohol: number | null;
 }
 
 export interface LearnInput {
@@ -50,6 +52,8 @@ export interface LearnInput {
   scores: Array<{ date: string; readiness: number | null }>;
   brainTests?: Array<{ date: string; taken_at: string; device: string; median_ms: number }>;
   focusSessions?: Array<{ date: string; status: string; actual_min: number | null; rating: number | null }>;
+  /** Private alcohol log rows (evening date, standard drinks). */
+  alcohol?: Array<{ date: string; std_drinks: number }>;
 }
 
 const habit = (habits: unknown, key: string): boolean | null => {
@@ -95,6 +99,10 @@ export function buildLearnDays(input: LearnInput): LearnDay[] {
     if (f.rating != null) e.ratings.push(f.rating);
     focusBy.set(f.date, e);
   }
+  // Someone who logs alcohol at all is taken as sober on the evenings without entries.
+  const drinks = new Map<string, number>();
+  for (const a of input.alcohol ?? []) drinks.set(a.date, (drinks.get(a.date) ?? 0) + Number(a.std_drinks));
+  const logsAlcohol = drinks.size > 0;
   return input.dates.map((date) => {
     const d = dayBy.get(date);
     const acts = input.activities.filter((a) => a.local_date === date && (a.duration_s ?? 0) >= 600);
@@ -124,6 +132,7 @@ export function buildLearnDays(input: LearnInput): LearnDay[] {
       caffeine_late: habit(c?.habits, "caffeine_late"),
       morning_light: habit(c?.habits, "morning_light"),
       breath: habit(c?.habits, "breath"),
+      alcohol: logsAlcohol ? round(drinks.get(date) ?? 0, 1) : null,
     };
   });
 }
@@ -425,6 +434,39 @@ export function findPatterns(daysIn: LearnDay[], stepGoal: number): FoundInsight
         `После дней, когда вы утром были на дневном свету, ${sleepVal(c.meanA, unit)}, в остальные — ${sleepVal(c.meanB, unit)}.`,
         c,
         { unit },
+      );
+    }
+  }
+
+  // 14. Alcohol (2+ standard drinks against a sober evening) → the night and the morning after.
+  {
+    const split = (d: LearnDay) => (d.alcohol == null ? null : d.alcohol >= 2 ? true : d.alcohol === 0 ? false : null);
+    const pairs = (v: (d: LearnDay) => number | null) => daysIn.map((d): [boolean | null, number | null] => [split(d), v(d)]);
+    const hrv = compareGroups(pairs((d) => next(d)?.hrv ?? null), { minAbs: 3, minEach: 3 });
+    if (hrv && hrv.diff < 0) {
+      push(
+        "alcohol_hrv",
+        "Алкоголь снижает восстановление",
+        `Утром после вечеров с алкоголем (2+ порции) ваш HRV в среднем ${n0(hrv.meanA)} мс, после вечеров без него — ${n0(hrv.meanB)} мс.`,
+        hrv,
+      );
+    }
+    const sleep = compareGroups(pairs((d) => next(d)?.sleep_score ?? null), { minAbs: 5, minEach: 3 });
+    if (sleep && sleep.diff < 0) {
+      push(
+        "alcohol_sleep",
+        "После алкоголя сон хуже",
+        `В ночи после алкоголя оценка сна в среднем ${n0(sleep.meanA)}, в трезвые ночи — ${n0(sleep.meanB)}, даже если спите столько же.`,
+        sleep,
+      );
+    }
+    const rhr = compareGroups(pairs((d) => next(d)?.rhr ?? null), { minAbs: 3, minEach: 3 });
+    if (rhr && rhr.diff > 0) {
+      push(
+        "alcohol_rhr",
+        "После алкоголя пульс покоя выше",
+        `Утром после вечеров с алкоголем пульс покоя в среднем ${n0(rhr.meanA)}, после трезвых — ${n0(rhr.meanB)} уд/мин. Сердце дольше восстанавливается.`,
+        rhr,
       );
     }
   }
