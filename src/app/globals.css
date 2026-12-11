@@ -140,6 +140,26 @@ body::before {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-wash);
 }
+/* iPhone draws date and time fields its own way: it overrides their width (they stick out of
+   the card), centers the text and lets an empty one collapse. Plain appearance makes them fit
+   and match the text fields; tapping still opens the iPhone date picker. */
+.field:is([type="date"], [type="time"], [type="datetime-local"], [type="month"]) {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+}
+.field::-webkit-date-and-time-value {
+  margin: 0;
+  min-height: 1.4em;
+  text-align: left;
+}
+.field::-webkit-datetime-edit,
+.field::-webkit-datetime-edit-fields-wrapper {
+  padding: 0;
+}
 
 .tabular {
   font-variant-numeric: tabular-nums;

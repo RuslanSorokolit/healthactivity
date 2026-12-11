@@ -137,14 +137,29 @@ export function compositionChange(points: CompositionPoint[], today: string, day
 /** The scale's own reading (with the full analysis) beats a copy that went through another app. */
 const richness = (p: { source: string; body_fat_pct: number | null }) => (p.source === "xiaomi" ? 2 : 0) + (p.body_fat_pct != null ? 1 : 0);
 
+/** Two readings from one device or app this close together: the later corrects the earlier. */
+const CORRECTION_MS = 10 * 60_000;
+
 /**
  * Hides the same weighing arriving twice (the scale app also writes it to Apple Health or Garmin):
- * within 15 minutes and 0.3 kg, the reading with the scale analysis wins.
+ * within 15 minutes and 0.3 kg, the reading with the scale analysis wins. Within 10 minutes from
+ * the same source, the later reading replaces the earlier: a typo fixed in Garmin Connect
+ * (88 kg, then 94 kg a minute later) or stepping on the scale again. Entries made in this app
+ * stay, since the person can delete them.
  */
 export function dedupeWeighings<T extends { source: string; measured_at: string; weight_kg: number; body_fat_pct: number | null }>(points: T[]): T[] {
   const sorted = [...points].sort((a, b) => a.measured_at.localeCompare(b.measured_at));
   const keep: T[] = [];
   for (const p of sorted) {
+    let fixed = -1;
+    for (let i = keep.length - 1; i >= 0 && fixed < 0; i--) {
+      const k = keep[i];
+      if (p.source !== "manual" && k.source === p.source && Date.parse(p.measured_at) - Date.parse(k.measured_at) <= CORRECTION_MS) fixed = i;
+    }
+    if (fixed >= 0) {
+      keep[fixed] = p;
+      continue;
+    }
     const twin = keep.findIndex(
       (k) => k.source !== p.source && k.source !== "manual" && p.source !== "manual" && Math.abs(Date.parse(k.measured_at) - Date.parse(p.measured_at)) <= 15 * 60_000 && Math.abs(k.weight_kg - p.weight_kg) <= 0.3,
     );

@@ -220,4 +220,15 @@ describe("body composition helpers", () => {
     const garmin = { source: "garmin", measured_at: "2026-12-10T23:29:50Z", weight_kg: 87.8, body_fat_pct: 22.9 };
     expect(dedupeWeighings([garmin, scale]).map((p) => p.source)).toEqual(["xiaomi"]);
   });
+
+  it("keeps only the corrected reading when one source sends two within minutes", () => {
+    const typo = { source: "garmin", measured_at: "2026-12-10T08:20:18Z", weight_kg: 88, body_fat_pct: null };
+    const fixed = { source: "garmin", measured_at: "2026-12-10T08:21:27Z", weight_kg: 94, body_fat_pct: null };
+    const later = { source: "garmin", measured_at: "2026-12-10T20:00:00Z", weight_kg: 93.4, body_fat_pct: null };
+    expect(dedupeWeighings([typo, fixed, later]).map((p) => p.weight_kg)).toEqual([94, 93.4]);
+    // Two entries made in the app both stay: the person can delete the wrong one.
+    const m1 = { source: "manual", measured_at: "2026-12-10T08:20:00Z", weight_kg: 88, body_fat_pct: null };
+    const m2 = { source: "manual", measured_at: "2026-12-10T08:21:00Z", weight_kg: 94, body_fat_pct: null };
+    expect(dedupeWeighings([m1, m2])).toHaveLength(2);
+  });
 });
