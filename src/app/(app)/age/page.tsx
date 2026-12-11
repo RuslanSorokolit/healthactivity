@@ -11,6 +11,7 @@ import {
   FACTOR_LABEL,
   LEVER_EMOJI,
   MISSING_TEXT,
+  yearsWord,
   YEARS,
   deltaText,
   factorNote,
@@ -21,7 +22,7 @@ import {
   preliminaryText,
   yearsShort,
 } from "@/lib/body-age/texts";
-import { formatDayRu, plural } from "@/lib/utils/dates";
+import { formatDayRu } from "@/lib/utils/dates";
 import { fmt, round } from "@/lib/utils/num";
 import { METRIC_COLORS as M } from "@/lib/metric-colors";
 import { Card, IconChip, PageHeader, PageSkeleton, Split } from "@/components/ui";
@@ -77,7 +78,7 @@ async function BodyAge() {
             {state.missing.map((m) => (
               <li key={m} className="flex gap-2">
                 <span aria-hidden className="text-accent-ink">•</span>
-                <span>{MISSING_TEXT[m]}</span>
+                <span>{m === "body" && data.profile.height_cm ? "вес" : MISSING_TEXT[m]}</span>
               </li>
             ))}
           </ul>
@@ -142,7 +143,7 @@ async function BodyAge() {
                           <div className="flex items-start justify-between gap-2">
                             <p className="font-semibold leading-snug">{leverTitle(l)}</p>
                             <span className="tabular shrink-0 rounded-full bg-accent-wash px-2 py-0.5 text-sm font-bold text-accent-ink">
-                              −{fmt(l.gain, 1)} {plural(Math.ceil(l.gain), ["год", "года", "лет"])}
+                              −{fmt(l.gain, 1)} {yearsWord(l.gain)}
                             </span>
                           </div>
                           <p className="mt-0.5 text-sm leading-relaxed text-ink-2">{leverText(l, measured)}</p>
@@ -317,7 +318,7 @@ async function BodyAge() {
                 reference={round(r.chronological, 1)}
                 referenceLabel={`паспорт ${passport}`}
               />
-              <p className="mt-2 text-xs text-ink-2">Каждая точка — оценка по 28 дням до этой даты. Тонкая полоса — точность оценки.</p>
+              <p className="mt-2 text-xs text-ink-2">Каждая точка — оценка по 28 дням до этой даты. Тёмная полоса вокруг линии — точность оценки.</p>
             </>
           ) : (
             <p className="text-sm text-ink-2">

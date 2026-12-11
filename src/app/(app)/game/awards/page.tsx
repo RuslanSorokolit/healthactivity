@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { requireUser } from "@/lib/auth";
+import { readBodyAgeCache } from "@/lib/body-age/cache";
 import { AWARD_BY_CODE, AWARDS, TIER_NAMES, evaluateAwards, type AwardCategory, type AwardDef } from "@/lib/game/awards";
 import { loadChallengeOutcomes } from "@/lib/challenges/outcomes";
 import { CHALLENGE_XP } from "@/lib/game/challenge-rewards";
@@ -33,7 +34,7 @@ const CATEGORIES: Array<{ key: AwardCategory; title: string }> = [
   { key: "workouts", title: "Тренировки" },
   { key: "sleep", title: "Сон" },
   { key: "food", title: "Питание" },
-  { key: "body", title: "Вес" },
+  { key: "body", title: "Вес и возраст тела" },
   { key: "brain", title: "Голова и фокус" },
   { key: "challenges", title: "Вызовы" },
 ];
@@ -53,12 +54,13 @@ const RULES: Array<[string, string]> = [
 
 async function Awards() {
   const { supabase, userId, today, profile } = await requireUser();
-  const [stats, { data: earnedRows }, { data: points }, { data: goal }, challenges] = await Promise.all([
+  const [stats, { data: earnedRows }, { data: points }, { data: goal }, challenges, { data: learning }] = await Promise.all([
     loadStats(supabase, userId),
     supabase.from("achievements").select("code, tier, earned_on").eq("user_id", userId),
     supabase.from("daily_points").select("date, points, goal, facts").eq("user_id", userId).lte("date", today).order("date"),
     supabase.from("goals").select("target_value, start_value").eq("user_id", userId).eq("kind", "weight").eq("active", true).maybeSingle(),
     loadChallengeOutcomes(supabase, userId, profile.timezone).catch(() => []),
+    supabase.from("learning").select("stats").eq("user_id", userId).maybeSingle(),
   ]);
   if (!stats) return <GameBootstrap />;
 
@@ -70,6 +72,7 @@ async function Awards() {
     streakRun: streak.runByDate,
     weightGoal: goal ? { target: Number(goal.target_value), start: goal.start_value != null ? Number(goal.start_value) : null } : null,
     challenges,
+    bodyAge: readBodyAgeCache((learning as { stats?: unknown } | null)?.stats),
   });
   const earned = new Map<string, { tier: number; date: string }>();
   for (const e of earnedRows ?? []) {
@@ -173,7 +176,7 @@ async function Awards() {
                             <div className="h-full rounded-full" style={{ width: `${Math.max(frac > 0 ? 4 : 0, frac * 100)}%`, background: tierColor(tier + 1, p.def.tiers.length) }} />
                           </div>
                           <span className="tabular shrink-0 text-[11px] text-ink-3">
-                            {fmt(Math.min(p.value, next), p.def.code === "distance" || p.def.code === "weight_loss" || p.def.code === "deep_work" ? 1 : 0)} / {fmt(next)}
+                            {fmt(Math.min(p.value, next), p.def.code === "distance" || p.def.code === "weight_loss" || p.def.code === "deep_work" || p.def.code === "body_younger" || p.def.code === "body_gain" ? 1 : 0)} / {fmt(next)}
                           </span>
                         </div>
                       )}

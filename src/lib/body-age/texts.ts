@@ -7,6 +7,12 @@ import type { BodyAgeResult, FactorKey, Lever, LeverKey, Missing, Sex } from "./
 
 export const YEARS = (n: number) => plural(Math.abs(Math.round(n)), ["год", "года", "лет"]);
 
+/** Word after a number shown with one decimal: «0,7 года», «1 год», «5 лет». */
+export function yearsWord(v: number): string {
+  const r = Math.round(Math.abs(v) * 10) / 10;
+  return Number.isInteger(r) ? plural(r, ["год", "года", "лет"]) : "года";
+}
+
 /** «+1,2 г.» / «−0,6 г.» for factor rows. */
 export function yearsShort(v: number): string {
   if (Math.abs(v) < 0.05) return "0";
@@ -69,7 +75,7 @@ export function factorNote(key: FactorKey, r: BodyAgeResult, sex: Sex): string {
       const who = sex === "male" ? "мужчин" : "женщин";
       const fa = Math.round(r.vo2.fitnessAge);
       const like = fa <= 20 ? "выше, чем у среднего 20-летнего" : `как в среднем у ${fa}-летних`;
-      const base = `Среднее у здоровых ${who} ${ageNow} лет — ${fmt(r.vo2.reference, 1)}; у вас ${like}. Это главный фактор долголетия.`;
+      const base = `Среднее у здоровых ${who} ${ageNow} лет — ${fmt(r.vo2.reference, 1)} (строгая норвежская планка HUNT); ваш уровень ${like}. Это главный фактор долголетия.`;
       return r.vo2.method === "measured"
         ? base
         : `${base} Часы VO2max ещё не измерили, поэтому оценка по пульсу, весу и тренировкам (формула NTNU, точность ±5).`;
