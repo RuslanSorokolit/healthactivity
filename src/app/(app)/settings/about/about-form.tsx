@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { useActionState, useRef, useState, useSyncExternalStore, useTransition, type KeyboardEvent, type ReactNode } from "react";
+import { useActionState, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronLeft } from "lucide-react";
 import { dismissAbout, saveAbout } from "@/app/actions/about";
 import type { FormState } from "@/app/actions/auth";
@@ -10,6 +10,8 @@ import { Spinner, SubmitButton } from "@/components/submit-button";
 import { Notice } from "@/components/ui";
 import type { PlanGoal } from "@/lib/plan/types";
 import { GoalPicker } from "@/components/goal-picker";
+import { TimezonePicker } from "@/components/timezone-picker";
+import type { TzOption } from "@/lib/profile/timezones";
 import {
   ACTIVITY_LABELS,
   ACTIVITY_LEVELS,
@@ -52,9 +54,6 @@ const STEP_TITLES: Record<StepKey, string> = {
   watch: "Часы",
   cycle: "Женское здоровье",
 };
-
-const noSubscribe = () => () => {};
-const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || null;
 
 function Label({ children }: { children: ReactNode }) {
   return <span className="mb-1.5 block text-sm text-ink-2">{children}</span>;
@@ -123,7 +122,7 @@ export function AboutForm({
   defaults: AboutDefaults;
   welcome: boolean;
   detectTimezone: boolean;
-  timezones: string[];
+  timezones: TzOption[];
   today: string;
   minPeriodStart: string;
 }) {
@@ -135,11 +134,6 @@ export function AboutForm({
   const [device, setDevice] = useState(defaults.device);
   const [contraception, setContraception] = useState(defaults.contraception);
   const [cycleOff, setCycleOff] = useState(defaults.cycle_off);
-  // A new account starts in the app's default zone: suggest the one this phone or laptop is in.
-  const browserTz = useSyncExternalStore(noSubscribe, browserTimeZone, () => null);
-  const [tzChoice, setTz] = useState<string | null>(null);
-  const tz = tzChoice ?? (detectTimezone && browserTz ? browserTz : defaults.timezone);
-  const tzList = [...new Set([tz, defaults.timezone, ...(browserTz ? [browserTz] : []), ...timezones])];
   const [step, setStep] = useState(0);
   const [nameError, setNameError] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -273,17 +267,12 @@ export function AboutForm({
               </span>
             )}
           </div>
-          <label className="block">
+          <div>
             <Label>Часовой пояс</Label>
-            <select className="field" name="timezone" value={tz} onChange={(e) => setTz(e.target.value)}>
-              {tzList.map((z) => (
-                <option key={z} value={z}>
-                  {z.replace(/_/g, " ")}
-                </option>
-              ))}
-            </select>
+            {/* A new account starts in the app's default zone: start from the one this phone or laptop is in. */}
+            <TimezonePicker options={timezones} initial={defaults.timezone} preferDevice={detectTimezone} />
             <span className="mt-1.5 block text-xs text-ink-3">По нему приложение понимает, где у вас утро, и вовремя готовит совет.</span>
-          </label>
+          </div>
         </div>
 
         {sex === "female" && (
