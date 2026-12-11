@@ -139,6 +139,10 @@ describe("xiaomi scale mapping", () => {
     expect(pickMember(null, members)).toBe("Ruslan");
     expect(pickMember("Liza", members)).toBe("Liza");
     expect(pickMember("Nobody", members)).toBe("Ruslan");
+    // The app user's own profile wins over the most used one, in any alphabet.
+    expect(pickMember(null, members, "Лиза")).toBe("Liza");
+    expect(pickMember(null, members, "Руслан")).toBe("Ruslan");
+    expect(pickMember(null, members, "Andrey")).toBe("Ruslan");
     const rows = toBodyRows(records, "Ruslan", "Asia/Kuala_Lumpur");
     expect(rows).toHaveLength(2);
     // 23:30 UTC on Dec 10 is 7:30 on Dec 11 in Kuala Lumpur.

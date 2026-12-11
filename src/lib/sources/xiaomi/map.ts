@@ -171,13 +171,31 @@ export function mergeMembers(members: ScaleMember[], fresh: ScaleRecord[]): Scal
   return [...by.values()].sort((a, b) => b.count - a.count || b.last - a.last);
 }
 
+const LATIN: Record<string, string> = {
+  а: "a", б: "b", в: "v", г: "g", ґ: "g", д: "d", е: "e", є: "ye", ё: "e", ж: "zh", з: "z", и: "i", і: "i", ї: "yi", й: "y", к: "k", л: "l", м: "m",
+  н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "kh", ц: "ts", ч: "ch", ш: "sh", щ: "sch", ъ: "", ы: "y", ь: "", э: "e", ю: "yu", я: "ya",
+};
+
+/** "Руслан", "ruslan " and "Ruslan" all become "ruslan". */
+export function nameKey(name: string): string {
+  return [...name.toLowerCase()].map((c) => LATIN[c] ?? c).join("").replace(/[^a-z0-9]/g, "");
+}
+
 /**
- * Whose weighings to import: the chosen profile, else the most used one. Null member = all
- * (a scale without profiles).
+ * Whose weighings to import: the chosen profile, else the one named like the person in the app
+ * (a family scale has a profile per person), else the most used one. Null = a scale without profiles.
  */
-export function pickMember(chosen: string | null | undefined, members: ScaleMember[]): string | null {
+export function pickMember(chosen: string | null | undefined, members: ScaleMember[], personName?: string | null): string | null {
   if (chosen != null && members.some((m) => m.name === chosen)) return chosen;
   if (members.length <= 1) return members[0]?.name ?? null;
+  const me = personName ? nameKey(personName) : "";
+  if (me.length >= 3) {
+    const same = members.find((m) => nameKey(m.name) === me) ?? members.find((m) => {
+      const k = nameKey(m.name);
+      return k.length >= 3 && (k.startsWith(me) || me.startsWith(k));
+    });
+    if (same) return same.name;
+  }
   return members[0].name;
 }
 

@@ -44,7 +44,7 @@ export async function pollXiaomiLogin(lp: string): Promise<XiaomiPoll> {
     await admin.from("source_connections").update({ config, last_error: null }).eq("user_id", userId).eq("source", "xiaomi");
     const session = res.session;
     after(async () => {
-      const r = await syncXiaomi(admin, userId, profile.timezone, { session, budgetMs: 240_000, trigger: "connect" });
+      const r = await syncXiaomi(admin, userId, profile.timezone, { session, budgetMs: 240_000, trigger: "connect", personName: profile.display_name });
       if (r?.added) await refreshGame(userId, localDate(profile.timezone)).catch(() => undefined);
     });
     revalidatePath("/", "layout");
@@ -59,7 +59,7 @@ export async function pollXiaomiLogin(lp: string): Promise<XiaomiPoll> {
 export async function syncXiaomiNow(): Promise<{ ok?: string; error?: string }> {
   const { userId, profile } = await requireUser();
   if (!hasAdminKey()) return { error: "Сервер ещё не настроен." };
-  const r = await syncXiaomi(createAdminClient(), userId, profile.timezone, { trigger: "manual" });
+  const r = await syncXiaomi(createAdminClient(), userId, profile.timezone, { trigger: "manual", personName: profile.display_name });
   if (!r) return { error: "Весы не подключены." };
   if (r.status !== "ok") return { error: r.message ?? "Не получилось." };
   if (r.added) await refreshGame(userId, localDate(profile.timezone)).catch(() => undefined);

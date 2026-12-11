@@ -148,7 +148,7 @@ export async function syncXiaomi(
   db: SupabaseClient,
   userId: string,
   timezone: string,
-  opts: { session?: XiaomiSession; budgetMs?: number; trigger?: string } = {},
+  opts: { session?: XiaomiSession; budgetMs?: number; trigger?: string; personName?: string | null } = {},
 ): Promise<XiaomiSyncResult | null> {
   const { data: conn } = await db.from("source_connections").select("id, status, config").eq("user_id", userId).eq("source", "xiaomi").maybeSingle();
   if (!conn || (conn.status !== "active" && conn.status !== "error")) return null;
@@ -229,7 +229,7 @@ export async function syncXiaomi(
     } else {
       members = membersOf(await loadRawRecords(db, userId));
     }
-    const member = pickMember(cfg.member_chosen ? cfg.member : null, members);
+    const member = pickMember(cfg.member_chosen ? cfg.member : null, members, opts.personName);
 
     if (member !== (cfg.member ?? null) && cfg.last_time != null) {
       // The most used profile changed (or appeared): rebuild everything for it.

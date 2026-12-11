@@ -107,7 +107,7 @@ async function syncUser(userId: string, trigger: SyncTrigger): Promise<SyncOutco
   const { data: conns } = await db.from("source_connections").select("*").eq("user_id", userId);
   // Smart scale first (Xiaomi Home), so today's weighing is in before scores and advice.
   const scale = (conns ?? []).find((c) => c.source === "xiaomi" && (c.status === "active" || c.status === "error"));
-  if (scale) await syncXiaomi(db, userId, profile.timezone, { trigger }).catch((err) => console.error("[xiaomi] sync failed", err));
+  if (scale) await syncXiaomi(db, userId, profile.timezone, { trigger, personName: profile.display_name }).catch((err) => console.error("[xiaomi] sync failed", err));
   const conn = (conns ?? []).find((c) => c.source === "garmin" && c.status !== "disconnected" && c.status !== "expired");
   if (!conn) {
     // Apple Health and Health Connect push their data; there is nothing to pull, but scores,
