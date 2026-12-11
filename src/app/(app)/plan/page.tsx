@@ -110,7 +110,7 @@ async function Plan() {
         {header}
         {status}
         {!generating && <PlanIntro aiReady={hasAiKey()} />}
-        {/* On phones these pages have no tab of their own: without a plan this is the way to them. */}
+        {/* On phones these pages sit in «Ещё»; without a plan this is a shorter way to them. */}
         <div className="grid gap-3 sm:grid-cols-2 lg:hidden">
           <QuickLink href="/body" icon={<Scale aria-hidden className="size-5" />} title="Вес и фото «до и после»" text="Записать вес, цель, динамика" />
           <QuickLink href="/focus" icon={<Brain aria-hidden className="size-5" />} title="Фокус и ясность ума" text="Таймер, тест реакции, окна дня" />

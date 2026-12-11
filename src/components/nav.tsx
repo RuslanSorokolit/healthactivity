@@ -2,27 +2,58 @@
 
 import clsx from "clsx";
 import Link from "next/link";
+import { IconChip } from "@/components/ui";
 import { usePathname } from "next/navigation";
-import { useEffect, useSyncExternalStore, type ReactNode } from "react";
-import { Brain, ChartLine, ClipboardList, HeartPulse, Hourglass, Scale, Settings, Sparkles, Trophy, Users, Utensils } from "lucide-react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  Brain,
+  ChartLine,
+  ClipboardList,
+  HeartPulse,
+  Hourglass,
+  LayoutGrid,
+  Scale,
+  Settings,
+  Sparkles,
+  Trophy,
+  Users,
+  Utensils,
+  type LucideIcon,
+} from "lucide-react";
 
-const ITEMS: Array<{ href: string; label: string; icon: typeof HeartPulse; tab: boolean; also?: string[] }> = [
-  // On phones "Фокус" and "Цикл" open from "Сегодня", so that tab lights up there.
-  { href: "/", label: "Сегодня", icon: HeartPulse, tab: true, also: ["/focus", "/cycle"] },
-  // On phones "Вес" opens from the plan (the weight goal card), so "План" lights up there too.
-  { href: "/plan", label: "План", icon: ClipboardList, tab: true, also: ["/body"] },
-  { href: "/focus", label: "Фокус", icon: Brain, tab: false },
-  { href: "/food", label: "Еда", icon: Utensils, tab: true },
-  // "Итоги" and «Возраст тела» open from «Сегодня» and «Тренды» on phones.
-  { href: "/trends", label: "Тренды", icon: ChartLine, tab: true, also: ["/insights", "/age"] },
-  { href: "/insights", label: "Итоги", icon: Sparkles, tab: false },
-  { href: "/age", label: "Возраст тела", icon: Hourglass, tab: false },
-  { href: "/body", label: "Вес", icon: Scale, tab: false },
-  { href: "/game", label: "Прогресс", icon: Trophy, tab: true },
-  { href: "/people", label: "Люди", icon: Users, tab: true },
-  // On phones settings open from the gear on "Сегодня".
-  { href: "/settings", label: "Настройки", icon: Settings, tab: false },
+type Item = {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  /** Where the section sits on phones: its own tab, or in the «Ещё» sheet. */
+  phone: "tab" | "more";
+  /** One line under the name in the «Ещё» sheet. */
+  hint?: string;
+  color?: string;
+  /** Pages without an item of their own that light this item up. */
+  also?: string[];
+};
+
+// Laptop sidebar order. Phones show the "tab" items in the bottom bar plus «Ещё» with the rest.
+const ITEMS: Item[] = [
+  // «Цикл» opens from a card on «Сегодня» and from settings.
+  { href: "/", label: "Сегодня", icon: HeartPulse, phone: "tab", also: ["/cycle"] },
+  { href: "/plan", label: "План", icon: ClipboardList, phone: "tab" },
+  { href: "/focus", label: "Фокус", icon: Brain, phone: "more", hint: "Таймер, тест реакции, энергия", color: "var(--m-focus)" },
+  { href: "/food", label: "Еда", icon: Utensils, phone: "tab" },
+  { href: "/trends", label: "Тренды", icon: ChartLine, phone: "more", hint: "Как меняются сон, пульс и вес", color: "var(--m-hrv)" },
+  { href: "/insights", label: "Итоги", icon: Sparkles, phone: "more", hint: "Итоги недели и как учатся советы", color: "var(--accent)" },
+  { href: "/age", label: "Возраст тела", icon: Hourglass, phone: "more", hint: "Какому возрасту соответствует тело", color: "var(--m-battery)" },
+  { href: "/body", label: "Вес", icon: Scale, phone: "more", hint: "Записать вес, цель, фото «до и после»", color: "var(--m-weight)" },
+  { href: "/game", label: "Прогресс", icon: Trophy, phone: "tab" },
+  { href: "/people", label: "Люди", icon: Users, phone: "tab" },
+  { href: "/settings", label: "Настройки", icon: Settings, phone: "more", hint: "Часы, анкета, уведомления, фото", color: "var(--ink-2)" },
 ];
+
+// The order of the «Ещё» sheet: the most used first.
+const MORE_ORDER = ["/trends", "/body", "/insights", "/age", "/focus", "/settings"];
+const MORE = MORE_ORDER.map((href) => ITEMS.find((i) => i.href === href)!);
+const TABS = ITEMS.filter((i) => i.phone === "tab");
 
 const badge = { value: 0, at: 0, loading: false, listeners: new Set<() => void>() };
 
@@ -74,40 +105,127 @@ function useActive() {
   return (href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
 }
 
-/** Bottom tab bar on phones. */
+/** Bottom tab bar on phones. The last tab, «Ещё», opens the sections that have no tab of their own. */
 export function TabBar() {
+  const path = usePathname();
   const isActive = useActive();
   const badge = usePeopleBadge();
+  // The page the sheet was opened on: going to any other page closes it by itself.
+  const [openOn, setOpenOn] = useState<string | null>(null);
+  const open = openOn === path;
+  const close = () => setOpenOn(null);
+  const inMore = MORE.some((i) => isActive(i.href) || Boolean(i.also?.some(isActive)));
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenOn(null);
+    };
+    document.addEventListener("keydown", onKey);
+    // The page under the sheet should not scroll while it is open.
+    const root = document.documentElement;
+    const before = root.style.overflow;
+    root.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      root.style.overflow = before;
+    };
+  }, [open]);
+
+  const tabClass = (active: boolean) =>
+    clsx("flex min-h-[3.75rem] w-full flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors", active ? "text-ink" : "text-ink-3");
+
   return (
-    <nav
-      aria-label="Разделы"
-      className="glass fixed inset-x-0 bottom-0 z-20 border-t border-line pb-[env(safe-area-inset-bottom)] lg:hidden"
-    >
-      <ul className="mx-auto grid max-w-lg grid-cols-6">
-        {ITEMS.filter((i) => i.tab).map((item) => {
-          const { href, label, icon: Icon } = item;
-          const active = isActive(href) || Boolean(item.also?.some(isActive));
-          return (
-            <li key={href}>
-              <Link
-                href={href}
-                aria-current={active ? "page" : undefined}
-                className={clsx(
-                  "flex min-h-[3.75rem] flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors",
-                  active ? "text-ink" : "text-ink-3",
-                )}
-              >
-                <span className="relative">
-                  <Icon aria-hidden className={clsx("size-6", active && "text-accent")} strokeWidth={active ? 2.2 : 1.7} />
-                  {href === "/people" && <Badge count={badge} className="absolute -right-2.5 -top-1" />}
-                </span>
-                {label}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
+    <>
+      <MoreSheet open={open} onClose={close} isActive={isActive} />
+      <nav
+        aria-label="Разделы"
+        className="glass fixed inset-x-0 bottom-0 z-20 border-t border-line pb-[env(safe-area-inset-bottom)] lg:hidden"
+      >
+        <ul className="mx-auto grid max-w-lg grid-cols-6">
+          {TABS.map((item) => {
+            const { href, label, icon: Icon } = item;
+            const active = !open && (isActive(href) || Boolean(item.also?.some(isActive)));
+            return (
+              <li key={href}>
+                <Link href={href} onClick={close} aria-current={active ? "page" : undefined} className={tabClass(active)}>
+                  <span className="relative">
+                    <Icon aria-hidden className={clsx("size-6", active && "text-accent")} strokeWidth={active ? 2.2 : 1.7} />
+                    {href === "/people" && <Badge count={badge} className="absolute -right-2.5 -top-1" />}
+                  </span>
+                  {label}
+                </Link>
+              </li>
+            );
+          })}
+          <li>
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls="more-sheet"
+              aria-current={!open && inMore ? "page" : undefined}
+              onClick={() => setOpenOn(open ? null : path)}
+              className={tabClass(open || inMore)}
+            >
+              <LayoutGrid aria-hidden className={clsx("size-6", (open || inMore) && "text-accent")} strokeWidth={open || inMore ? 2.2 : 1.7} />
+              Ещё
+            </button>
+          </li>
+        </ul>
+      </nav>
+    </>
+  );
+}
+
+/** «Ещё» on phones: a panel above the tab bar with every section that has no tab. */
+function MoreSheet({ open, onClose, isActive }: { open: boolean; onClose: () => void; isActive: (href: string) => boolean }) {
+  return (
+    <div className={clsx("fixed inset-0 z-[19] lg:hidden", !open && "pointer-events-none")} inert={!open}>
+      <button
+        type="button"
+        aria-label="Закрыть"
+        tabIndex={-1}
+        onClick={onClose}
+        className={clsx("absolute inset-0 bg-black/55 transition-opacity duration-200", open ? "opacity-100" : "opacity-0")}
+      />
+      <div
+        id="more-sheet"
+        role="dialog"
+        aria-label="Другие разделы"
+        className={clsx(
+          "glass absolute inset-x-0 bottom-0 rounded-t-3xl border-t border-line-2 px-4 pb-[calc(env(safe-area-inset-bottom)+4.5rem)] pt-4 transition-[transform,opacity] duration-200 ease-out",
+          open ? "translate-y-0 opacity-100" : "translate-y-8 opacity-0",
+        )}
+      >
+        <p className="mx-auto max-w-lg px-1 text-xs font-bold uppercase tracking-[0.08em] text-ink-3">Другие разделы</p>
+        <ul className="mx-auto mt-3 grid max-w-lg grid-cols-2 gap-2">
+          {MORE.map(({ href, label, icon: Icon, hint, color }) => {
+            const active = isActive(href);
+            return (
+              <li key={href}>
+                <Link
+                  href={href}
+                  onClick={onClose}
+                  aria-current={active ? "page" : undefined}
+                  className={clsx(
+                    "flex h-full flex-col gap-1.5 rounded-2xl border p-3 transition active:scale-[0.98]",
+                    active ? "border-accent/40 bg-accent-wash" : "border-line bg-surface-2",
+                  )}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <IconChip color={color ?? "var(--accent)"}>
+                      <Icon />
+                    </IconChip>
+                    <span className="min-w-0 text-[15px] font-bold leading-tight">{label}</span>
+                  </span>
+                  {hint && <span className="block text-xs leading-snug text-ink-2">{hint}</span>}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </div>
   );
 }
 
