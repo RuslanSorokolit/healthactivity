@@ -3,12 +3,14 @@ import { SideNav, TabBar } from "@/components/nav";
 import { SideProfile } from "@/components/side-profile";
 import { CelebrationLoader } from "@/components/celebration-loader";
 import { ResumeRefresh } from "@/components/app-recovery";
-import { BackdropPreview } from "@/components/backdrop-preview";
+import { Ambient } from "@/components/ambient";
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
-    <div className="relative flex min-h-dvh">
-      <BackdropPreview />
+    <div className="flex min-h-dvh">
+      <Suspense fallback={null}>
+        <Ambient />
+      </Suspense>
       <SideNav
         footer={
           <Suspense fallback={null}>
