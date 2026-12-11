@@ -145,7 +145,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
               </span>
             </p>
             {conn!.last_success_at && <p className="text-ink-2">Последняя загрузка: {formatDayRu(conn!.last_success_at.slice(0, 10))}, {formatTimeIn(profile.timezone, conn!.last_success_at)}</p>}
-            {conn!.key_expires_on && <p className="text-ink-2">Ключ действует до {formatDayRu(conn!.key_expires_on)}</p>}
+            {conn!.key_expires_on && <p className="text-ink-2">Ключ действует до {formatDayRu(conn!.key_expires_on, { year: true })}</p>}
             {run && (
               <p className="text-ink-2">
                 Синхронизация {formatTimeIn(profile.timezone, run.started_at)}: {SYNC_STATUS[run.status] ?? run.status}

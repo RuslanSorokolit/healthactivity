@@ -241,8 +241,8 @@ async function Today() {
                 {t.sleep && <SleepSummary sleep={t.sleep} />}
                 <div className="mt-4 grid grid-cols-3 gap-2">
                   <Stat label="Шаги" value={fmt(t.steps)} hint={stepGoal ? `цель ${fmt(stepGoal)}` : undefined} color="var(--m-steps)" />
-                  <Stat label="Стресс вчера" value={y?.stress_avg ?? "—"} hint={stressLabel(y?.stress_avg)} color="var(--m-stress)" />
-                  <Stat label="Актив. ккал" value={fmt(y?.active_kcal)} hint="вчера" color="var(--m-train)" />
+                  <Stat label="Стресс" value={y?.stress_avg ?? "—"} hint={y?.stress_avg != null ? `${stressLabel(y.stress_avg)} вчера` : "вчера"} color="var(--m-stress)" />
+                  <Stat label="Калории" value={fmt(y?.active_kcal)} hint="активные вчера" color="var(--m-train)" />
                 </div>
               </Card>
             )}

@@ -164,17 +164,6 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
         <AddMealForm date={date} isToday={isToday} />
       </Card>
 
-      <Card
-        title="Алкоголь"
-        eyebrow={
-          <span className="text-m-train">
-            <Wine aria-hidden className="inline size-3.5" /> {isToday ? (evening === today ? "Сегодня" : "Этот вечер") : formatDayRu(evening)}
-          </span>
-        }
-      >
-        <AlcoholLog logTo={isToday ? "now" : date} yesterday={isToday && evening === today ? addDays(today, -1) : null} drinks={drinks} />
-      </Card>
-
       {meals.map((m) => (
         <Card key={m.id}>
           <div className="flex gap-3">
@@ -238,6 +227,17 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
           {m.status !== "analyzing" && <AddItemForm mealId={m.id} />}
         </Card>
       ))}
+
+      <Card
+        title="Алкоголь"
+        eyebrow={
+          <span className="text-m-train">
+            <Wine aria-hidden className="inline size-3.5" /> {isToday ? (evening === today ? "Сегодня" : "Этот вечер") : formatDayRu(evening)}
+          </span>
+        }
+      >
+        <AlcoholLog logTo={isToday ? "now" : date} yesterday={isToday && evening === today ? addDays(today, -1) : null} drinks={drinks} />
+      </Card>
       </Split>
     </div>
   );

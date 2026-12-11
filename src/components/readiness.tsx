@@ -160,18 +160,18 @@ function VitalTile({ vital: v }: { vital: Vital }) {
   const trendColor = v.trendTone ? TONE[v.trendTone].color : "var(--ink-2)";
   return (
     <div className="min-w-0 rounded-2xl border border-line bg-surface-2/80 px-3.5 py-3">
-      <div className="flex items-center gap-2 text-[13px] font-medium text-ink-2">
+      <div className="flex items-center gap-2 text-[13px] font-medium leading-tight text-ink-2">
         <IconChip color={v.color} size="sm">
           <Icon strokeWidth={2.2} />
         </IconChip>
-        <span className="truncate">{v.label}</span>
+        <span className="min-w-0">{v.label}</span>
       </div>
       <div className="mt-2 flex items-baseline gap-1">
         <span className="tabular text-[26px] font-bold leading-none tracking-tight">{v.value}</span>
         {v.unit && <span className="text-[13px] font-medium text-ink-2">{v.unit}</span>}
       </div>
       {v.trend && (
-        <div className="mt-1.5 truncate text-xs font-semibold" style={{ color: trendColor }}>
+        <div className="mt-1.5 text-xs font-semibold leading-snug" style={{ color: trendColor }}>
           {v.trend}
         </div>
       )}

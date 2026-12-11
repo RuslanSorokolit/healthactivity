@@ -118,11 +118,12 @@ export function Celebration({
           close();
         }}
         aria-labelledby="celebration-title"
-        className="m-auto w-[min(92vw,26rem)] overflow-hidden rounded-3xl border border-line bg-surface p-0 text-ink shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-sm"
+        // Never taller than the screen: the awards scroll inside, the button always stays visible.
+        className="m-auto max-h-[calc(100dvh-1.5rem)] w-[min(92vw,26rem)] flex-col overflow-hidden rounded-3xl border border-line bg-surface p-0 text-ink shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-sm open:flex"
       >
         {/* Confetti only for a new level; awards are celebrated more quietly. */}
         {level && <Confetti />}
-        <div className="relative overflow-hidden px-6 pb-6 pt-7 text-center text-white" style={{ background: GAME_GRADIENT }}>
+        <div className="relative shrink-0 overflow-hidden px-6 pb-6 pt-7 text-center text-white" style={{ background: GAME_GRADIENT }}>
           <Bubbles />
           <h2 id="celebration-title" className="relative text-2xl font-bold">
             {heading}
@@ -146,7 +147,7 @@ export function Celebration({
             </div>
           )}
         </div>
-        <div className="flex flex-col items-center px-6 pb-6 text-center">
+        <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto overscroll-contain px-6 text-center">
           {single && (
             <div className="animate-pop-in mt-6 flex flex-col items-center" style={{ animationDelay: level ? "250ms" : undefined }}>
               <AwardMedal def={single} tier={single.tier} size={112} />
@@ -159,7 +160,7 @@ export function Celebration({
           )}
 
           {awards.length > 1 && (
-            <ul className="mt-6 grid max-h-[46vh] w-full grid-cols-3 gap-x-2 gap-y-4 overflow-y-auto py-1">
+            <ul className="mt-6 grid w-full grid-cols-3 gap-x-2 gap-y-4 py-1">
               {awards.map((a, i) => (
                 <li key={`${a.code}${a.tier}`} className="animate-pop-in flex flex-col items-center" style={{ animationDelay: `${i * 70}ms` }}>
                   <AwardMedal def={a} tier={a.tier} size={60} />
@@ -169,12 +170,15 @@ export function Celebration({
               ))}
             </ul>
           )}
-
+        </div>
+        <div className="shrink-0 px-6 pb-6 pt-5 text-center">
           <button
             type="button"
+            // Focus lands on the button, not on the scrolling list (which drew a white frame).
+            autoFocus
             onClick={close}
             disabled={pending}
-            className="mt-7 inline-flex min-h-12 w-full items-center justify-center rounded-2xl text-base font-semibold text-white shadow-lg shadow-accent/25 transition active:scale-[0.98] disabled:opacity-60"
+            className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl text-base font-semibold text-white shadow-lg shadow-accent/25 transition active:scale-[0.98] disabled:opacity-60"
             style={{ background: GAME_GRADIENT }}
           >
             Ура! 🎉

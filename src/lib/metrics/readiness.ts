@@ -195,7 +195,7 @@ export function computeReadiness(
 
 export function readinessLabel(score: number | null): { text: string; tone: "good" | "ok" | "low" | "none" } {
   if (score == null) return { text: "Нет данных", tone: "none" };
-  if (score >= 75) return { text: "Готов к нагрузке", tone: "good" };
+  if (score >= 75) return { text: "Время для нагрузки", tone: "good" };
   if (score >= 55) return { text: "Умеренная нагрузка", tone: "ok" };
   return { text: "День восстановления", tone: "low" };
 }

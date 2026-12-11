@@ -38,7 +38,7 @@ async function origin() {
 async function League({ searchParams }: { searchParams: PageProps<"/game/league">["searchParams"] }) {
   const { supabase, userId, today, profile } = await requireUser();
   const sp = await searchParams;
-  const [groups, feed] = await Promise.all([loadGroups(supabase, userId), loadFeed(supabase, userId, 40)]);
+  const [groups, feed] = await Promise.all([loadGroups(supabase, userId), loadFeed(supabase, userId, 60)]);
   const group = groups.find((g) => g.id === sp.group) ?? groups[0] ?? null;
   const period: Period = sp.period === "last" || sp.period === "month" ? sp.period : "week";
   const showCreate = sp.new === "1" || !group;
@@ -70,6 +70,8 @@ async function League({ searchParams }: { searchParams: PageProps<"/game/league"
     ? "По ссылке можно сразу создать аккаунт и вступить, даже если человек ещё не пользуется приложением."
     : "По этой ссылке вступают те, у кого уже есть аккаунт. Новых людей регистрирует администратор.";
   const isOwner = group?.role === "owner";
+  const memberIds = new Set(members.map((m) => m.user_id));
+  const groupFeed = group && !showCreate ? feed.filter((f) => memberIds.has(f.user_id)).slice(0, 40) : feed.slice(0, 40);
   const link = group ? `${await origin()}/join?code=${group.invite_code}` : "";
   const elapsed = period === "week" ? Math.min(7, Math.round((Date.parse(today) - Date.parse(monday)) / 86_400_000) + 1) : period === "last" ? 7 : 30;
 
@@ -163,8 +165,9 @@ async function League({ searchParams }: { searchParams: PageProps<"/game/league"
         </>
       )}
 
-      <Card title="Лента">
-        <FeedList items={feed} meId={userId} now={now} tz={profile.timezone} />
+      {/* The feed under a group shows only that group's people, so friends' news don't look like family news. */}
+      <Card title={group && !showCreate ? `Лента: ${group.name}` : "Лента"}>
+        <FeedList items={groupFeed} meId={userId} now={now} tz={profile.timezone} />
       </Card>
 
       {group && !showCreate && (
@@ -247,15 +250,16 @@ function BoardItem({ row: r, rank, elapsed, leader }: { row: BoardRow; rank: num
   return (
     <li className={clsx("rounded-xl border p-3", r.is_me ? "border-accent/40 bg-accent-wash" : "border-line")}>
       <div className="flex items-center gap-3">
-        <span className="w-7 text-center text-lg font-semibold tabular">{rank <= 3 ? ["🥇", "🥈", "🥉"][rank - 1] : rank}</span>
+        <span className="w-6 shrink-0 text-center text-lg font-semibold tabular">{rank <= 3 ? ["🥇", "🥈", "🥉"][rank - 1] : rank}</span>
         <Avatar id={r.user_id} name={r.display_name} avatar={r.avatar} size={44} level={r.level} badge={false} />
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="truncate font-medium">{r.is_me ? `${r.display_name} (вы)` : r.display_name}</span>
-            <span className="shrink-0 rounded-full bg-xp/15 px-1.5 text-[11px] font-semibold text-xp">ур. {r.level}</span>
-          </div>
-          <div className="text-xs text-ink-2">
-            норма {r.days_at_norm} из {elapsed} · <Flame days={r.streak} active={r.streak_today} className="font-normal" />
+          <div className="truncate font-medium">{r.is_me ? `${r.display_name} (вы)` : r.display_name}</div>
+          {/* The level sits on the second line, so on small phones the name is not cut to a letter. */}
+          <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-ink-2">
+            <span className="rounded-full bg-xp/15 px-1.5 text-[11px] font-semibold text-xp">ур. {r.level}</span>
+            <span>
+              норма {r.days_at_norm} из {elapsed} · <Flame days={r.streak} active={r.streak_today} className="font-normal" />
+            </span>
           </div>
         </div>
         <div className="text-right">
@@ -263,7 +267,7 @@ function BoardItem({ row: r, rank, elapsed, leader }: { row: BoardRow; rank: num
           <div className="text-[11px] text-ink-3">{pointsWord(r.points)}</div>
         </div>
       </div>
-      <div className="mt-2 pl-10">
+      <div className="mt-2 pl-9">
         <PointsBars values={r.daily} height={22} />
         {(extras.length > 0 || (rank > 1 && gap > 0)) && (
           <p className="mt-1.5 text-xs text-ink-2">

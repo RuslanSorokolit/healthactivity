@@ -92,9 +92,9 @@ const RU_MONTHS = [
 const RU_WEEKDAYS = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"];
 const RU_WEEKDAYS_SHORT = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
 
-export function formatDayRu(iso: string, opts: { weekday?: boolean } = {}): string {
+export function formatDayRu(iso: string, opts: { weekday?: boolean; year?: boolean } = {}): string {
   const d = new Date(`${iso}T00:00:00Z`);
-  const text = `${d.getUTCDate()} ${RU_MONTHS[d.getUTCMonth()]}`;
+  const text = `${d.getUTCDate()} ${RU_MONTHS[d.getUTCMonth()]}${opts.year ? ` ${d.getUTCFullYear()}` : ""}`;
   return opts.weekday ? `${RU_WEEKDAYS[d.getUTCDay()]}, ${text}` : text;
 }
 

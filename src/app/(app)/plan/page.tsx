@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ChevronRight, Footprints, Pencil, Salad, Scale, Sparkles, Target } from "lucide-react";
+import { Brain, ChevronRight, Footprints, Pencil, Salad, Scale, Sparkles, Target } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { hasAiKey } from "@/lib/ai/client";
 import { dailyWeights, loadWeights } from "@/lib/data/days";
@@ -31,6 +31,19 @@ export default function PlanPage() {
     <Suspense fallback={<PageSkeleton />}>
       <Plan />
     </Suspense>
+  );
+}
+
+function QuickLink({ href, icon, title, text }: { href: string; icon: React.ReactNode; title: string; text: string }) {
+  return (
+    <Link href={href} className="card flex items-center gap-3 rounded-2xl p-4 transition active:scale-[0.99]">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-accent">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold">{title}</span>
+        <span className="block text-sm text-ink-2">{text}</span>
+      </span>
+      <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
+    </Link>
   );
 }
 
@@ -97,6 +110,11 @@ async function Plan() {
         {header}
         {status}
         {!generating && <PlanIntro aiReady={hasAiKey()} />}
+        {/* On phones these pages have no tab of their own: without a plan this is the way to them. */}
+        <div className="grid gap-3 sm:grid-cols-2 lg:hidden">
+          <QuickLink href="/body" icon={<Scale aria-hidden className="size-5" />} title="Вес и фото «до и после»" text="Записать вес, цель, динамика" />
+          <QuickLink href="/focus" icon={<Brain aria-hidden className="size-5" />} title="Фокус и голова" text="Таймер, тест реакции, окна дня" />
+        </div>
       </div>
     );
   }

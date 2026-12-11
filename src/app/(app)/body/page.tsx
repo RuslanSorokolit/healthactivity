@@ -104,7 +104,7 @@ async function Body() {
                     <span className="tabular">{shortDateRu(p.date)}</span>
                     <span className="flex-1 font-medium">
                       {kg(p.weight_kg, 2)}
-                      {p.body_fat_pct != null && <span className="ml-2 font-normal text-ink-2">жир {p.body_fat_pct}%</span>}
+                      {p.body_fat_pct != null && <span className="ml-2 font-normal text-ink-2">жир {String(p.body_fat_pct).replace(".", ",")}%</span>}
                       {p.waist_cm != null && <span className="ml-2 font-normal text-ink-2">талия {p.waist_cm} см</span>}
                       {p.source !== "manual" && <span className="ml-2 font-normal text-ink-2">{p.source === "apple_health" ? "Apple" : p.source === "health_connect" ? "Android" : "Garmin"}</span>}
                     </span>

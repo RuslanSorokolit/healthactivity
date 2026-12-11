@@ -123,15 +123,16 @@ export function Notice({ tone = "info", children }: { tone?: "info" | "warn" | "
 export function Stat({ label, value, unit, hint, color }: { label: string; value: ReactNode; unit?: string; hint?: ReactNode; color?: string }) {
   return (
     <div className="min-w-0 rounded-2xl border border-line bg-surface-2 px-3.5 py-3">
-      <div className="flex items-center gap-1.5 truncate text-xs font-medium text-ink-2">
-        {color && <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ background: color }} />}
-        {label}
+      {/* Labels wrap instead of being cut on narrow phones. */}
+      <div className="flex items-start gap-1.5 text-xs font-medium leading-snug text-ink-2">
+        {color && <span aria-hidden className="mt-[5px] size-1.5 shrink-0 rounded-full" style={{ background: color }} />}
+        <span className="min-w-0 break-words">{label}</span>
       </div>
       <div className="tabular mt-1 text-xl font-bold leading-tight tracking-tight">
         {value}
         {unit && <span className="ml-1 text-sm font-medium text-ink-2">{unit}</span>}
       </div>
-      {hint && <div className="mt-0.5 truncate text-xs text-ink-2">{hint}</div>}
+      {hint && <div className="mt-0.5 text-xs leading-snug text-ink-2">{hint}</div>}
     </div>
   );
 }

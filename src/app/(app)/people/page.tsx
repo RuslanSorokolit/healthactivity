@@ -229,8 +229,8 @@ function PersonItem({ person, me }: { person: PersonRow; me: BoardRow | null }) 
     <li className="flex items-center gap-3 py-3">
       <Avatar id={r.user_id} name={r.display_name} avatar={r.avatar} size={44} level={r.level} badge={false} />
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5">
-          <span className="truncate font-semibold">{r.display_name}</span>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-[3.5rem] truncate font-semibold">{r.display_name}</span>
           <span className="shrink-0 rounded-full bg-xp/15 px-1.5 text-[11px] font-semibold text-xp">ур. {r.level}</span>
           <span aria-hidden className="shrink-0 text-xs">
             {person.groups.map((g) => g.emoji).join("")}
@@ -247,8 +247,9 @@ function PersonItem({ person, me }: { person: PersonRow; me: BoardRow | null }) 
           </div>
         )}
       </div>
-      <Link href={`/people/new?with=${r.user_id}`} aria-label={`Бросить вызов: ${r.display_name}`} className={clsx(buttonClass("secondary"), "min-h-9 shrink-0 px-3 text-sm")}>
-        <Swords aria-hidden className="size-4" /> Вызвать
+      <Link href={`/people/new?with=${r.user_id}`} aria-label={`Бросить вызов: ${r.display_name}`} className={clsx(buttonClass("secondary"), "min-h-9 shrink-0 px-3 text-sm max-[400px]:px-2.5")}>
+        {/* Small phones: just the icon, so the name keeps its room. */}
+        <Swords aria-hidden className="size-4" /> <span className="max-[400px]:sr-only">Вызвать</span>
       </Link>
     </li>
   );

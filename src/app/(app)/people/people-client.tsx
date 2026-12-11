@@ -8,7 +8,6 @@ import type { FormState } from "@/app/actions/auth";
 import { createChallenge, leaveChallenge, respondChallenge, submitProof, voteProof } from "@/app/actions/challenges";
 import { METRICS, METRIC_KEYS, autoTitle, defaultTarget, type Metric, type Mode, type ProofKind } from "@/lib/challenges/rules";
 import { resizeImage } from "@/lib/image-client";
-import { createClient } from "@/lib/supabase/client";
 import { Avatar } from "@/components/game";
 import { SubmitButton, Spinner, buttonClass } from "@/components/submit-button";
 import { Notice } from "@/components/ui";
@@ -169,6 +168,8 @@ export function ProofUpload({ id, userId, proof, replacing }: { id: string; user
       }
       setBusy(isVideo ? "Загружаю видео… Не закрывайте страницу." : "Загружаю…");
       const path = `${id}/${userId}/${Date.now().toString(36)}.${ext}`;
+      // Loaded only when a proof is uploaded: keeps ~75 KB of Supabase code off the «Люди» page.
+      const { createClient } = await import("@/lib/supabase/client");
       const { error } = await createClient().storage.from("proofs").upload(path, body, { contentType: type, upsert: false });
       if (error) throw new Error(error.message);
       setBusy("Сохраняю…");

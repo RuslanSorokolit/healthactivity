@@ -80,7 +80,7 @@ export function AddMealForm({ date, isToday }: { date: string; isToday: boolean 
           Сфотографировать или выбрать фото
         </label>
       )}
-      <input name="note" className="field" maxLength={500} placeholder="Комментарий или описание без фото: «гречка 200 г, котлета»" />
+      <input name="note" className="field" maxLength={500} placeholder="Описание или комментарий" />
       <label className="block">
         <span className="mb-1 block text-sm text-ink-2">Приём пищи</span>
         <select name="meal_type" className="field" defaultValue="">

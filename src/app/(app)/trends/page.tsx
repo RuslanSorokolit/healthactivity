@@ -11,6 +11,7 @@ import { fmt, mean, round } from "@/lib/utils/num";
 import { Card, PageHeader, PageSkeleton } from "@/components/ui";
 import { ColumnChart, LineBandChart, type SeriesPoint } from "@/components/charts";
 import { METRIC_COLORS as M } from "@/lib/metric-colors";
+import type { Targets } from "@/lib/learning/targets";
 
 export const metadata: Metadata = { title: "Тренды" };
 
@@ -127,10 +128,11 @@ async function Trends({ searchParams }: { searchParams: PageProps<"/trends">["se
   const historyStart = addDays(start, -28);
   const loadFrom = prevStart < historyStart ? prevStart : historyStart;
 
-  const [days, activities, scoresRes] = await Promise.all([
+  const [days, activities, scoresRes, learnRes] = await Promise.all([
     loadDays(supabase, userId, loadFrom, today),
     loadActivities(supabase, userId, loadFrom, today),
     supabase.from("daily_scores").select("date, readiness").eq("user_id", userId).gte("date", prevStart).lte("date", today),
+    supabase.from("learning").select("targets").eq("user_id", userId).maybeSingle(),
   ]);
 
   const dates = dateRange(start, today);
@@ -171,7 +173,8 @@ async function Trends({ searchParams }: { searchParams: PageProps<"/trends">["se
   const prevWorkouts = activities.filter((a) => a.local_date >= prevStart && a.local_date < start);
 
   const sleepNeed = mean(days.filter((d) => d.date >= start).map((d) => d.sleep?.need_min).filter((v): v is number => v != null));
-  const stepGoal = days.find((d) => d.date === today)?.step_goal ?? days.at(-1)?.step_goal ?? null;
+  // The app's own (adaptive) step goal, the same one points and «Сегодня» use; the watch's goal otherwise.
+  const stepGoal = (learnRes.data?.targets as Targets | undefined)?.steps?.value ?? days.find((d) => d.date === today)?.step_goal ?? days.at(-1)?.step_goal ?? null;
 
   const avg = {
     readiness: avgOf(readiness),
