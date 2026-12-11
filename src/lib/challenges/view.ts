@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadPeople } from "../game/queries";
 import { isPhotoAvatar } from "../photos";
 import { daysBetween, localDate, plural } from "../utils/dates";
-import { approvalsNeeded, challengeDays, metricStandings, shares, totalOf, type PointsDay, type ProofStatus } from "./rules";
+import { approvalsNeeded, challengeDays, metricStandings, shares, teamScores, totalOf, type PointsDay, type ProofStatus, type TeamScore } from "./rules";
 import { PROOF_BUCKET, type Challenge, type ParticipantRow } from "./server";
 
 export interface PlayerView {
@@ -26,6 +26,8 @@ export interface PlayerView {
   proof_url: string | null;
   votes: Array<{ voter: string; approve: boolean; comment: string | null; mine: boolean }>;
   my_vote: boolean | null;
+  /** 1 or 2 in a team challenge. */
+  team: 1 | 2 | null;
 }
 
 export interface ChallengeView {
@@ -45,6 +47,10 @@ export interface ChallengeView {
   ended: boolean;
   /** Approvals a proof needs. */
   needed: number;
+  /** Team challenges: both teams' scores so far (or final), with bar shares. */
+  teams: Array<TeamScore & { share: number }> | null;
+  /** My team in a team challenge. */
+  myTeam: 1 | 2 | null;
 }
 
 /**
@@ -143,6 +149,7 @@ export async function buildViews(
         proof_url: p.proof_path ? (urls.get(p.proof_path) ?? null) : null,
         votes: votes.map((v) => ({ voter: people.get(v.voter_id)?.name ?? "Участник", approve: v.approve, comment: v.comment, mine: v.voter_id === userId })),
         my_vote: votes.find((v) => v.voter_id === userId)?.approve ?? null,
+        team: p.team,
       };
     };
 
@@ -158,6 +165,15 @@ export async function buildViews(
       .sort((a, b) => order[a.status] - order[b.status])
       .map(view);
 
+    let teams: ChallengeView["teams"] = null;
+    if (c.teams && c.kind === "metric") {
+      const { scores } = teamScores(c.teams, values, new Map(c.participants.map((p) => [p.user_id, p.team])));
+      const teamShares = shares(scores.map((t) => t.avg), null);
+      // Before the end nobody has won yet; after it, the stored result decides.
+      const final = c.status === "finished" ? (c.result.winning_team ?? null) : null;
+      teams = scores.map((t, i) => ({ ...t, won: c.status === "finished" ? t.team === final : false, share: teamShares[i] }));
+    }
+
     views.push({
       c,
       me,
@@ -170,6 +186,8 @@ export async function buildViews(
       started,
       ended,
       needed: approvalsNeeded(Math.max(0, accepted.length - 1)),
+      teams,
+      myTeam: me.team,
     });
   }
   return views;

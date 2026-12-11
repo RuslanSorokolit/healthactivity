@@ -12,7 +12,7 @@ import { nowMs, plural } from "@/lib/utils/dates";
 import { Card, Notice, PageSkeleton, Split } from "@/components/ui";
 import { Avatar } from "@/components/game";
 import { timeAgo } from "../../game/feed";
-import { ChallengeMark, MetricStandings, PROOF_STATUS, challengeColor, outcomeText, periodText } from "../challenge-ui";
+import { ChallengeMark, MetricStandings, PROOF_STATUS, TeamStandings, challengeColor, outcomeText, periodText } from "../challenge-ui";
 import { LeaveButton, ProofUpload, RespondButtons, VoteButtons } from "../people-client";
 
 export const metadata: Metadata = { title: "Вызов" };
@@ -57,7 +57,9 @@ async function ChallengeScreen({ searchParams }: { searchParams: PageProps<"/peo
       ? `Доказательство: ${c.proof === "photo" ? "фото" : c.proof === "video" ? "видео" : "фото или видео"}. Его засчитывают другие участники: нужно одобрение ${
           v.needed === 1 ? "хотя бы одного" : `${v.needed} ${plural(v.needed, ["участника", "участников", "участников"])}`
         }. Если до конца срока никто не возразил, оно засчитывается само.`
-      : c.mode === "target" && c.metric && c.target != null
+      : v.teams
+        ? "Команда на команду. Побеждает команда, у которой больше в среднем на человека: так честно, даже если в командах разное число людей. Считаются данные часов, одинаково для Garmin, Apple Watch и Android."
+        : c.mode === "target" && c.metric && c.target != null
         ? `Цель на весь срок: ${METRICS[c.metric].format(c.target)}. Побеждают все, кто до неё дойдёт.`
         : "Побеждает тот, у кого больше за весь срок. Считаются данные часов, одинаково для Garmin, Apple Watch и Android.";
 
@@ -74,7 +76,7 @@ async function ChallengeScreen({ searchParams }: { searchParams: PageProps<"/peo
           <ChallengeMark v={v} size={56} />
           <div className="min-w-0 flex-1">
             <div className="text-xs font-bold uppercase tracking-[0.08em]" style={{ color }}>
-              {c.kind === "custom" ? "Своё задание" : `Вызов · ${c.metric ? METRICS[c.metric].label : ""}`}
+              {c.kind === "custom" ? "Своё задание" : `${v.teams ? "Команды" : "Вызов"} · ${c.metric ? METRICS[c.metric].label : ""}`}
             </div>
             <h1 className="mt-1 text-[22px] font-bold leading-tight tracking-tight lg:text-[28px]">{c.title}</h1>
             <p className="mt-1.5 text-sm text-ink-2">
@@ -98,7 +100,7 @@ async function ChallengeScreen({ searchParams }: { searchParams: PageProps<"/peo
               {open && c.kind === "metric" && (
                 <p className="mt-2 text-xs text-ink-3">Цифры обновляются, когда часы присылают данные. Итоги подводятся на следующий день после конца, в полдень, чтобы все успели синхронизироваться.</p>
               )}
-              {c.status === "finished" && c.group_id && v.players.some((p) => p.won) && (
+              {c.status === "finished" && (c.group_id || v.teams) && v.players.some((p) => p.won) && (
                 <p className="mt-2 text-xs text-ink-3">Победа появилась в ленте группы, там можно поздравить.</p>
               )}
             </Card>
@@ -138,7 +140,11 @@ async function ChallengeScreen({ searchParams }: { searchParams: PageProps<"/peo
           </Card>
         )}
 
-        {c.kind === "metric" ? (
+        {v.teams ? (
+          <Card title={c.status === "finished" ? "Итоги" : "Счёт команд"}>
+            <TeamStandings v={v} members />
+          </Card>
+        ) : c.kind === "metric" ? (
           <Card title={c.status === "finished" ? "Итоги" : "Таблица"}>
             {v.players.length < 2 && open ? (
               <p className="text-sm text-ink-2">Ждём, когда примут вызов{waiting.length ? `: ${waiting.map((p) => p.name).join(", ")}` : ""}.</p>

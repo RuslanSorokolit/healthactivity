@@ -9,6 +9,7 @@ import { Avatar, AwardMedal, tierName } from "@/components/game";
 import { ReactionBar } from "./game-client";
 import { RemoveWorkoutPhoto, WorkoutPhotoButton } from "./feed-photo";
 import { photoUrl } from "@/lib/photos";
+import { SEASON_TIERS } from "@/lib/game/seasons";
 
 const WORKOUT_EMOJI: Record<string, string> = {
   run: "🏃", ride: "🚴", walk: "🚶", hike: "🥾", swim: "🏊", strength: "🏋️", hiit: "⚡", mobility: "🧘", cardio: "❤️‍🔥", other: "💪",
@@ -111,6 +112,22 @@ function describe(item: FeedItem): { icon: ReactNode; text: ReactNode; sub?: Rea
           </>
         ),
         sub: players > 1 ? `${players} ${plural(players, ["участник", "участника", "участников"])}` : undefined,
+      };
+    }
+    case "season": {
+      const rank = p.rank != null ? Number(p.rank) : null;
+      const tier = SEASON_TIERS[Number(p.tier ?? 0) - 1];
+      const players = Number(p.players ?? 0);
+      return {
+        icon: rank != null && rank <= 3 ? ["🥇", "🥈", "🥉"][rank - 1] : (tier?.emoji ?? "🏅"),
+        text: (
+          <>
+            Сезон <b>«{String(p.name ?? "")}»</b>: {rank != null && rank <= 3 ? <b>{rank}-е место</b> : null}
+            {rank != null && rank <= 3 && tier ? ", " : null}
+            {tier ? <>ранг <b>{tier.name.toLowerCase()}</b></> : null}
+          </>
+        ),
+        sub: players > 1 ? `Из ${players} ${plural(players, ["участника", "участников", "участников"])}` : undefined,
       };
     }
     case "joined":

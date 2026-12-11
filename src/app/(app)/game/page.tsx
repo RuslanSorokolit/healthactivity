@@ -9,6 +9,7 @@ import { awardDef } from "@/lib/game/engine";
 import { levelFor } from "@/lib/game/levels";
 import { dayPoints, DAY_NORM, PART_MAX, pointsTips } from "@/lib/game/points";
 import { computeStreak } from "@/lib/game/streaks";
+import { SEASON_TIERS, seasonOf, tierProgress, tierThresholds } from "@/lib/game/seasons";
 import { emptyFacts } from "@/lib/game/types";
 import { loadBoard, loadGroups, loadPointsDays, loadStats } from "@/lib/game/queries";
 import { addDays, formatDayRu, weekStart, weekdayIndex } from "@/lib/utils/dates";
@@ -62,6 +63,12 @@ async function Overview() {
   const diff = thisTotal - lastToSameDay;
   const hadLastWeek = lastVals.some((v) => v > 0);
 
+  // This month's season: points so far and the tier.
+  const season = seasonOf(today);
+  const seasonPoints = ((streakRows.data ?? []) as Array<{ date: string; points: number }>).filter((r) => r.date >= season.start).reduce((s, r) => s + Number(r.points), 0);
+  const seasonProg = tierProgress(seasonPoints, tierThresholds(season, profile.created_at?.slice(0, 10) ?? null));
+  const seasonTier = SEASON_TIERS[seasonProg.tier - 1] ?? null;
+
   const group = groups[0] ?? null;
   const board = group ? (await loadBoard(supabase, group.id, monday, addDays(monday, 6)).catch(() => [])) : [];
   const myRank = board.findIndex((r) => r.is_me) + 1;
@@ -110,6 +117,23 @@ async function Overview() {
           </div>
         </div>
       </section>
+
+      {/* This month's season */}
+      <Link href="/game/season" className="card flex items-center gap-3 rounded-2xl p-4 transition-colors hover:bg-surface-2">
+        <span aria-hidden className={clsx("flex size-11 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-2xl", !seasonTier && "grayscale-[0.3]")}>
+          {seasonTier?.emoji ?? "🌱"}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-semibold leading-snug">
+            Сезон «{season.name}»: {seasonTier ? seasonTier.name.toLowerCase() : "пока без ранга"}
+          </span>
+          <span className="block text-xs text-ink-2">
+            {fmt(seasonPoints)} {pointsWord(seasonPoints)}
+            {seasonProg.next ? ` · до ранга «${seasonProg.next.name}» ещё ${fmt(seasonProg.toNext)}` : " · высший ранг"}
+          </span>
+        </span>
+        <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
+      </Link>
 
       {/* Today and the streak */}
       <Card>

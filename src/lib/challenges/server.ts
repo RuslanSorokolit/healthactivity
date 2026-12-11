@@ -7,6 +7,7 @@ import {
   hasEnded,
   metricStandings,
   settleDue,
+  teamScores,
   totalOf,
   voteOutcome,
   type ChallengeStatus,
@@ -16,6 +17,7 @@ import {
   type PointsDay,
   type ProofKind,
   type ProofStatus,
+  type TeamDef,
 } from "./rules";
 
 export const PROOF_BUCKET = "proofs";
@@ -35,7 +37,9 @@ export interface ChallengeRow {
   end_date: string;
   timezone: string;
   status: ChallengeStatus;
-  result: { winners?: string[]; reason?: string };
+  result: { winners?: string[]; reason?: string; winning_team?: 1 | 2 | null };
+  /** Two teams (team challenges), else null. */
+  teams: TeamDef[] | null;
   created_at: string;
   finished_at: string | null;
 }
@@ -53,6 +57,8 @@ export interface ParticipantRow {
   final_value: number | null;
   place: number | null;
   won: boolean | null;
+  /** 1 or 2 in a team challenge. */
+  team: 1 | 2 | null;
 }
 
 export interface VoteRow {
@@ -72,7 +78,12 @@ export interface Challenge extends ChallengeRow {
 const num = (v: unknown) => (v == null ? null : Number(v));
 
 function normalize(c: Record<string, unknown>): ChallengeRow {
-  return { ...(c as unknown as ChallengeRow), target: num(c.target), result: (c.result as ChallengeRow["result"]) ?? {} };
+  return {
+    ...(c as unknown as ChallengeRow),
+    target: num(c.target),
+    result: (c.result as ChallengeRow["result"]) ?? {},
+    teams: Array.isArray(c.teams) && c.teams.length === 2 ? (c.teams as TeamDef[]) : null,
+  };
 }
 
 /**
@@ -101,7 +112,7 @@ export async function loadChallenges(db: SupabaseClient, userId: string, opts: {
   const parts = new Map<string, ParticipantRow[]>();
   for (const p of (ps ?? []) as ParticipantRow[]) {
     const list = parts.get(p.challenge_id) ?? [];
-    list.push({ ...p, final_value: num(p.final_value) });
+    list.push({ ...p, final_value: num(p.final_value), team: p.team === 1 || p.team === 2 ? p.team : null });
     parts.set(p.challenge_id, list);
   }
   const votes = new Map<string, VoteRow[]>();
@@ -187,7 +198,23 @@ export async function settleOne(admin: SupabaseClient, c: Challenge, nowMs: numb
 
   const now = new Date(nowMs).toISOString();
   let standings: Array<{ user_id: string; value: number | null; place: number | null; won: boolean }>;
-  if (c.kind === "metric") {
+  let winningTeam: 1 | 2 | null = null;
+  if (c.kind === "metric" && c.teams) {
+    // Team against team: everyone in the team with the higher average wins.
+    const teamOf = new Map(c.participants.map((p) => [p.user_id, p.team]));
+    const { scores, winner } = teamScores(c.teams, values, teamOf);
+    if (scores.some((t) => t.members === 0)) {
+      const { data } = await admin
+        .from("challenges")
+        .update({ status: "cancelled", finished_at: now, result: { reason: "team_empty" } })
+        .eq("id", c.id)
+        .eq("status", "active")
+        .select("id");
+      return data?.length ? "cancelled" : null;
+    }
+    winningTeam = winner;
+    standings = metricStandings(c.mode, null, values).map((s) => ({ ...s, won: winner != null && teamOf.get(s.user_id) === winner }));
+  } else if (c.kind === "metric") {
     standings = metricStandings(c.mode, c.target, values);
   } else {
     // Silence is consent: a proof nobody rejected by the end counts.
@@ -201,7 +228,11 @@ export async function settleOne(admin: SupabaseClient, c: Challenge, nowMs: numb
 
   const { data: claimed } = await admin
     .from("challenges")
-    .update({ status: "finished", finished_at: now, result: { winners: standings.filter((s) => s.won).map((s) => s.user_id) } })
+    .update({
+      status: "finished",
+      finished_at: now,
+      result: { winners: standings.filter((s) => s.won).map((s) => s.user_id), ...(c.teams ? { winning_team: winningTeam } : {}) },
+    })
     .eq("id", c.id)
     .eq("status", "active")
     .select("id");
@@ -222,9 +253,9 @@ export async function settleOne(admin: SupabaseClient, c: Challenge, nowMs: numb
     ),
   );
 
-  // Group challenges end with a post in the group feed for each winner (no numbers in it).
+  // Group and team challenges end with a post in the group feed for each winner (no numbers in it).
   const winners = standings.filter((s) => s.won);
-  if (c.group_id && winners.length) {
+  if ((c.group_id || c.teams) && winners.length) {
     await admin.from("feed_events").upsert(
       winners.map((w) => ({
         user_id: w.user_id,
@@ -232,12 +263,20 @@ export async function settleOne(admin: SupabaseClient, c: Challenge, nowMs: numb
         dedupe_key: `challenge:${c.id}`,
         visibility: "groups",
         occurred_on: localDate(c.timezone, new Date(nowMs)),
-        payload: { challenge_id: c.id, title: c.title, kind: c.kind, metric: c.metric, players: players.length, winners: winners.length },
+        payload: {
+          challenge_id: c.id,
+          title: c.title,
+          kind: c.kind,
+          metric: c.metric,
+          players: players.length,
+          winners: winners.length,
+          ...(c.teams && winningTeam ? { team: c.teams[winningTeam - 1].name, team_emoji: c.teams[winningTeam - 1].emoji } : {}),
+        },
       })),
       { onConflict: "user_id,dedupe_key", ignoreDuplicates: true },
     );
   }
-  await notifyResults(admin, c, standings);
+  await notifyResults(admin, c, standings, c.teams ? { teams: c.teams, winner: winningTeam, teamOf: new Map(c.participants.map((p) => [p.user_id, p.team])) } : undefined);
   return "finished";
 }
 

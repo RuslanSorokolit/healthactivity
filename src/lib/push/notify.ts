@@ -8,6 +8,7 @@ import {
   noAnswerMessage,
   proofMessage,
   resultMessage,
+  teamResultMessage,
   responseMessage,
   verdictMessage,
   type ChallengeRef,
@@ -74,8 +75,13 @@ export async function notifyResults(
   admin: SupabaseClient,
   c: ChallengeRef & { kind: "metric" | "custom"; mode: "most" | "target" },
   standings: Array<{ user_id: string; won: boolean }>,
+  team?: { teams: Array<{ name: string; emoji: string }>; winner: 1 | 2 | null; teamOf: Map<string, 1 | 2 | null> },
 ) {
   try {
+    if (team) {
+      await Promise.all(standings.map((s) => sendPush(admin, s.user_id, teamResultMessage(c, team.teams, team.teamOf.get(s.user_id) ?? null, team.winner))));
+      return;
+    }
     const winnerIds = standings.filter((s) => s.won).map((s) => s.user_id);
     const names = await namesOf(admin, winnerIds);
     await Promise.all(

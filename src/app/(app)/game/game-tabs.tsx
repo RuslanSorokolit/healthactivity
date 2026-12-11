@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 
 const TABS = [
   { href: "/game", label: "Обзор" },
+  { href: "/game/season", label: "Сезон" },
   { href: "/game/league", label: "Рейтинг" },
   { href: "/game/awards", label: "Награды" },
 ] as const;
@@ -13,7 +14,7 @@ const TABS = [
 export function GameTabs() {
   const path = usePathname();
   return (
-    <nav aria-label="Разделы игры" className="mb-4 grid grid-cols-3 rounded-2xl border border-line bg-surface-2 p-1 lg:mb-5 lg:max-w-md">
+    <nav aria-label="Разделы игры" className="mb-4 grid grid-cols-4 rounded-2xl border border-line bg-surface-2 p-1 lg:mb-5 lg:max-w-md">
       {TABS.map((t) => {
         const active = t.href === "/game" ? path === "/game" : path.startsWith(t.href);
         return (

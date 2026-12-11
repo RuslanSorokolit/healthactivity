@@ -23,16 +23,27 @@ async function NewChallenge({ searchParams }: { searchParams: PageProps<"/people
   const { supabase, userId } = await requireUser();
   const sp = await searchParams;
   const [groups, peopleMap] = await Promise.all([loadGroups(supabase, userId), loadPeople(supabase)]);
+  // Members of my groups, to fill a team in one tap.
+  const { data: memberRows } = groups.length ? await supabase.from("group_members").select("group_id, user_id").in("group_id", groups.map((g) => g.id)) : { data: [] };
   const people: PickPerson[] = [...peopleMap.entries()]
     .filter(([id]) => id !== userId)
     .map(([id, p]) => ({ id, name: p.name, avatar: p.avatar, level: p.level }))
     .sort((a, b) => a.name.localeCompare(b.name, "ru"));
-  const pickGroups: PickGroup[] = groups.filter((g) => g.members > 1).map((g) => ({ id: g.id, name: g.name, emoji: g.emoji, members: g.members }));
+  const pickGroups: PickGroup[] = groups
+    .filter((g) => g.members > 1)
+    .map((g) => ({
+      id: g.id,
+      name: g.name,
+      emoji: g.emoji,
+      members: g.members,
+      memberIds: (memberRows ?? []).filter((m) => m.group_id === g.id).map((m) => m.user_id as string),
+    }));
 
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const withIds = one(sp.with).split(",").filter(Boolean);
   const group = pickGroups.find((g) => g.id === one(sp.group))?.id ?? null;
   const kind = one(sp.kind) === "custom" ? "custom" : "metric";
+  const teams = one(sp.teams) === "1";
 
   return (
     <>
@@ -65,7 +76,7 @@ async function NewChallenge({ searchParams }: { searchParams: PageProps<"/people
             <ChallengeForm
               people={people}
               groups={pickGroups}
-              preset={{ with: withIds.length || group ? withIds : people.length === 1 ? [people[0].id] : [], group, kind }}
+              preset={{ with: withIds.length || group ? withIds : people.length === 1 ? [people[0].id] : [], group, kind, teams, me: userId }}
             />
           </Card>
         </Split>
