@@ -189,7 +189,7 @@ function inputOn(data: BodyAgeData, date: string, byDate: Map<string, DayRecord>
     weightKg,
     waistCm,
     vo2,
-    rhr: rhrs.length >= 3 ? { value: round(median(rhrs)!, 1), days: rhrs.length } : null,
+    rhr: rhrs.length >= 2 ? { value: round(median(rhrs)!, 1), days: rhrs.length } : null,
     steps: steps.length ? { value: Math.round(median(steps)!), days: steps.length } : null,
     sleep: nights.length ? { hours: round(mean(nights.map((s) => s!.total_min!))! / 60, 2), nights: nights.length } : null,
     rhythm: mids.length >= 2 ? { sdMin: Math.round(stdev(mids)!), nights: mids.length } : null,
