@@ -23,8 +23,8 @@ export async function syncNow(_prev: FormState, _formData: FormData): Promise<Fo
   if (outcome.stats?.source === "apple_health") {
     return { ok: "Пересчитано. Свежие данные с Apple Watch присылает iPhone: команда Health Sync или Health Auto Export. Чтобы прямо сейчас, запустите команду (или «Run Now» в Health Auto Export)." };
   }
-  const warn = (outcome.stats?.warnings as string[] | undefined)?.length;
-  return { ok: warn ? "Данные обновлены, но часть разделов Garmin не ответила." : "Данные обновлены." };
+  if (outcome.status === "partial" && outcome.message) return { ok: `Данные обновлены не полностью. ${outcome.message}` };
+  return { ok: "Данные обновлены." };
 }
 
 /** Writes (or rewrites) today's recommendation with Claude. */

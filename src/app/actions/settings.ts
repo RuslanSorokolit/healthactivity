@@ -63,11 +63,12 @@ export async function connectGarmin(_prev: FormState, formData: FormData): Promi
   if (key.length < 16) return { error: "Вставьте ключ целиком." };
   if (expires && !isIsoDate(expires)) return { error: "Проверьте дату окончания ключа." };
 
+  const client = new GarminClient(key);
   try {
-    await new GarminClient(key).verify();
+    await client.verify();
   } catch (err) {
     if (err instanceof GarminAuthError) return { error: "Garmin не принял ключ. Проверьте, что скопировали его полностью, и что он не отозван." };
-    if (err instanceof GarminApiError) return { error: `Garmin не ответил (${err.status || "сеть"}). Попробуйте через минуту.` };
+    if (err instanceof GarminApiError) return { error: "Сервер Garmin сейчас не ответил (сбой на стороне Garmin, ключ тут ни при чём). Попробуйте ещё раз через 10–15 минут." };
     return { error: String(err) };
   }
 
@@ -79,6 +80,9 @@ export async function connectGarmin(_prev: FormState, formData: FormData): Promi
     p_expires_on: expires || null,
   });
   if (error) return { error: `Не удалось сохранить ключ: ${error.message}` };
+  // The check above already got a 24-hour access token: keep it, so the first sync needs no new one
+  // (and an old key's token is replaced).
+  await admin.rpc("set_source_token", { p_user: userId, p_source: "garmin", p_token: client.token?.value ?? null });
 
   // Load the last 90 days in the background; the page shows progress from sync_runs.
   after(() => runUserSync(userId, "connect"));
@@ -89,8 +93,10 @@ export async function connectGarmin(_prev: FormState, formData: FormData): Promi
 export async function disconnectGarmin(_prev: FormState, _formData: FormData): Promise<FormState> {
   const { userId } = await requireUser();
   if (!hasAdminKey()) return { error: "Сервер ещё не настроен." };
-  const { error } = await createAdminClient().rpc("delete_source_secret", { p_user: userId, p_source: "garmin" });
+  const admin = createAdminClient();
+  const { error } = await admin.rpc("delete_source_secret", { p_user: userId, p_source: "garmin" });
   if (error) return { error: error.message };
+  await admin.rpc("set_source_token", { p_user: userId, p_source: "garmin", p_token: null });
   revalidatePath("/", "layout");
   return { ok: "Garmin отключён, ключ удалён. Загруженные данные остались." };
 }

@@ -43,6 +43,7 @@ import { LEVER_EMOJI, YEARS, deltaText, leverTitle, shownAge, yearsWord } from "
 import { ageTone } from "@/components/body-age";
 import { DismissAboutButton } from "./settings/about/about-form";
 import { aboutGaps, gapsText } from "@/lib/profile/about";
+import { garminProblemText } from "@/lib/sources/garmin/problems";
 
 export const metadata: Metadata = { title: "Сегодня" };
 // Server actions on this page sync the tracker and call Claude.
@@ -599,7 +600,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
           Ключ Garmin больше не действует. Создайте новый и вставьте его в <Link href="/settings#garmin" className="font-medium underline">настройках</Link>.
         </Notice>
       )}
-      {conn?.status === "error" && conn.last_error && <Notice tone="warn">Последняя синхронизация с ошибкой: {conn.last_error}</Notice>}
+      {conn?.status === "error" && conn.last_error && <Notice tone="warn">Последняя синхронизация с ошибкой: {garminProblemText(conn.last_error)}</Notice>}
       {keyExpiresSoon && conn?.status === "active" && (
         <Notice tone="warn">Ключ Garmin истекает {formatDayRu(conn.key_expires_on!)}. Заранее создайте новый и вставьте в настройках.</Notice>
       )}

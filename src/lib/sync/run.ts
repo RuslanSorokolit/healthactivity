@@ -2,8 +2,9 @@ import "server-only";
 import { applyStagedPhotos } from "@/lib/photos-server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "../supabase/admin";
-import { GarminAuthError, GarminClient } from "../sources/garmin/client";
+import { GarminAuthError, GarminClient, jwtExpiry, type GarminToken } from "../sources/garmin/client";
 import { fetchGarminRange } from "../sources/garmin/adapter";
+import { garminProblemIsTemporary, garminProblemText } from "../sources/garmin/problems";
 import { syncXiaomi } from "../sources/xiaomi/sync";
 import { persistBatch } from "./persist";
 import { loadActivities, loadDays, loadWeights, dailyWeights } from "../data/days";
@@ -168,15 +169,26 @@ async function syncUser(userId: string, trigger: SyncTrigger): Promise<SyncOutco
     const { data: key, error: keyErr } = await db.rpc("get_source_secret", { p_user: userId, p_source: "garmin" });
     if (keyErr || !key) throw new GarminAuthError("Ключ Garmin не найден. Вставьте его заново в настройках.");
 
-    const client = new GarminClient(String(key));
+    // The 24-hour access token from an earlier sync (Garmin's token endpoint is the flaky part).
+    const client = new GarminClient(String(key), {
+      token: await loadGarminToken(db, userId),
+      onToken: (t) => db.rpc("set_source_token", { p_user: userId, p_source: "garmin", p_token: t?.value ?? null }),
+    });
     const batch = await fetchGarminRange(client, start, today);
     stats.calls = batch.calls;
+    stats.token = client.tokenSource ?? "failed";
     stats.days = batch.daily.length;
     stats.nights = batch.sleep.length;
     stats.activities = batch.activities.length;
     stats.weights = batch.body.length;
     if (batch.warnings.length) stats.warnings = batch.warnings;
     if (batch.notes?.length) stats.notes = batch.notes;
+    // Which request failed, with what and after how long: for diagnosing Garmin trouble later.
+    if (client.failures.length) stats.garmin_errors = client.failures;
+    // Garmin failed on its side: the hourly dispatcher runs this sync again within the hour.
+    if (garminProblemIsTemporary(batch.warnings)) stats.garmin_retry = true;
+    const noToken = batch.warnings.some((w) => w.startsWith("token:"));
+    const coreFailed = noToken || batch.warnings.some((w) => w.startsWith("summary:") || w.startsWith("sleep:"));
 
     const saved = await persistBatch(db, userId, "garmin", batch);
     if (saved.warnings.length) stats.sanity = saved.warnings;
@@ -187,9 +199,11 @@ async function syncUser(userId: string, trigger: SyncTrigger): Promise<SyncOutco
       .update({
         status: "active",
         last_sync_at: nowIso,
-        last_success_at: nowIso,
+        // Nothing came in without a token: keep the last real load (the next sync also fills the gap).
+        ...(noToken ? {} : { last_success_at: nowIso }),
         last_error: batch.warnings.length ? batch.warnings.join("; ").slice(0, 500) : null,
-        ...(needsBackfill ? { backfilled_from: start } : {}),
+        // A history load that lost its main sections is repeated by the next sync.
+        ...(needsBackfill && !coreFailed ? { backfilled_from: start } : {}),
       })
       .eq("id", conn.id);
 
@@ -222,7 +236,8 @@ async function syncUser(userId: string, trigger: SyncTrigger): Promise<SyncOutco
     }
     await settleChallenges(db, userId, stats);
 
-    return await finish({ status: batch.warnings.length ? "partial" : "ok", stats });
+    const problem = garminProblemText(batch.warnings.join("; ")) ?? undefined;
+    return await finish({ status: noToken ? "error" : batch.warnings.length ? "partial" : "ok", message: problem, stats });
   } catch (err) {
     const auth = err instanceof GarminAuthError;
     const message = auth
@@ -266,6 +281,19 @@ async function runPushPipeline(db: SupabaseClient, profile: Profile, trigger: Sy
       .eq("id", run.id);
   }
   return outcome;
+}
+
+/** The saved Garmin access token, if any (expiry from the token itself, else 23 h after saving). */
+async function loadGarminToken(db: SupabaseClient, userId: string): Promise<GarminToken | null> {
+  const { data, error } = await db.rpc("get_source_token", { p_user: userId, p_source: "garmin" });
+  if (error) {
+    console.error("[garmin] cached token not readable", error.message);
+    return null;
+  }
+  const row = (Array.isArray(data) ? data[0] : data) as { token?: string | null; saved_at?: string | null } | null;
+  if (!row?.token) return null;
+  const savedAt = row.saved_at ? new Date(row.saved_at).getTime() : 0;
+  return { value: row.token, expiresAt: jwtExpiry(row.token) ?? savedAt + 23 * 3600_000 };
 }
 
 /** How long an upload from the phone counts as still being processed. */

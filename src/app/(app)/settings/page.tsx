@@ -8,6 +8,7 @@ import { AI_MODELS, AI_TASKS, choiceLabel, dailyBudget, maxBudget, modelFor, per
 import { getAppSettings } from "@/lib/app-settings-server";
 import { aiDefaultsOf } from "@/lib/app-settings";
 import { formatDayRu, formatTimeIn, localDate, nowMs } from "@/lib/utils/dates";
+import { garminProblemText } from "@/lib/sources/garmin/problems";
 import { signOut } from "@/app/actions/auth";
 import { Card, Notice, PageHeader, PageSkeleton } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
@@ -147,7 +148,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
                 </p>
               )}
               {syncing && <Notice tone="info">Загружаю историю… Страница обновится сама.</Notice>}
-              {conn!.last_error && !syncing && <Notice tone={conn!.status === "active" ? "warn" : "error"}>{conn!.last_error}</Notice>}
+              {conn!.last_error && !syncing && <Notice tone={conn!.status === "active" ? "warn" : "error"}>{garminProblemText(conn!.last_error)}</Notice>}
             </div>
           ) : appleConnected || androidConnected ? (
             <p className="mb-3 text-sm text-ink-2">Если у вас ещё и часы Garmin, их можно подключить здесь же.</p>
