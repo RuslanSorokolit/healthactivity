@@ -328,11 +328,13 @@ export function AiForm({
   tasks,
   current,
   budget,
+  maxBudget,
 }: {
   models: Array<{ id: string; label: string; price: string }>;
   tasks: Array<{ id: string; label: string; hint?: string | null }>;
   current: Record<string, string>;
   budget: number;
+  maxBudget: number;
 }) {
   const [state, action] = useActionState<FormState, FormData>(updateAiSettings, {});
   return (
@@ -352,7 +354,7 @@ export function AiForm({
       ))}
       <label className="block">
         <span className="mb-1 block text-sm text-ink-2">Лимит расходов на Claude в сутки, $</span>
-        <input className="field" name="daily_budget_usd" type="number" inputMode="decimal" min={0.1} max={50} step="0.1" defaultValue={budget} />
+        <input className="field" name="daily_budget_usd" type="number" inputMode="decimal" min={0.1} max={maxBudget} step="0.1" defaultValue={budget} />
       </label>
       <Result state={state} />
       <SubmitButton pendingText="Сохраняю…">Сохранить</SubmitButton>

@@ -29,6 +29,7 @@ import { morningMessage } from "../push/texts";
 import { refreshBodyAge } from "../body-age/server";
 import { bodyAgeForPrompt, readBodyAgeCache } from "../body-age/cache";
 import { workForPrompt } from "../work/server";
+import { STALE_LOOKBACK_DAYS, earliestStale } from "./stale";
 
 export type SyncTrigger = "cron" | "cron_retry" | "cron_refresh" | "manual" | "connect" | "push";
 
@@ -181,7 +182,13 @@ async function syncUser(userId: string, trigger: SyncTrigger): Promise<SyncOutco
       })
       .eq("id", conn.id);
 
-    // Recompute readiness for every day that was re-read.
+    // Recompute readiness for every day that was re-read, and for earlier days whose data
+    // changed after they were scored (late uploads, recounted nights).
+    const stale = await staleFrom(db, userId, today);
+    if (stale && stale < start) {
+      stats.rescored_from = stale;
+      start = stale;
+    }
     const scored = await recomputeScores(db, userId, start, today);
     stats.scored = scored;
 
@@ -250,6 +257,33 @@ async function runPushPipeline(db: SupabaseClient, profile: Profile, trigger: Sy
   return outcome;
 }
 
+/** How long an upload from the phone counts as still being processed. */
+const PUSH_IN_FLIGHT_MS = 3 * 60_000;
+
+/**
+ * True while an earlier upload from the same phone is still being processed (a double tap,
+ * a retry a few seconds later). The later upload then saves its data and updates readiness and
+ * points, but leaves the day's advice and the weekly review to the first one, so Claude is not
+ * asked twice for the same thing. Each upload marks its sync_runs row `processed` when done.
+ */
+export async function earlierPushInFlight(db: SupabaseClient, userId: string, source: "apple_health" | "health_connect", runId: number | null | undefined): Promise<boolean> {
+  if (!runId) return false;
+  const { data, error } = await db
+    .from("sync_runs")
+    .select("id, stats")
+    .eq("user_id", userId)
+    .eq("source", source)
+    .eq("trigger", "push")
+    .lt("id", runId)
+    .gte("started_at", new Date(Date.now() - PUSH_IN_FLIGHT_MS).toISOString());
+  if (error) return false;
+  return (data ?? []).some((r) => {
+    // `scored` is there once readiness was recomputed (uploads saved before `processed` existed).
+    const stats = (r.stats ?? {}) as { range?: unknown; processed?: unknown; scored?: unknown };
+    return Array.isArray(stats.range) && stats.range[0] != null && !stats.processed && stats.scored == null;
+  });
+}
+
 /**
  * Everything that follows new tracker data: readiness for the touched days, the morning
  * plan when it is due (pass null to skip it), then points, streak and awards.
@@ -262,9 +296,15 @@ export async function afterNewData(
   recommendTrigger: SyncTrigger | null,
 ): Promise<Record<string, unknown>> {
   const today = localDate(profile.timezone);
-  const lo = from < addDays(today, -(BACKFILL_DAYS - 1)) ? addDays(today, -(BACKFILL_DAYS - 1)) : from;
+  let lo = from < addDays(today, -(BACKFILL_DAYS - 1)) ? addDays(today, -(BACKFILL_DAYS - 1)) : from;
   const hi = to > today ? today : to;
   const stats: Record<string, unknown> = {};
+  // Earlier days whose data changed after they were scored (late uploads, recounted nights).
+  const stale = await staleFrom(db, profile.id, today);
+  if (stale && stale < lo) {
+    stats.rescored_from = stale;
+    lo = stale;
+  }
   if (lo <= hi) stats.scored = await recomputeScores(db, profile.id, lo, hi);
   if (recommendTrigger && !(recommendTrigger === "push" && localHour(profile.timezone) < profile.sync_hour)) {
     stats.weekly = await maybeRunWeekly(db, profile, today, { allowAi: true, notify: recommendTrigger !== "manual" });
@@ -294,6 +334,30 @@ async function settleChallenges(db: SupabaseClient, userId: string, stats: Recor
     if (await settleSeason(db, Date.now())) stats.season_settled = true;
   } catch (err) {
     stats.season_error = err instanceof Error ? err.message : String(err);
+  }
+}
+
+/**
+ * The earliest of the last two weeks whose sleep, day totals or workouts were saved after its
+ * readiness was computed (see lib/sync/stale.ts). Never fails a sync.
+ */
+async function staleFrom(db: SupabaseClient, userId: string, today: string): Promise<string | null> {
+  const from = addDays(today, -(STALE_LOOKBACK_DAYS - 1));
+  try {
+    const [scores, sleep, daily, acts] = await Promise.all([
+      db.from("daily_scores").select("date, computed_at").eq("user_id", userId).gte("date", from).lte("date", today),
+      db.from("sleep_sessions").select("date, updated_at").eq("user_id", userId).gte("date", from).lte("date", today),
+      db.from("daily_metrics").select("date, updated_at").eq("user_id", userId).gte("date", from).lte("date", today),
+      db.from("activities").select("local_date, updated_at").eq("user_id", userId).gte("local_date", from).lte("local_date", today),
+    ]);
+    return earliestStale(scores.data ?? [], [
+      ...(sleep.data ?? []),
+      ...(daily.data ?? []),
+      ...(acts.data ?? []).map((a) => ({ date: a.local_date as string | null, updated_at: a.updated_at as string | null })),
+    ]);
+  } catch (err) {
+    console.error("[scores] stale check failed", err);
+    return null;
   }
 }
 

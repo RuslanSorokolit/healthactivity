@@ -469,7 +469,7 @@ export async function AppleCard({ userId, timezone, conn, lastPush }: { userId: 
   }
   const gotData = Boolean(conn?.last_success_at);
   const viaShortcut = lastPush?.format === "shortcut";
-  const viaHae = gotData && lastPush?.format !== "shortcut";
+  const viaHae = gotData && lastPush?.format === "hae";
   const problems = lastPush?.problems ?? [];
 
   return (

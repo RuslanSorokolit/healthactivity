@@ -13,11 +13,19 @@ export function yearsWord(v: number): string {
   return Number.isInteger(r) ? plural(r, ["год", "года", "лет"]) : "года";
 }
 
-/** «+1,2 г.» / «−0,6 г.» for factor rows. */
+/** «+1,2 года» / «−0,6 года» / «+2 года» for factor rows («г.» read as grams next to weight). */
 export function yearsShort(v: number): string {
   if (Math.abs(v) < 0.05) return "0";
-  const s = fmt(Math.abs(round(v, 1)), 1);
-  return `${v > 0 ? "+" : "−"}${s} г.`;
+  const r = Math.abs(round(v, 1));
+  return `${v > 0 ? "+" : "−"}${fmt(r, 1)} ${yearsWord(r)}`;
+}
+
+/**
+ * The body age as shown: the passport age (whole years, as people say it) plus the rounded gap.
+ * So the big number always agrees with «как по паспорту» / «на 2 года старше паспорта».
+ */
+export function shownAge(bodyAge: number, delta: number): number {
+  return Math.floor(bodyAge - delta) + Math.round(delta);
 }
 
 /** «на 4 года старше паспорта» / «на 2 года моложе» / «как по паспорту». */

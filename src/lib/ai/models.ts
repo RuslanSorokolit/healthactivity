@@ -18,6 +18,19 @@ export const AI_TASKS: Record<AiTask, string> = {
 
 export const DEFAULT_MODEL: AiModel = "claude-opus-5-5";
 export const DEFAULT_DAILY_BUDGET_USD = 1;
+/** The highest daily limit a person can set; the administrator (who pays for the key) up to $50. */
+export const MAX_BUDGET_USD = 3;
+export const MAX_ADMIN_BUDGET_USD = 50;
+/**
+ * A safety net for the whole app: all people together in 24 hours. A runaway loop or many
+ * new accounts stop here instead of draining the key. AI_APP_DAILY_LIMIT_USD in Vercel overrides it.
+ */
+export const DEFAULT_APP_DAILY_LIMIT_USD = 20;
+
+export function appDailyLimit(env: string | undefined = process.env.AI_APP_DAILY_LIMIT_USD): number {
+  const v = Number(env);
+  return Number.isFinite(v) && v > 0 ? v : DEFAULT_APP_DAILY_LIMIT_USD;
+}
 
 export interface AiSettings {
   models?: Partial<Record<AiTask, AiModel>>;
@@ -33,9 +46,15 @@ export function modelFor(settings: AiSettings | null | undefined, task: AiTask):
   return isAiModel(m) ? m : DEFAULT_MODEL;
 }
 
-export function dailyBudget(settings: AiSettings | null | undefined): number {
+export function maxBudget(isAdmin: boolean): number {
+  return isAdmin ? MAX_ADMIN_BUDGET_USD : MAX_BUDGET_USD;
+}
+
+/** The person's daily limit; anything above their maximum (e.g. written around the form) is cut to it. */
+export function dailyBudget(settings: AiSettings | null | undefined, isAdmin = false): number {
   const b = settings?.daily_budget_usd;
-  return typeof b === "number" && b > 0 && b <= 50 ? b : DEFAULT_DAILY_BUDGET_USD;
+  if (typeof b !== "number" || !Number.isFinite(b) || b <= 0) return DEFAULT_DAILY_BUDGET_USD;
+  return Math.min(b, maxBudget(isAdmin));
 }
 
 export interface UsageLike {

@@ -37,7 +37,7 @@ import { loadCycle } from "@/lib/cycle/server";
 import { PHASES } from "@/lib/cycle/rules";
 import { PeriodButtons, SexButtons, SymptomChips } from "./cycle/cycle-client";
 import { readBodyAgeCache, type BodyAgeCache } from "@/lib/body-age/cache";
-import { LEVER_EMOJI, YEARS, deltaText, leverTitle } from "@/lib/body-age/texts";
+import { LEVER_EMOJI, YEARS, deltaText, leverTitle, shownAge, yearsWord } from "@/lib/body-age/texts";
 import { ageTone } from "@/components/body-age";
 import { DismissAboutButton } from "./settings/about/about-form";
 import { aboutGaps, gapsText } from "@/lib/profile/about";
@@ -654,9 +654,13 @@ function ProgressStrip({
         <div className="min-w-0 flex-1">
           <p className="text-[15px] font-bold">{done ? "Норма дня выполнена" : `Ещё ${goal - points} ${pointsWord(goal - points)} до нормы дня`}</p>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-ink-2">
-            <Flame days={stats.streak_current} active={stats.streak_current > 0} className="font-normal" />
-            <span>{daysWord(stats.streak_current)} подряд</span>
-            <span aria-hidden>·</span>
+            {stats.streak_current > 0 && (
+              <>
+                <Flame days={stats.streak_current} active className="font-normal" />
+                <span>{daysWord(stats.streak_current)} подряд</span>
+                <span aria-hidden>·</span>
+              </>
+            )}
             <span>уровень {lvl.level}</span>
           </p>
         </div>
@@ -770,9 +774,9 @@ function BodyAgeCard({ cache }: { cache: BodyAgeCache | null }) {
             </p>
             <p className="mt-1 flex items-baseline gap-2">
               <span className="tabular text-[34px] font-bold leading-none tracking-tight" style={{ color: tone.color }}>
-                {fmt(cache.age)}
+                {fmt(shownAge(cache.age, cache.delta))}
               </span>
-              <span className="text-sm text-ink-2">{YEARS(cache.age)}</span>
+              <span className="text-sm text-ink-2">{YEARS(shownAge(cache.age, cache.delta))}</span>
             </p>
             <p className="mt-1 text-sm text-ink-2">
               {deltaText(cache.delta)}
@@ -789,7 +793,7 @@ function BodyAgeCard({ cache }: { cache: BodyAgeCache | null }) {
         {lever && (
           <p className="mt-3 border-t border-line pt-3 text-sm">
             <span aria-hidden>{LEVER_EMOJI[lever.key]}</span> Больше всего поможет: {leverTitle(lever).toLowerCase()}{" "}
-            <span className="tabular font-semibold text-accent-ink">−{fmt(lever.gain, 1)} г.</span>
+            <span className="tabular font-semibold text-accent-ink">−{fmt(lever.gain, 1)} {yearsWord(lever.gain)}</span>
           </p>
         )}
       </section>

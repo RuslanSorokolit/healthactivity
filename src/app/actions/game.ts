@@ -56,7 +56,7 @@ export async function createGroup(_prev: FormState, formData: FormData): Promise
 }
 
 export async function joinGroup(code: string): Promise<FormState> {
-  const { userId } = await requireUser();
+  const { userId, today } = await requireUser();
   if (!hasAdminKey()) return { error: "Сервер ещё не настроен." };
   if (!/^[A-Za-z0-9_-]{10,40}$/.test(code)) return { error: "Ссылка-приглашение неполная." };
   const admin = createAdminClient();
@@ -74,7 +74,7 @@ export async function joinGroup(code: string): Promise<FormState> {
     const { error } = await admin.from("group_members").insert({ group_id: group.id, user_id: userId, role: "member" });
     if (error) return { error: error.message };
     await admin.from("feed_events").upsert(
-      { user_id: userId, kind: "joined", dedupe_key: `joined:${group.id}`, visibility: "groups", occurred_on: new Date().toISOString().slice(0, 10), payload: { group: group.id } },
+      { user_id: userId, kind: "joined", dedupe_key: `joined:${group.id}`, visibility: "groups", occurred_on: today, payload: { group: group.id } },
       { onConflict: "user_id,dedupe_key", ignoreDuplicates: true },
     );
   }

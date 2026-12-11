@@ -4,8 +4,8 @@ import { Fragment, Suspense } from "react";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { hasAiKey } from "@/lib/ai/client";
-import { AI_MODELS, AI_TASKS, dailyBudget, modelFor, type AiTask } from "@/lib/ai/models";
-import { formatDayRu, formatTimeIn, nowMs } from "@/lib/utils/dates";
+import { AI_MODELS, AI_TASKS, dailyBudget, maxBudget, modelFor, type AiTask } from "@/lib/ai/models";
+import { formatDayRu, formatTimeIn, localDate, nowMs } from "@/lib/utils/dates";
 import { signOut } from "@/app/actions/auth";
 import { Card, Notice, PageHeader, PageSkeleton } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
@@ -127,7 +127,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
                   {conn!.status === "active" ? "подключено" : conn!.status === "expired" ? "ключ не действует" : "ошибка"}
                 </span>
               </p>
-              {conn!.last_success_at && <p className="text-ink-2">Последняя загрузка: {formatDayRu(conn!.last_success_at.slice(0, 10))}, {formatTimeIn(profile.timezone, conn!.last_success_at)}</p>}
+              {conn!.last_success_at && <p className="text-ink-2">Последняя загрузка: {formatDayRu(localDate(profile.timezone, new Date(conn!.last_success_at)))}, {formatTimeIn(profile.timezone, conn!.last_success_at)}</p>}
               {conn!.key_expires_on && <p className="text-ink-2">Ключ действует до {formatDayRu(conn!.key_expires_on, { year: true })}</p>}
               {run && (
                 <p className="text-ink-2">
@@ -318,7 +318,8 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
           models={Object.entries(AI_MODELS).map(([id, m]) => ({ id, label: m.label, price: `$${m.input} / $${m.output}` }))}
           tasks={(Object.keys(AI_TASKS) as AiTask[]).filter((t) => t !== "chat").map((t) => ({ id: t, label: AI_TASKS[t], hint: perTask(t) }))}
           current={Object.fromEntries((Object.keys(AI_TASKS) as AiTask[]).map((t) => [t, modelFor(profile.ai_settings, t)]))}
-          budget={dailyBudget(profile.ai_settings)}
+          budget={dailyBudget(profile.ai_settings, profile.is_admin)}
+          maxBudget={maxBudget(profile.is_admin)}
         />
       </Card>
 
@@ -334,7 +335,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
                   <span className="min-w-0 truncate">
                     {i.note || i.email || "Без подписи"}
                     <span className="ml-2 text-ink-2">
-                      {i.used_at ? "использовано" : i.expires_at && Date.parse(i.expires_at) < nowMs() ? "истекло" : `до ${formatDayRu(i.expires_at!.slice(0, 10))}`}
+                      {i.used_at ? "использовано" : i.expires_at && Date.parse(i.expires_at) < nowMs() ? "истекло" : `до ${formatDayRu(localDate(profile.timezone, new Date(i.expires_at!)))}`}
                     </span>
                   </span>
                   {!i.used_at && <RevokeInvite code={i.code} />}

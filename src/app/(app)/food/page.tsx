@@ -169,12 +169,12 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
         <Card title="Итого за день">
           <div className="space-y-3">
             <Meter label="Калории" value={total.kcal} target={target?.kcal_target} unit="ккал" color="var(--m-food)" />
-            <Meter label="Белок" value={total.protein} target={target?.protein_g} unit="г" color="var(--m-hrv)" />
             {(alcoholKcal > 0 || water.day.kcal > 0) && (
               <p className="-mt-1 text-xs text-ink-2">
                 в том числе {[water.day.kcal > 0 && `напитки ${fmt(water.day.kcal)} ккал`, alcoholKcal > 0 && `алкоголь ${fmt(alcoholKcal)} ккал`].filter(Boolean).join(", ")}
               </p>
             )}
+            <Meter label="Белок" value={total.protein} target={target?.protein_g} unit="г" color="var(--m-hrv)" />
             <WaterBar ml={water.day.ml} target={water.target.ml} />
             <p className="text-sm text-ink-2">
               Жиры {fmt(total.fat)} г · углеводы {fmt(total.carbs)} г

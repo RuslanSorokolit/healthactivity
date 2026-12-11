@@ -81,7 +81,7 @@ export function adaptStepGoal(input: {
     if (!capped) {
       const value = Math.min(STEP_MAX, base + (med >= base * 1.25 ? 1000 : 500));
       if (value !== base) {
-        return { value, reason: `Цель повышена: вы выполнили её ${hits} из ${last7.length} дней, в среднем ${fmt(Math.round(med))} шагов.`, changed: true };
+        return { value, reason: `Цель повышена: вы выполнили её ${hits} из ${last7.length} дней, обычно ${fmt(Math.round(med))} шагов в день.`, changed: true };
       }
     }
     return { value: base, reason: `Цель выполняется ${hits} из ${last7.length} дней — так держать.`, changed: false };
@@ -91,7 +91,7 @@ export function adaptStepGoal(input: {
     if (value < base) {
       return {
         value,
-        reason: `Цель снижена ближе к вашему уровню: в среднем ${fmt(Math.round(med))} шагов, выполнено ${hits} из ${last7.length} дней. Стабильно выполнять чуть меньшую цель полезнее.`,
+        reason: `Цель снижена ближе к вашему уровню: обычно ${fmt(Math.round(med))} шагов в день, выполнено ${hits} из ${last7.length} дней. Стабильно выполнять чуть меньшую цель полезнее.`,
         changed: true,
       };
     }

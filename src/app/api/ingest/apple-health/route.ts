@@ -9,7 +9,7 @@ import { importWater } from "@/lib/water/server";
 import { localDate } from "@/lib/utils/dates";
 import type { SourceBatch } from "@/lib/sources/types";
 import { persistBatch } from "@/lib/sync/persist";
-import { afterNewData, getProfile } from "@/lib/sync/run";
+import { afterNewData, earlierPushInFlight, getProfile } from "@/lib/sync/run";
 import { ingestLinkPage } from "@/lib/sources/ingest-page";
 
 // A first upload can carry 90 days; scores and points for them take a few seconds.
@@ -139,13 +139,17 @@ export async function POST(request: Request) {
   if (from && to) {
     const [lo, hi] = [from, to];
     after(async () => {
+      const base = { ...counts, range: [from, to], ...extra };
       try {
-        const stats = await afterNewData(db, profile, lo, hi, "push");
+        // A second upload seconds after the first (a double tap, a retry) must not write the advice twice.
+        const busy = await earlierPushInFlight(db, userId, "apple_health", run.data?.id);
+        const stats = await afterNewData(db, profile, lo, hi, busy ? null : "push");
         if (run.data?.id) {
-          await db.from("sync_runs").update({ stats: { ...counts, range: [from, to], ...extra, ...stats } }).eq("id", run.data.id);
+          await db.from("sync_runs").update({ stats: { ...base, ...stats, ...(busy ? { advice: "left_to_earlier_upload" } : {}), processed: true } }).eq("id", run.data.id);
         }
       } catch (err) {
         console.error(`[apple] ${userId} post-processing failed:`, err);
+        if (run.data?.id) await db.from("sync_runs").update({ stats: { ...base, processed: true, post_error: String(err).slice(0, 300) } }).eq("id", run.data.id);
       }
     });
   }

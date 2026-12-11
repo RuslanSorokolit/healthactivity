@@ -13,7 +13,7 @@ import { GOAL_LABELS, KIND_LABELS, SESSION_COLUMNS, type PlanSession } from "@/l
 import { MIN_LEARN_DAYS } from "@/lib/learning/patterns";
 import type { Targets } from "@/lib/learning/targets";
 import { projectedDate, weeklyTrend } from "@/lib/metrics/weight";
-import { addDays, formatDayRu, nowMs, plural, weekdayShortRu } from "@/lib/utils/dates";
+import { addDays, formatDayRu, localDate, nowMs, plural, weekdayShortRu } from "@/lib/utils/dates";
 import { fmt, round } from "@/lib/utils/num";
 import { Card, Notice, PageHeader, PageSkeleton } from "@/components/ui";
 import { buttonClass } from "@/components/button-class";
@@ -50,7 +50,7 @@ function QuickLink({ href, icon, title, text }: { href: string; icon: React.Reac
 const kg = (v: number) => `${round(v, 1).toString().replace(".", ",")} кг`;
 
 async function Plan() {
-  const { supabase, userId, today } = await requireUser();
+  const { supabase, userId, today, profile } = await requireUser();
   const { data: plans } = await supabase.from("plans").select(PLAN_COLUMNS).eq("user_id", userId).in("status", ["active", "generating", "failed"]).order("created_at", { ascending: false }).limit(3);
   const all = (plans ?? []) as PlanRow[];
   const active = all.find((p) => p.status === "active") ?? null;
@@ -379,7 +379,7 @@ async function Plan() {
 
       <div className="flex flex-wrap items-center justify-between gap-3 px-1 pb-2 text-xs text-ink-3">
         <span>
-          Составлен {formatDayRu(active.created_at.slice(0, 10))} · не медицинская консультация
+          Составлен {formatDayRu(localDate(profile.timezone, new Date(active.created_at)))} · не медицинская консультация
         </span>
         <ArchivePlanButton />
       </div>
