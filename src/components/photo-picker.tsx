@@ -236,7 +236,7 @@ export function AvatarPhotoPicker({ userId, name, avatar, level }: { userId: str
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-sm text-ink-2">
-            {hasPhoto ? "Это фото видят участники ваших групп: в рейтинге, ленте и на пьедестале." : "Добавьте своё фото: оно появится в рейтинге, ленте и на пьедестале."}
+            {hasPhoto ? "Это фото видят другие в приложении: в разделе «Люди», рейтинге, ленте и на пьедестале." : "Добавьте своё фото: оно появится в разделе «Люди», рейтинге, ленте и на пьедестале."}
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" disabled={pending} onClick={() => input.current?.click()} className={buttonClass(hasPhoto ? "secondary" : "primary")}>

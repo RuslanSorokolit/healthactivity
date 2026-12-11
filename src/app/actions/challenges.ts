@@ -40,7 +40,7 @@ export async function createChallenge(_prev: FormState, formData: FormData): Pro
   const f = parsed.data;
   const admin = createAdminClient();
 
-  // Who is invited: group mates only.
+  // Who is invited: a whole group, or anyone this person may see in «Люди».
   let groupId: string | null = null;
   let invited: string[] = [];
   if (f.group && UUID.test(f.group)) {
@@ -52,8 +52,10 @@ export async function createChallenge(_prev: FormState, formData: FormData): Pro
   } else {
     const ids = [...new Set((f.with ?? "").split(",").map((s) => s.trim()).filter((s) => UUID.test(s) && s !== userId))];
     for (const id of ids) {
-      const { data: mate } = await supabase.rpc("is_group_mate", { p_user: id });
-      if (mate !== true) return { error: "Вызвать можно только тех, кто с вами в одной группе." };
+      let check = await supabase.rpc("can_see_person", { p_user: id });
+      // Before the directory migration: group mates only.
+      if (check.error) check = await supabase.rpc("is_group_mate", { p_user: id });
+      if (check.data !== true) return { error: "Этого человека нет в списке «Люди». Обновите страницу и выберите снова." };
     }
     invited = ids;
   }

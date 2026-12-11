@@ -366,7 +366,7 @@ export function GameSettingsForm({
   avatar: string | null;
   photoAvatar: string | null;
   initial: string;
-  share: { steps: boolean; workouts: boolean; sleep: boolean };
+  share: { steps: boolean; workouts: boolean; sleep: boolean; listed: boolean };
 }) {
   const [state, action] = useActionState<FormState, FormData>(updateGameSettings, {});
   return (
@@ -397,6 +397,16 @@ export function GameSettingsForm({
             </label>
           ))}
         </div>
+      </fieldset>
+      <fieldset className="space-y-2">
+        <legend className="mb-1 text-sm text-ink-2">Кто вас видит</legend>
+        <label className="flex min-h-10 cursor-pointer items-center justify-between gap-3 rounded-xl border border-line px-3 py-2">
+          <span className="text-sm">
+            Показывать меня в разделе «Люди» всем в приложении
+            <span className="block text-xs text-ink-2">Имя, фото, уровень и очки недели. Если выключить, вас увидят только участники ваших групп.</span>
+          </span>
+          <input type="checkbox" name="share_listed" defaultChecked={share.listed} className="size-5 shrink-0 accent-[var(--accent)]" />
+        </label>
       </fieldset>
       <fieldset className="space-y-2">
         <legend className="mb-1 text-sm text-ink-2">Что видят участники ваших групп, кроме очков, серий и наград</legend>

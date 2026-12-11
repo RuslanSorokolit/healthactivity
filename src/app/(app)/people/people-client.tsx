@@ -303,6 +303,10 @@ export function ChallengeForm({
   const [start, setStart] = useState<"today" | "tomorrow">("today");
   const [title, setTitle] = useState("");
   const [proof, setProof] = useState<ProofKind>("video");
+  const [q, setQ] = useState("");
+  const query = q.toLocaleLowerCase("ru").replaceAll("ё", "е").trim();
+  // A long list gets a search; the people already picked always stay in view.
+  const pickable = query ? people.filter((p) => picked.has(p.id) || p.name.toLocaleLowerCase("ru").replaceAll("ё", "е").includes(query)) : people;
 
   const suggested = useMemo(() => defaultTarget(metric, days), [metric, days]);
   const targetNum = Number(target.replace(/\s/g, "").replace(",", ".")) || suggested;
@@ -334,8 +338,22 @@ export function ChallengeForm({
 
       <fieldset>
         <legend className="mb-2 text-sm font-semibold">Кого вызываете</legend>
+        {people.length > 8 && (
+          <input
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            // Enter must not send the whole challenge form.
+            onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
+            placeholder="Найти по имени"
+            aria-label="Найти человека"
+            className="field mb-2"
+            enterKeyHint="search"
+            autoComplete="off"
+          />
+        )}
         <div className="flex flex-wrap gap-2">
-          {people.map((p) => (
+          {pickable.map((p) => (
             <button
               key={p.id}
               type="button"
