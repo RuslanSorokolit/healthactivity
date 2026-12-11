@@ -57,6 +57,8 @@ export interface SnapshotInput {
   alcohol?: unknown;
   /** Menstrual cycle: day, phase, symptoms (only when the person turned cycle tracking on). */
   cycle?: unknown;
+  /** Body age: the estimate, what adds or takes years, and the strongest levers. */
+  body_age?: unknown;
 }
 
 const r0 = (v: number | null | undefined) => (v == null ? null : Math.round(v));
@@ -224,5 +226,6 @@ export function buildSnapshot(input: SnapshotInput) {
     brain: input.brain ?? null,
     alcohol: input.alcohol ?? null,
     cycle: input.cycle ?? null,
+    body_age: input.body_age ?? null,
   };
 }

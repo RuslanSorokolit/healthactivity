@@ -21,6 +21,8 @@ export interface AwardContext {
   weightGoal: { start: number | null; target: number } | null;
   /** Finished challenges the person played (wins, team wins, completed tasks, bonus XP). */
   challenges?: ChallengeOutcome[];
+  /** Body age: gap to the passport age every 7 days (p = preliminary) and the first solid gap. */
+  bodyAge?: { weekly: Array<{ d: string; delta: number; p: boolean }>; baseline: { date: string; delta: number } | null } | null;
 }
 
 interface Derived {
@@ -38,6 +40,9 @@ interface Derived {
   chWins: number[];
   chTeam: number[];
   chCustom: number[];
+  /** Per day: years younger than the passport, and years won back since the first estimate. */
+  bodyYounger: number[];
+  bodyGain: number[];
 }
 
 export interface AwardDef {
@@ -307,6 +312,26 @@ export const AWARDS: AwardDef[] = [
     what: (n) => `${n} ${plural(n, ["задание", "задания", "заданий"])} выполнено с доказательством`,
     value: (_f, i, d) => d.chCustom[i],
   },
+  {
+    code: "body_younger",
+    emoji: "🧬",
+    title: "Моложе паспорта",
+    category: "body",
+    tiers: [1, 3, 5],
+    mode: "max",
+    what: (n) => `Возраст тела на ${n} ${plural(n, ["год", "года", "лет"])} моложе паспорта`,
+    value: (_f, i, d) => d.bodyYounger[i],
+  },
+  {
+    code: "body_gain",
+    emoji: "⏳",
+    title: "Тело молодеет",
+    category: "body",
+    tiers: [1, 2, 4],
+    mode: "max",
+    what: (n) => `Возраст тела снизился на ${n} ${plural(n, ["год", "года", "лет"])}`,
+    value: (_f, i, d) => d.bodyGain[i],
+  },
 ];
 
 export const AWARD_BY_CODE = new Map(AWARDS.map((a) => [a.code, a]));
@@ -372,9 +397,24 @@ function derive(ctx: AwardContext): Derived {
     return Math.max(0, Math.floor((start - avg) * 10) / 10);
   });
 
+  // Body age as of each day: the newest weekly point not after it (preliminary points never count).
+  const solid = (ctx.bodyAge?.weekly ?? []).filter((w) => !w.p).sort((a, b) => a.d.localeCompare(b.d));
+  const base = ctx.bodyAge?.baseline ?? null;
+  let k = -1;
+  const bodyYounger: number[] = [];
+  const bodyGain: number[] = [];
+  for (const r of rows) {
+    while (k + 1 < solid.length && solid[k + 1].d <= r.date) k++;
+    const w = k >= 0 ? solid[k] : null;
+    bodyYounger.push(w ? Math.max(0, Math.floor(-w.delta * 10) / 10) : 0);
+    bodyGain.push(w && base && w.d > base.date ? Math.max(0, Math.floor((base.delta - w.delta) * 10) / 10) : 0);
+  }
+
   return {
     rows,
     streakRun: ctx.streakRun,
+    bodyYounger,
+    bodyGain,
     stepGoalRun: runLengths(dates, (_d, i) => (f(i).steps ?? 0) >= stepGoalOf(f(i))),
     sleepRun: runLengths(dates, (_d, i) => (f(i).sleep_min ?? 0) >= 420),
     earlyBedRun: runLengths(dates, (_d, i) => isEarlyBedtime(f(i).bedtime)),

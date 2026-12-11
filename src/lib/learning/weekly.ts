@@ -1,4 +1,5 @@
 import "server-only";
+import { bodyAgeForPrompt, readBodyAgeCache } from "../body-age/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { callStructured, describeAiError, hasAiKey } from "../ai/client";
 import { modelFor } from "../ai/models";
@@ -221,7 +222,9 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
     sleepDays: learnDays.map((d) => ({ date: d.date, sleep_min: d.sleep_min, bedtime_min: d.bedtime_min })),
   });
   const numbers = weekNumbers(learnDays, week, (alcoholRes.data ?? []).length > 0 ? (alcoholRes.data ?? []).map((a) => ({ date: a.date as string, std_drinks: Number(a.std_drinks) })) : null, meals);
-  const extras = { numbers, learned: learned.preferences.map((p) => p.text) };
+  const { data: learningRow } = await db.from("learning").select("stats").eq("user_id", userId).maybeSingle();
+  const bodyAgeBlock = bodyAgeForPrompt(readBodyAgeCache(learningRow?.stats));
+  const extras = { numbers, learned: learned.preferences.map((p) => p.text), body_age: bodyAgeBlock };
 
   // 4. Plan: adherence and the review of the coming days.
   let review = "no_plan";
@@ -275,6 +278,7 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
         changes,
         brain,
         cycle: cycleBlock,
+        bodyAge: bodyAgeBlock,
         weightTrend: weightTrendKgWeek(weights.filter((w) => w.date >= addDays(today, -28))),
       });
     } catch (err) {
@@ -306,6 +310,9 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
     // Private: her numbers by cycle phase (only for cycle tracking, never shown to others).
     ...(cycleProfile ? { cycle: cycleProfile } : {}),
   };
+  // The body-age cache lives in the same column and is refreshed separately: keep it.
+  const bodyAge = readBodyAgeCache(learningRow?.stats);
+  if (bodyAge) Object.assign(stats, { body_age: bodyAge });
   const { error } = await db.from("learning").upsert({ user_id: userId, week_of: week, stats, targets }, { onConflict: "user_id" });
   if (error) throw new Error(`learning: ${error.message}`);
   return `ok (patterns ${found.length}, changes ${changes.length}, review ${review})`;
@@ -327,7 +334,7 @@ async function reviewWeek(
     insights: string[];
     changes: TargetChange[];
     brain: Record<string, unknown>;
-    extras: { numbers: WeekNumbers; learned: string[] };
+    extras: { numbers: WeekNumbers; learned: string[]; body_age: ReturnType<typeof bodyAgeForPrompt> };
     cycle: Record<string, unknown> | null;
   },
 ): Promise<string> {
@@ -383,6 +390,7 @@ async function reviewWeek(
     numbers_vs_previous_week: ctx.extras.numbers,
     brain: ctx.brain,
     cycle: ctx.cycle,
+    body_age: ctx.extras.body_age,
     days_to_plan: upcoming,
   };
 
@@ -442,6 +450,7 @@ async function digestWeek(
     changes: TargetChange[];
     brain: Record<string, unknown>;
     cycle: Record<string, unknown> | null;
+    bodyAge: ReturnType<typeof bodyAgeForPrompt>;
     weightTrend: number | null;
   },
 ): Promise<string> {
@@ -478,6 +487,7 @@ async function digestWeek(
     },
     brain: ctx.brain,
     cycle: ctx.cycle,
+    body_age: ctx.bodyAge,
   };
   const { data, model } = await callStructured({
     userId: profile.id,

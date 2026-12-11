@@ -418,3 +418,84 @@ export function mapWeights(json: unknown): BodyRow[] {
   visit(json);
   return [...out.values()];
 }
+
+// ---------------------------------------------------------------------------
+// VO2max and Garmin's «fitness age»
+// ---------------------------------------------------------------------------
+
+/**
+ * /metrics-service/metrics/maxmet/daily/{a}/{b}: one entry per day with a «generic»
+ * (running and walking) and a «cycling» VO2max. The generic value is preferred; cycling fills in.
+ * Shapes vary between Garmin endpoints, so any object with a date and a VO2max value is accepted.
+ */
+export function mapVo2Max(json: unknown): DailyMetricRow[] {
+  const items: unknown[] = Array.isArray(json)
+    ? json
+    : isObj(json)
+      ? ((Object.values(json).find(Array.isArray) as unknown[] | undefined) ?? [json])
+      : [];
+  const byDate = new Map<string, { generic: number | null; cycling: number | null; fitnessAge: number | null }>();
+  const take = (date: string | null, sport: "generic" | "cycling", o: unknown) => {
+    if (!date || !isObj(o)) return;
+    const v = num(pick(o, "vo2MaxPreciseValue", "vo2MaxValue", "vo2Max", "value"));
+    const cur = byDate.get(date) ?? { generic: null, cycling: null, fitnessAge: null };
+    if (v != null && v >= 10 && v <= 95 && cur[sport] == null) cur[sport] = Math.round(v * 10) / 10;
+    const fa = num(pick(o, "fitnessAge"));
+    if (fa != null && fa >= 10 && fa <= 110 && cur.fitnessAge == null) cur.fitnessAge = Math.round(fa * 10) / 10;
+    byDate.set(date, cur);
+  };
+  for (const item of items) {
+    if (!isObj(item)) continue;
+    const date = dateOf(pick(item, "calendarDate", "generic.calendarDate", "cycling.calendarDate", "date"));
+    if (isObj(item.generic) || isObj(item.cycling)) {
+      take(dateOf(pick(item, "generic.calendarDate")) ?? date, "generic", item.generic);
+      take(dateOf(pick(item, "cycling.calendarDate")) ?? date, "cycling", item.cycling);
+    } else {
+      const sport = String(pick(item, "sport") ?? "").toLowerCase().includes("cycl") ? "cycling" : "generic";
+      take(date, sport, item);
+    }
+  }
+  const rows: DailyMetricRow[] = [];
+  for (const [date, v] of byDate) {
+    const value = v.generic ?? v.cycling;
+    if (value == null && v.fitnessAge == null) continue;
+    rows.push({
+      date,
+      source: "garmin",
+      extras: compact({
+        vo2max: value,
+        vo2max_sport: value == null ? null : v.generic != null ? "running" : "cycling",
+        vo2max_cycling: v.generic != null ? v.cycling : null,
+        garmin_fitness_age: v.fitnessAge,
+      }),
+    });
+  }
+  return rows.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/**
+ * /fitnessage-service/fitnessage/v2/{date}: Garmin's fitness age, the age it says is achievable
+ * and the parts it is built from (vigorous days and minutes, resting pulse, BMI or body fat).
+ */
+export function mapFitnessAge(json: unknown, date: string): DailyMetricRow | null {
+  if (!isObj(json)) return null;
+  const fa = num(pick(json, "fitnessAge", "currentFitnessAge", "fitnessAgeValue"));
+  if (fa == null || fa < 10 || fa > 110) return null;
+  const components: Record<string, unknown> = {};
+  const comps = pick(json, "components");
+  if (isObj(comps)) {
+    for (const [k, v] of Object.entries(comps)) {
+      if (isObj(v)) components[k] = compact({ value: num(v.value), target: num(pick(v, "targetValue", "target")), improvement: num(pick(v, "improvementValue")) });
+      else if (num(v) != null) components[k] = { value: num(v) };
+    }
+  }
+  return {
+    date: dateOf(pick(json, "calendarDate", "date")) ?? date,
+    source: "garmin",
+    extras: compact({
+      garmin_fitness_age: Math.round(fa * 10) / 10,
+      garmin_fitness_age_achievable: num(pick(json, "achievableFitnessAge")),
+      garmin_fitness_age_components: Object.keys(components).length ? components : null,
+    }),
+  };
+}

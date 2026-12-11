@@ -51,6 +51,12 @@ export function sanitizeBatch(batch: SourceBatch, ctx: SanityContext = {}): Sani
       row.hrv_ms = null;
       warnings.add("hrv_implausible");
     }
+    const vo2 = row.extras?.vo2max;
+    if (typeof vo2 === "number" && (vo2 < 10 || vo2 > 95)) {
+      row.extras = { ...row.extras };
+      delete row.extras.vo2max;
+      warnings.add("vo2max_implausible");
+    }
     return row;
   });
 

@@ -57,6 +57,11 @@ export interface DayRecord {
   body_battery_wake: number | null;
   spo2_avg: number | null;
   respiration_avg: number | null;
+  /** VO2max measured by the watch that day (ml/kg/min), and which tracker it came from. */
+  vo2max: number | null;
+  vo2max_source: string | null;
+  /** Garmin's own «fitness age», when Garmin computed it for that day. */
+  fitness_age_garmin: number | null;
   sleep: SleepRecord | null;
 }
 
@@ -82,7 +87,7 @@ function toNum(v: unknown): number | null {
 }
 
 function emptyDay(date: string): DayRecord {
-  const d = { date, sleep: null, hrv_status: null, body_battery_wake: null } as Record<string, unknown>;
+  const d = { date, sleep: null, hrv_status: null, body_battery_wake: null, vo2max: null, vo2max_source: null, fitness_age_garmin: null } as Record<string, unknown>;
   for (const f of DAY_FIELDS) if (!(f in d)) d[f] = null;
   return d as unknown as DayRecord;
 }
@@ -106,10 +111,14 @@ export function mergeDays(dailyRows: Row[], sleepRows: Row[]): DayRecord[] {
       if (d[f] != null) continue;
       d[f] = f === "hrv_status" ? ((r[f] as string | null) ?? null) : toNum(r[f]);
     }
-    if (d.body_battery_wake == null) {
-      const extras = (r.extras ?? {}) as Row;
-      d.body_battery_wake = toNum(extras.body_battery_at_wake) ?? null;
+    const extras = (r.extras ?? {}) as Row;
+    if (d.body_battery_wake == null) d.body_battery_wake = toNum(extras.body_battery_at_wake) ?? null;
+    const vo2 = toNum(extras.vo2max);
+    if (d.vo2max == null && vo2 != null && vo2 >= 10 && vo2 <= 95) {
+      d.vo2max = vo2;
+      d.vo2max_source = String(r.source);
     }
+    if (d.fitness_age_garmin == null) d.fitness_age_garmin = toNum(extras.garmin_fitness_age);
   }
 
   const sortedSleep = [...sleepRows].sort((a, b) => rank(String(a.source)) - rank(String(b.source)));

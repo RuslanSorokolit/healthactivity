@@ -219,8 +219,9 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
         <NotifyCard publicKey={pushKey} prefs={notifyOf((profile as { notify?: unknown }).notify)} devices={pushDevices} />
       </Card>
 
-      <Card title="Профиль">
-        <p className="mb-3 text-sm text-ink-2">Возраст, пол и рост нужны для пульсовых зон и расчёта калорий.</p>
+      <Card title="Профиль" className="scroll-mt-4">
+        <div id="profile" />
+        <p className="mb-3 text-sm text-ink-2">Возраст, пол и рост нужны для пульсовых зон, расчёта калорий и возраста тела.</p>
         <ProfileForm profile={profile} timezones={timezones} />
       </Card>
 

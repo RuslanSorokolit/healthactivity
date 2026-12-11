@@ -108,6 +108,8 @@ export interface SourceBatch {
   raw: RawRecord[];
   /** Sections that failed without stopping the whole sync. */
   warnings: string[];
+  /** Optional extras that could not be read (logged only, the sync still counts as fine). */
+  notes?: string[];
   calls: number;
 }
 

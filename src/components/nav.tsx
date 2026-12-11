@@ -4,7 +4,7 @@ import clsx from "clsx";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
-import { Brain, ChartLine, ClipboardList, HeartPulse, Scale, Settings, Sparkles, Trophy, Users, Utensils } from "lucide-react";
+import { Brain, ChartLine, ClipboardList, HeartPulse, Hourglass, Scale, Settings, Sparkles, Trophy, Users, Utensils } from "lucide-react";
 
 const ITEMS: Array<{ href: string; label: string; icon: typeof HeartPulse; tab: boolean; also?: string[] }> = [
   // On phones "Фокус" and "Цикл" open from "Сегодня", so that tab lights up there.
@@ -13,9 +13,10 @@ const ITEMS: Array<{ href: string; label: string; icon: typeof HeartPulse; tab: 
   { href: "/plan", label: "План", icon: ClipboardList, tab: true, also: ["/body"] },
   { href: "/focus", label: "Фокус", icon: Brain, tab: false },
   { href: "/food", label: "Еда", icon: Utensils, tab: true },
-  // "Итоги" opens from the advice and from «Тренды» on phones.
-  { href: "/trends", label: "Тренды", icon: ChartLine, tab: true, also: ["/insights"] },
+  // "Итоги" and «Возраст тела» open from «Сегодня» and «Тренды» on phones.
+  { href: "/trends", label: "Тренды", icon: ChartLine, tab: true, also: ["/insights", "/age"] },
   { href: "/insights", label: "Итоги", icon: Sparkles, tab: false },
+  { href: "/age", label: "Возраст тела", icon: Hourglass, tab: false },
   { href: "/body", label: "Вес", icon: Scale, tab: false },
   { href: "/game", label: "Прогресс", icon: Trophy, tab: true },
   { href: "/people", label: "Люди", icon: Users, tab: true },

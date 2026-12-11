@@ -24,6 +24,8 @@ import { notifyEvening } from "../push/notify";
 import { notifyChallengeReminders } from "../challenges/remind-server";
 import { sendPush } from "../push/server";
 import { morningMessage } from "../push/texts";
+import { refreshBodyAge } from "../body-age/server";
+import { bodyAgeForPrompt, readBodyAgeCache } from "../body-age/cache";
 
 export type SyncTrigger = "cron" | "cron_retry" | "cron_refresh" | "manual" | "connect" | "push";
 
@@ -149,6 +151,7 @@ async function syncUser(userId: string, trigger: SyncTrigger): Promise<SyncOutco
     stats.activities = batch.activities.length;
     stats.weights = batch.body.length;
     if (batch.warnings.length) stats.warnings = batch.warnings;
+    if (batch.notes?.length) stats.notes = batch.notes;
 
     const saved = await persistBatch(db, userId, "garmin", batch);
     if (saved.warnings.length) stats.sanity = saved.warnings;
@@ -171,6 +174,8 @@ async function syncUser(userId: string, trigger: SyncTrigger): Promise<SyncOutco
 
     // Once a week: personal patterns, adapted targets and the plan review (before the advice uses them).
     if (trigger !== "cron_refresh") stats.weekly = await maybeRunWeekly(db, profile, today, { allowAi: true, notify: trigger === "cron" || trigger === "cron_retry" });
+    // Body age (cached for the Today card, awards and the advice).
+    stats.body_age = await refreshBodyAge(db, userId, profile, today);
 
     // The morning recommendation.
     const rec = trigger === "cron_refresh" ? "skipped" : await maybeRecommend(db, profile, today, trigger);
@@ -251,6 +256,7 @@ export async function afterNewData(
   if (recommendTrigger && !(recommendTrigger === "push" && localHour(profile.timezone) < profile.sync_hour)) {
     stats.weekly = await maybeRunWeekly(db, profile, today, { allowAi: true, notify: recommendTrigger !== "manual" });
   }
+  stats.body_age = await refreshBodyAge(db, profile.id, profile, today);
   if (recommendTrigger) stats.recommendation = await maybeRecommend(db, profile, today, recommendTrigger);
   try {
     const game = await updateGame(db, profile.id, { from: lo <= hi ? lo : today });
@@ -405,6 +411,13 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
     .eq("user_id", userId)
     .gte("date", addDays(today, -13))
     .then(({ data }) => alcoholForPrompt((data ?? []) as DrinkRow[], today, profile.timezone), () => null);
+  // Body age from the cache refreshed earlier in this sync (never blocks the advice).
+  const bodyAge = await db
+    .from("learning")
+    .select("stats")
+    .eq("user_id", userId)
+    .maybeSingle()
+    .then(({ data }) => bodyAgeForPrompt(readBodyAgeCache(data?.stats)), () => null);
   // Brain: state, focus windows, reaction tests, focus sessions (never blocks the advice).
   const brain = await loadBrain(db, userId, { today, timezone: profile.timezone, days, nowMs: Date.now() })
     .then((b) => brainForPrompt(b, today))
@@ -446,6 +459,7 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
     brain,
     alcohol,
     cycle: advice.cycle,
+    body_age: bodyAge,
   });
 
   const { content, model } = await generateDailyRecommendation({
