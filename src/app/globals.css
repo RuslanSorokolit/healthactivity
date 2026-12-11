@@ -14,6 +14,8 @@
   --ink: #f3f5f8;
   --ink-2: #9aa3b0;
   --ink-3: #6c7482;
+  /* Small text in page headers sits directly on the colored light, so it is a touch lighter than ink-2. */
+  --ink-head: #c3c9d2;
   --line: rgba(255, 255, 255, 0.07);
   --line-2: rgba(255, 255, 255, 0.12);
   --grid: rgba(255, 255, 255, 0.06);
@@ -57,6 +59,7 @@
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
   --color-ink-3: var(--ink-3);
+  --color-ink-head: var(--ink-head);
   --color-line: var(--line);
   --color-line-2: var(--line-2);
   --color-accent: var(--accent);
@@ -195,4 +198,32 @@ body::before {
 
 @media (prefers-reduced-motion: reduce) {
   .animate-pop-in, .animate-float-up, .animate-flicker, .animate-grow-x, .animate-grow-y, .animate-frame-glow { animation: none; }
+}
+
+/*
+ * Ambient light (components/ambient.tsx): today's readiness colors the soft light behind every screen.
+ * Green = ready for load, amber = moderate, calm blue = recovery day; no score yet = the plain glow above.
+ * The gradients are painted once; only transform drifts, very slowly (GPU), and the layer fades in.
+ * The layer has the page color under it, so it replaces the default glow instead of mixing with it.
+ */
+.ambient { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; background: var(--page); animation: ambient-in 1.2s ease-out both; }
+.ambient-blob { position: absolute; border-radius: 50%; will-change: transform; }
+.ambient .a1 { width: 110vmax; height: 80vmax; left: -35vmax; top: -45vmax; animation: ambient-a 48s ease-in-out infinite alternate; }
+.ambient .a2 { width: 90vmax; height: 70vmax; right: -40vmax; top: -38vmax; animation: ambient-b 60s ease-in-out infinite alternate; }
+.ambient .a3 { width: 80vmax; height: 60vmax; left: 10vmax; top: -20vmax; animation: ambient-c 72s ease-in-out infinite alternate; }
+.ambient[data-tone="good"] .a1 { background: radial-gradient(closest-side, rgba(61, 220, 151, 0.34), transparent); }
+.ambient[data-tone="good"] .a2 { background: radial-gradient(closest-side, rgba(34, 211, 238, 0.24), transparent); }
+.ambient[data-tone="good"] .a3 { background: radial-gradient(closest-side, rgba(163, 230, 53, 0.10), transparent); }
+.ambient[data-tone="ok"] .a1 { background: radial-gradient(closest-side, rgba(251, 191, 36, 0.32), transparent); }
+.ambient[data-tone="ok"] .a2 { background: radial-gradient(closest-side, rgba(251, 113, 133, 0.26), transparent); }
+.ambient[data-tone="ok"] .a3 { background: radial-gradient(closest-side, rgba(251, 146, 60, 0.12), transparent); }
+.ambient[data-tone="low"] .a1 { background: radial-gradient(closest-side, rgba(99, 102, 241, 0.38), transparent); }
+.ambient[data-tone="low"] .a2 { background: radial-gradient(closest-side, rgba(56, 189, 248, 0.20), transparent); }
+.ambient[data-tone="low"] .a3 { background: radial-gradient(closest-side, rgba(139, 92, 246, 0.12), transparent); }
+@keyframes ambient-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ambient-a { to { transform: translate3d(8vmax, 6vmax, 0) scale(1.08); } }
+@keyframes ambient-b { to { transform: translate3d(-10vmax, 8vmax, 0) scale(0.94); } }
+@keyframes ambient-c { to { transform: translate3d(6vmax, -4vmax, 0) scale(1.12); } }
+@media (prefers-reduced-motion: reduce) {
+  .ambient, .ambient .ambient-blob { animation: none; }
 }

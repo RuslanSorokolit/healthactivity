@@ -48,9 +48,9 @@ export function PageHeader({
   return (
     <header className="mb-4 flex items-start justify-between gap-3 lg:mb-6 lg:items-center">
       <div className="min-w-0">
-        {eyebrow && <div className="mb-1 text-[13px] font-medium text-ink-2 lg:text-sm">{eyebrow}</div>}
+        {eyebrow && <div className="mb-1 text-[13px] font-medium text-ink-head lg:text-sm">{eyebrow}</div>}
         <h1 className="text-[24px] font-bold leading-tight tracking-tight sm:text-[28px] lg:text-[34px]">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-ink-2 lg:text-[15px]">{subtitle}</p>}
+        {subtitle && <p className="mt-1 text-sm text-ink-head lg:text-[15px]">{subtitle}</p>}
       </div>
       {action}
     </header>
