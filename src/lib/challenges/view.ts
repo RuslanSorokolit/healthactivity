@@ -3,7 +3,23 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadPeople } from "../game/queries";
 import { isPhotoAvatar } from "../photos";
 import { daysBetween, localDate, plural } from "../utils/dates";
-import { approvalsNeeded, challengeDays, metricStandings, shares, teamScores, totalOf, type PointsDay, type ProofStatus, type TeamScore } from "./rules";
+import {
+  approvalsNeeded,
+  challengeDays,
+  challengeValues,
+  goalsOf,
+  isCombo,
+  metricStandings,
+  shares,
+  teamScores,
+  totalsOf,
+  type ComboPart,
+  type MetricGoal,
+  type PointsDay,
+  type ProofStatus,
+  type TeamScore,
+  type Totals,
+} from "./rules";
 import { PROOF_BUCKET, type Challenge, type ParticipantRow } from "./server";
 
 export interface PlayerView {
@@ -13,8 +29,10 @@ export interface PlayerView {
   level: number;
   is_me: boolean;
   status: ParticipantRow["status"];
-  /** Total so far (standard challenges). */
+  /** Total so far (standard challenges); with several measures, the combined score. */
   value: number | null;
+  /** Several measures: the player's result in each. */
+  parts: ComboPart[] | null;
   /** 0..1 for progress bars. */
   share: number;
   place: number | null;
@@ -47,6 +65,12 @@ export interface ChallengeView {
   ended: boolean;
   /** Approvals a proof needs. */
   needed: number;
+  /** Measures of a standard challenge (one, or several in a «многоборье»). */
+  goals: MetricGoal[];
+  /** Several measures at once. */
+  combo: boolean;
+  /** The viewer created it. */
+  mine: boolean;
   /** Team challenges: both teams' scores so far (or final), with bar shares. */
   teams: Array<TeamScore & { share: number }> | null;
   /** My team in a team challenge. */
@@ -115,11 +139,26 @@ export async function buildViews(
     const day = !started ? 0 : ended ? days : daysBetween(c.start_date, today) + 1;
     const accepted = c.participants.filter((p) => p.status === "accepted");
 
-    const values = new Map<string, number>();
-    if (c.kind === "metric" && c.metric) {
-      for (const p of accepted) {
-        const v = c.status === "finished" ? Number(p.final_value ?? 0) : totalOf(c.metric, liveDays.get(p.user_id) ?? [], c.start_date, c.end_date);
-        values.set(p.user_id, v);
+    const goals = c.kind === "metric" ? goalsOf(c) : [];
+    const combo = c.kind === "metric" && isCombo(c);
+    let values = new Map<string, number>();
+    let parts: Map<string, ComboPart[]> | null = null;
+    if (goals.length) {
+      if (c.status === "finished" && !combo) {
+        for (const p of accepted) values.set(p.user_id, Number(p.final_value ?? 0));
+      } else {
+        // Live totals, or the final ones a finished «многоборье» kept by measure.
+        const totals = new Map<string, Totals>();
+        for (const p of accepted) {
+          totals.set(
+            p.user_id,
+            c.status === "finished"
+              ? (c.result.totals?.[p.user_id] ?? {})
+              : totalsOf(goals.map((g) => g.metric), liveDays.get(p.user_id) ?? [], c.start_date, c.end_date),
+          );
+        }
+        ({ values, parts } = challengeValues(c, totals));
+        if (c.status === "finished") for (const p of accepted) values.set(p.user_id, Number(p.final_value ?? values.get(p.user_id) ?? 0));
       }
     }
     const standings = c.kind === "metric" ? metricStandings(c.mode, c.target, values) : [];
@@ -139,6 +178,7 @@ export async function buildViews(
         is_me: p.user_id === userId,
         status: p.status,
         value: c.kind === "metric" ? (values.get(p.user_id) ?? null) : null,
+        parts: parts?.get(p.user_id) ?? null,
         share: shareOf.get(p.user_id) ?? (p.proof_status === "approved" ? 1 : 0),
         place: c.status === "finished" ? p.place : (st?.place ?? null),
         won: c.status === "finished" ? Boolean(p.won) : false,
@@ -186,6 +226,9 @@ export async function buildViews(
       started,
       ended,
       needed: approvalsNeeded(Math.max(0, accepted.length - 1)),
+      goals,
+      combo,
+      mine: c.created_by === userId,
       teams,
       myTeam: me.team,
     });
@@ -201,5 +244,5 @@ export function timeLeftText(v: ChallengeView): string {
   if (v.ended) return "Подводим итоги";
   if (!v.started) return "Начнётся завтра";
   if (v.daysLeft <= 1) return "Сегодня последний день";
-  return `Осталось ${v.daysLeft} ${plural(v.daysLeft, ["день", "дня", "дней"])}`;
+  return `Ещё ${v.daysLeft} ${plural(v.daysLeft, ["день", "дня", "дней"])}`;
 }

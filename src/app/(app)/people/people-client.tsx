@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import { Camera, Check, Upload, X } from "lucide-react";
 import type { FormState } from "@/app/actions/auth";
 import { createChallenge, leaveChallenge, respondChallenge, submitProof, voteProof } from "@/app/actions/challenges";
-import { METRICS, METRIC_KEYS, TEAM_DEFAULTS, autoTitle, defaultTarget, periodWord, type Metric, type Mode, type ProofKind } from "@/lib/challenges/rules";
+import { METRICS, METRIC_KEYS, TEAM_DEFAULTS, autoTitle, comboTitle, defaultTarget, listMetrics, periodWord, type Metric, type Mode, type ProofKind } from "@/lib/challenges/rules";
+import { plural } from "@/lib/utils/dates";
+import { fmt } from "@/lib/utils/num";
 import { resizeImage } from "@/lib/image-client";
 import { Avatar } from "@/components/game";
 import { SubmitButton, Spinner, buttonClass } from "@/components/submit-button";
@@ -298,9 +300,10 @@ export function ChallengeForm({
   const [group, setGroup] = useState<string | null>(preset.group);
   const [picked, setPicked] = useState<Set<string>>(() => new Set(preset.with.filter((id) => people.some((p) => p.id === id))));
   const [kind, setKind] = useState<"metric" | "custom">(preset.kind);
-  const [metric, setMetric] = useState<Metric>("steps");
+  // One measure is a classic challenge; several make a «многоборье».
+  const [metrics, setMetrics] = useState<Metric[]>(["steps"]);
   const [mode, setMode] = useState<Mode>("most");
-  const [target, setTarget] = useState("");
+  const [targets, setTargets] = useState<Partial<Record<Metric, string>>>({});
   const [days, setDays] = useState(7);
   const [start, setStart] = useState<"today" | "tomorrow">("today");
   const [title, setTitle] = useState("");
@@ -316,11 +319,18 @@ export function ChallengeForm({
   // A long list gets a search; the people already picked always stay in view.
   const pickable = query ? people.filter((p) => picked.has(p.id) || p.name.toLocaleLowerCase("ru").replaceAll("ё", "е").includes(query)) : people;
 
-  const suggested = useMemo(() => defaultTarget(metric, days), [metric, days]);
-  const targetNum = Number(target.replace(/\s/g, "").replace(",", ".")) || suggested;
+  const combo = metrics.length > 1;
+  const suggested = useMemo(() => Object.fromEntries(METRIC_KEYS.map((m) => [m, defaultTarget(m, days)])) as Record<Metric, number>, [days]);
+  const targetOf = (m: Metric) => Number((targets[m] ?? "").replace(/\s/g, "").replace(",", ".")) || suggested[m];
+  const teamsTitle = `${names[0] || TEAM_DEFAULTS[0].name} vs ${names[1] || TEAM_DEFAULTS[1].name}`;
   const metricTitle = teamMode
-    ? `${names[0] || TEAM_DEFAULTS[0].name} vs ${names[1] || TEAM_DEFAULTS[1].name}: ${METRICS[metric].label.toLowerCase()} ${periodWord(days)}`
-    : autoTitle(metric, mode, mode === "target" ? targetNum : null, days);
+    ? `${teamsTitle}: ${combo ? "многоборье" : METRICS[metrics[0]].label.toLowerCase()} ${periodWord(days)}`
+    : combo
+      ? comboTitle(metrics, mode, days)
+      : autoTitle(metrics[0], mode, mode === "target" ? targetOf(metrics[0]) : null, days);
+  /** Adds or removes a measure; the last one stays. Order follows the list. */
+  const toggleMetric = (m: Metric) =>
+    setMetrics((prev) => (prev.includes(m) ? (prev.length > 1 ? prev.filter((x) => x !== m) : prev) : METRIC_KEYS.filter((x) => x === m || prev.includes(x))));
   const who = group ? groups.find((g) => g.id === group) : null;
   const count = teamMode ? teamA.size + teamB.size : who ? who.members - 1 : picked.size;
 
@@ -365,7 +375,7 @@ export function ChallengeForm({
   return (
     <form action={action} className="space-y-5">
       <input type="hidden" name="kind" value={kind} />
-      <input type="hidden" name="metric" value={metric} />
+      <input type="hidden" name="metrics" value={metrics.join(",")} />
       <input type="hidden" name="mode" value={mode} />
       <input type="hidden" name="days" value={days} />
       <input type="hidden" name="start" value={start} />
@@ -381,13 +391,13 @@ export function ChallengeForm({
           <input type="hidden" name="team_b_emoji" value={emojis[1]} />
         </>
       )}
-      {kind === "metric" && <input type="hidden" name="target" value={mode === "target" ? String(targetNum) : ""} />}
+      {kind === "metric" && mode === "target" && metrics.map((m) => <input key={m} type="hidden" name={`target_${m}`} value={String(targetOf(m))} />)}
 
       <fieldset>
         <legend className="mb-2 text-sm font-semibold">Кого вызываете</legend>
         <div className="mb-3 grid grid-cols-2 gap-2">
           <Chip active={!teamMode} onClick={() => setTeamMode(false)}>
-            👤 Людей
+            👤 Конкретных людей
           </Chip>
           <Chip
             active={teamMode}
@@ -420,7 +430,7 @@ export function ChallengeForm({
                       aria-label={team === 1 ? "Название вашей команды" : "Название команды соперников"}
                     />
                   </div>
-                  <p className="mb-2 text-xs text-ink-2">{team === 1 ? "Ваша команда: вы уже в ней. Добавьте, кто играет с вами." : "Команда соперников."}</p>
+                  <p className="mb-2 text-xs text-ink-2">{team === 1 ? "Вы уже в этой команде. Добавьте тех, кто будет играть с вами." : "Выберите соперников."}</p>
                   {groups.length > 0 && (
                     <div className="mb-2 flex flex-wrap gap-1.5">
                       {groups.map((g) => (
@@ -456,7 +466,7 @@ export function ChallengeForm({
                 </div>
               );
             })}
-            <p className="text-xs text-ink-3">Побеждает команда, у которой больше в среднем на человека: честно, даже если в командах разное число людей.</p>
+            <p className="text-xs text-ink-3">Побеждает команда с лучшим средним результатом на человека, поэтому неважно, сколько людей в каждой команде.</p>
           </div>
         ) : (
           <>
@@ -501,7 +511,7 @@ export function ChallengeForm({
               ))}
             </div>
           )}
-          <p className="mt-2 text-xs text-ink-3">Можно выбрать одного человека, нескольких или всю группу.</p>
+          <p className="mt-2 text-xs text-ink-3">Можно выбрать одного человека, нескольких или сразу всю группу.</p>
           </>
         )}
       </fieldset>
@@ -521,37 +531,67 @@ export function ChallengeForm({
       {kind === "metric" ? (
         <>
           <fieldset>
-            <legend className="mb-2 text-sm font-semibold">В чём соревнуемся</legend>
+            <legend className="mb-1 text-sm font-semibold">В чём соревнуетесь</legend>
+            <p className="mb-2 text-xs text-ink-2">Можно выбрать несколько показателей сразу, например шаги, тренировки и сон.</p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {METRIC_KEYS.map((m) => (
-                <Chip key={m} active={metric === m} onClick={() => setMetric(m)}>
-                  <span aria-hidden>{METRICS[m].emoji}</span> {METRICS[m].label}
+                <Chip key={m} active={metrics.includes(m)} onClick={() => toggleMetric(m)}>
+                  <span aria-hidden>{METRICS[m].emoji}</span> <span className="min-w-0 flex-1">{METRICS[m].label}</span>
+                  {metrics.includes(m) && combo && <Check aria-hidden className="size-4 shrink-0 text-accent" />}
                 </Chip>
               ))}
             </div>
             <p className="mt-2 text-xs text-ink-3">
-              Считается одинаково для Garmin, Apple Watch и Android-часов. «Очки усилий» идут от личных целей каждого, поэтому это самое честное
-              соревнование между разными людьми.
+              Всё считается одинаково для Garmin, Apple Watch и Android-часов. «Очки усилий» начисляются за личные цели каждого, поэтому это самое честное
+              сравнение для людей с разной формой.
             </p>
           </fieldset>
           <fieldset hidden={teamMode}>
-            <legend className="mb-2 text-sm font-semibold">Как побеждают</legend>
+            <legend className="mb-2 text-sm font-semibold">Как определить победителя</legend>
             <div className="grid grid-cols-2 gap-2">
               <Chip active={mode === "most"} onClick={() => setMode("most")}>
-                🏆 Кто больше
+                🏆 {combo ? "Больше баллов" : "Кто больше"}
               </Chip>
               <Chip active={mode === "target"} onClick={() => setMode("target")}>
-                🎯 Дойти до цели
+                🎯 {combo ? "Выполнить все цели" : "Дойти до цели"}
               </Chip>
             </div>
             {mode === "target" && (
-              <label className="mt-3 block">
-                <span className="mb-1 block text-sm text-ink-2">Цель на весь срок ({METRICS[metric].label.toLowerCase()})</span>
-                <input className="field" inputMode="numeric" value={target} onChange={(e) => setTarget(e.target.value)} placeholder={String(suggested)} />
-                <span className="mt-1 block text-xs text-ink-3">Побеждают все, кто дойдёт до цели. Пусто — {METRICS[metric].format(suggested)}.</span>
-              </label>
+              <div className="mt-3 space-y-3">
+                {metrics.map((m) => (
+                  <label key={m} className="block">
+                    <span className="mb-1 block text-sm text-ink-2">
+                      <span aria-hidden>{METRICS[m].emoji}</span> Цель на весь срок: {METRICS[m].label.toLowerCase()}
+                    </span>
+                    <input
+                      className="field"
+                      inputMode="numeric"
+                      value={targets[m] ?? ""}
+                      onChange={(e) => setTargets((t) => ({ ...t, [m]: e.target.value }))}
+                      // Enter must not send the whole challenge form.
+                      onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
+                      placeholder={fmt(suggested[m])}
+                    />
+                  </label>
+                ))}
+                <p className="text-xs text-ink-3">
+                  {combo ? "Победят все, кто выполнит каждую цель." : "Победят все, кто дойдёт до цели."} Серым показана подходящая цель на этот срок: если
+                  оставить поле пустым, будет она.
+                </p>
+              </div>
             )}
           </fieldset>
+          {combo && (
+            <div className="rounded-2xl border border-accent/30 bg-accent-wash px-3.5 py-3 text-sm">
+              <p className="font-semibold">🏅 Как считаем {metrics.length} {plural(metrics.length, ["показатель", "показателя", "показателей"])}</p>
+              <p className="mt-1 text-ink-2">
+                {mode === "target" && !teamMode
+                  ? `Для каждого показателя своя цель: ${listMetrics(metrics)}. Победят все, кто выполнит их все. В таблице видно, сколько процентов каждой цели уже сделано.`
+                  : "По каждому показателю лидер получает 100 баллов, остальные — долю от его результата: у кого вдвое меньше шагов, тот получает 50. Баллы складываются, побеждает тот, у кого сумма больше."}
+                {teamMode && " У команд сравнивается средняя сумма баллов на человека."}
+              </p>
+            </div>
+          )}
         </>
       ) : (
         <>
@@ -591,7 +631,7 @@ export function ChallengeForm({
               ))}
             </div>
             <p className="mt-2 text-xs text-ink-3">
-              Каждый присылает доказательство, остальные участники его засчитывают. Если никто не возразил до конца срока, оно засчитывается само.
+              Каждый присылает доказательство, а остальные решают, засчитать ли его. Если до конца срока никто не возразит, оно засчитается автоматически.
             </p>
           </fieldset>
         </>
@@ -625,7 +665,7 @@ export function ChallengeForm({
 
       {state.error && <Notice tone="error">{state.error}</Notice>}
       <SubmitButton pendingText="Отправляю…" className="w-full">
-        {count > 1 ? `Бросить вызов (${count} чел.)` : "Бросить вызов"}
+        {count > 1 ? `Бросить вызов (${count} ${plural(count, ["человек", "человека", "человек"])})` : "Бросить вызов"}
       </SubmitButton>
     </form>
   );

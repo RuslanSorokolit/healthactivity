@@ -3,7 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { localDate, localHour } from "../utils/dates";
 import { sendPush } from "../push/server";
 import { reminderMessage } from "../push/texts";
-import { loadChallenges, metricValues } from "./server";
+import { loadChallenges, metricTotals } from "./server";
+import { challengeValues, goalsOf, isCombo, type Totals } from "./rules";
 import { reminderFor } from "./reminders";
 
 /**
@@ -29,7 +30,9 @@ export async function notifyChallengeReminders(admin: SupabaseClient, userId: st
       const today = localDate(c.timezone);
       const players = c.participants.filter((p) => p.status === "accepted").map((p) => p.user_id);
       const needValues = slot === "afternoon" && c.kind === "metric" && c.status === "active" && c.end_date === today && me.status === "accepted";
-      const values = needValues ? await metricValues(admin, c, players) : new Map<string, number>();
+      const totals = needValues ? await metricTotals(admin, c, players) : new Map<string, Totals>();
+      const values = needValues ? challengeValues(c, totals).values : new Map<string, number>();
+      const mine = totals.get(userId) ?? {};
       const r = reminderFor({
         slot,
         today,
@@ -44,6 +47,7 @@ export async function notifyChallengeReminders(admin: SupabaseClient, userId: st
         authorName: nameOf.get(c.created_by) ?? "Участник",
         me: { status: me.status, proof_status: me.proof_status, value: values.get(userId) ?? null, isAuthor: c.created_by === userId },
         values: [...values.values()],
+        goals: isCombo(c) ? goalsOf(c).map((g) => ({ ...g, value: mine[g.metric] ?? 0 })) : undefined,
       });
       if (!r) continue;
       await sendPush(admin, userId, reminderMessage({ id: c.id, title: c.title }, r));

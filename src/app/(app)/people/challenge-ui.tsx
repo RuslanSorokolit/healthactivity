@@ -1,13 +1,15 @@
 import clsx from "clsx";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
-import { METRICS, type Metric } from "@/lib/challenges/rules";
+import { METRICS, formatScore, type ComboPart, type Metric, type Mode } from "@/lib/challenges/rules";
 import type { ChallengeView, PlayerView } from "@/lib/challenges/view";
 import { timeLeftText } from "@/lib/challenges/view";
-import { formatDayRu } from "@/lib/utils/dates";
+import { formatDayRu, plural } from "@/lib/utils/dates";
+import { fmt } from "@/lib/utils/num";
 import { Avatar } from "@/components/game";
 
 export function challengeEmoji(v: Pick<ChallengeView, "c">): string {
+  if (v.c.kind === "metric" && v.c.metrics) return "🏅";
   return v.c.kind === "metric" && v.c.metric ? METRICS[v.c.metric].emoji : "🎯";
 }
 
@@ -22,7 +24,22 @@ const METRIC_HUE: Record<Metric, string> = {
 
 /** The challenge's color: the measure's hue, gold for custom tasks. */
 export function challengeColor(v: Pick<ChallengeView, "c">): string {
+  if (v.c.kind === "metric" && v.c.metrics) return "var(--accent)";
   return v.c.kind === "metric" && v.c.metric ? METRIC_HUE[v.c.metric] : "var(--m-battery)";
+}
+
+/** How a player's ranking number reads: "62 000 шагов", "250 баллов", "выполнено на 74%". */
+export function valueText(v: Pick<ChallengeView, "c" | "combo" | "goals">, n: number): string {
+  if (!v.combo) return v.goals[0] ? METRICS[v.goals[0].metric].format(n) : fmt(n);
+  if (v.c.mode === "target") return n >= 100 ? "все цели" : `выполнено на ${Math.floor(n)}%`;
+  return formatScore(n);
+}
+
+/** "Шаги, тренировки и сон": the rule of a challenge with several measures, in one sentence. */
+export function comboRule(mode: Mode): string {
+  return mode === "target"
+    ? "Побеждают все, кто выполнит цель по каждому показателю."
+    : "По каждому показателю лидер получает 100 баллов, остальные — долю от его результата (вдвое меньше шагов — 50 баллов). Баллы складываются, побеждает тот, у кого сумма больше.";
 }
 
 /** The challenge's emoji on a soft square of its color. */
@@ -39,9 +56,12 @@ export function ChallengeMark({ v, size = 40 }: { v: Pick<ChallengeView, "c">; s
   );
 }
 
-export function periodText(v: ChallengeView): string {
+/** "11 декабря", "11–17 декабря", "28 декабря – 3 января". */
+export function periodText(v: Pick<ChallengeView, "c">): string {
   const { c } = v;
-  return c.start_date === c.end_date ? formatDayRu(c.start_date) : `${formatDayRu(c.start_date)} – ${formatDayRu(c.end_date)}`;
+  if (c.start_date === c.end_date) return formatDayRu(c.start_date);
+  if (c.start_date.slice(0, 7) === c.end_date.slice(0, 7)) return `${Number(c.start_date.slice(8, 10))}–${formatDayRu(c.end_date)}`;
+  return `${formatDayRu(c.start_date)} – ${formatDayRu(c.end_date)}`;
 }
 
 function names(list: PlayerView[]): string {
@@ -71,10 +91,11 @@ export function outcomeText(v: ChallengeView): { text: string; good: boolean } {
     return { text: `🏆 Справились: ${names(winners)}`, good: meWon };
   }
   if (c.mode === "target") {
-    if (!winners.length) return { text: "До цели никто не дошёл", good: false };
-    return { text: `🎯 Цели достигли: ${names(winners)}`, good: meWon };
+    if (!winners.length) return { text: v.combo ? "Все цели не выполнил никто" : "До цели никто не дошёл", good: false };
+    if (meWon && winners.length === 1) return { text: v.combo ? "🎯 Вы выполнили все цели!" : "🎯 Вы дошли до цели!", good: true };
+    return { text: `🎯 ${v.combo ? "Все цели выполнили" : "Цели достигли"}: ${names(winners)}`, good: meWon };
   }
-  if (!winners.length) return { text: "Данных за эти дни не пришло", good: false };
+  if (!winners.length) return { text: "За эти дни данные с часов не пришли", good: false };
   if (meWon) return { text: winners.length > 1 ? "🏆 Ничья, вы среди победителей!" : "🏆 Вы победили!", good: true };
   return { text: `🏆 ${winners.length > 1 ? "Победители" : "Победитель"}: ${names(winners)}`, good: false };
 }
@@ -97,8 +118,7 @@ function ProgressBar({ share, color, good }: { share: number; color: string; goo
 /** Players of a standard challenge with their totals and bars. */
 export function MetricStandings({ v, limit }: { v: ChallengeView; limit?: number }) {
   const { c } = v;
-  if (!c.metric) return null;
-  const def = METRICS[c.metric];
+  if (!v.goals.length) return null;
   const color = challengeColor(v);
   const rows = limit ? v.players.slice(0, limit) : v.players;
   return (
@@ -107,7 +127,7 @@ export function MetricStandings({ v, limit }: { v: ChallengeView; limit?: number
         const reached = c.mode === "target" && c.target != null && (p.value ?? 0) >= c.target;
         const medal = p.place != null && p.place <= 3 && (p.value ?? 0) > 0 && c.mode === "most" ? ["🥇", "🥈", "🥉"][p.place - 1] : null;
         return (
-          <li key={p.user_id} className="flex items-center gap-2.5">
+          <li key={p.user_id} className="flex items-start gap-2.5">
             <Avatar id={p.user_id} name={p.name} avatar={p.avatar} size={32} level={p.level} badge={false} />
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline justify-between gap-2 text-sm">
@@ -117,18 +137,121 @@ export function MetricStandings({ v, limit }: { v: ChallengeView; limit?: number
                   {p.won && " 🏆"}
                 </span>
                 <span className="tabular shrink-0 text-[13px] text-ink-2">
-                  {def.format(p.value ?? 0)}
+                  {valueText(v, p.value ?? 0)}
                   {reached && " ✅"}
                 </span>
               </div>
               <div className="mt-1">
                 <ProgressBar share={p.share} color={color} good={reached || p.won} />
               </div>
+              {p.parts && limit != null && <PartChips parts={p.parts} mode={c.mode} />}
             </div>
           </li>
         );
       })}
     </ol>
+  );
+}
+
+/** Small line under a player's bar: their result in each measure (compact cards). */
+function PartChips({ parts, mode }: { parts: ComboPart[]; mode: Mode }) {
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-ink-2">
+      {parts.map((x) => (
+        <span key={x.metric} className={clsx("tabular whitespace-nowrap", (x.lead || x.reached) && "font-semibold text-ink")}>
+          <span aria-hidden>{METRICS[x.metric].emoji}</span> <span className="sr-only">{METRICS[x.metric].label}: </span>
+          {fmt(Math.round(x.value))}
+          {mode === "target" && x.reached && " ✅"}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** "Сон от 7 часов": a measure's short name for column heads. */
+const shortLabel = (m: Metric) => METRICS[m].short.charAt(0).toUpperCase() + METRICS[m].short.slice(1);
+const scoreWord = (n: number) => `${n} ${plural(n, ["балл", "балла", "баллов"])}`;
+
+/**
+ * Several measures: a scoreboard, one row per player and one column per measure. Each cell
+ * shows the result and, under it, the points it brought (or % of the goal). Phones get one
+ * block per player instead, so nothing hides behind a sideways scroll.
+ */
+export function ComboTable({ v }: { v: ChallengeView }) {
+  const { c } = v;
+  if (!v.combo || !v.players.length) return null;
+  const target = c.mode === "target";
+  const cols = `minmax(7rem, 1.3fr) repeat(${v.goals.length}, minmax(5rem, 1fr)) minmax(4.5rem, 0.8fr)`;
+  const total = (p: PlayerView) => (target ? `${Math.floor(p.value ?? 0)}%` : formatScore(p.value ?? 0));
+  return (
+    <>
+      <ul className="space-y-2.5 sm:hidden">
+        {v.players.map((p) => (
+          <li key={p.user_id} className="rounded-2xl border border-line p-3">
+            <div className="flex items-center gap-2">
+              <Avatar id={p.user_id} name={p.name} avatar={p.avatar} size={26} badge={false} />
+              <span className={clsx("min-w-0 flex-1 truncate text-sm", p.is_me ? "font-bold" : "font-medium")}>{p.is_me ? "Вы" : p.name}</span>
+              <span className="tabular shrink-0 text-sm font-bold">{target ? `выполнено ${total(p)}` : total(p)}</span>
+            </div>
+            <div className="mt-2 grid grid-cols-3 gap-1.5">
+              {(p.parts ?? []).map((x) => (
+                <div key={x.metric} className={clsx("min-w-0 rounded-xl px-2 py-1.5", x.lead || x.reached ? "bg-accent-wash" : "bg-white/[0.04]")}>
+                  <div className="truncate text-[11px] text-ink-3">
+                    <span aria-hidden>{METRICS[x.metric].emoji}</span> {shortLabel(x.metric)}
+                  </div>
+                  <div className="tabular text-sm font-semibold">
+                    {fmt(Math.round(x.value))}
+                    {x.reached && " ✅"}
+                  </div>
+                  <div className={clsx("tabular text-[11px]", x.lead ? "text-accent-ink" : "text-ink-3")}>{target ? `${x.score}% цели` : scoreWord(x.score)}</div>
+                </div>
+              ))}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="-mx-1 hidden overflow-x-auto px-1 sm:block">
+        <div role="table" aria-label="Результаты по показателям" className="w-full text-sm" style={{ display: "grid", gridTemplateColumns: cols }}>
+          <div role="row" className="contents">
+            <span role="columnheader" className="self-end pb-2 text-xs text-ink-3">
+              Участник
+            </span>
+            {v.goals.map((g) => (
+              <span key={g.metric} role="columnheader" className="self-end px-1.5 pb-2 text-right text-xs leading-tight text-ink-3">
+                <span aria-hidden className="mb-0.5 block text-base">
+                  {METRICS[g.metric].emoji}
+                </span>
+                {shortLabel(g.metric)}
+                {target && g.target != null && <span className="block text-ink-2">цель {fmt(g.target)}</span>}
+              </span>
+            ))}
+            <span role="columnheader" className="self-end pb-2 pl-1.5 text-right text-xs font-semibold leading-tight text-ink-2">
+              {target ? "Выполнено" : "Итого"}
+            </span>
+          </div>
+          {v.players.map((p) => (
+            <div key={p.user_id} role="row" className="contents">
+              <span role="cell" className="flex min-w-0 items-center gap-2 border-t border-line py-2.5">
+                <Avatar id={p.user_id} name={p.name} avatar={p.avatar} size={26} badge={false} />
+                <span className={clsx("truncate", p.is_me ? "font-bold" : "font-medium")}>{p.is_me ? "Вы" : p.name}</span>
+              </span>
+              {(p.parts ?? []).map((x) => (
+                <span key={x.metric} role="cell" className="border-t border-line px-1.5 py-2.5 text-right">
+                  <span className={clsx("tabular block", x.lead || x.reached ? "font-bold" : "")}>
+                    {fmt(Math.round(x.value))}
+                    {x.reached && " ✅"}
+                  </span>
+                  <span className={clsx("tabular block text-xs", x.lead ? "text-accent-ink" : "text-ink-3")}>{target ? `${x.score}%` : scoreWord(x.score)}</span>
+                </span>
+              ))}
+              <span role="cell" className="tabular flex items-center justify-end border-t border-line py-2.5 pl-1.5 text-right font-bold">
+                {total(p)}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -138,8 +261,7 @@ export function MetricStandings({ v, limit }: { v: ChallengeView; limit?: number
  */
 export function TeamStandings({ v, members = false }: { v: ChallengeView; members?: boolean }) {
   const { c } = v;
-  if (!c.metric || !v.teams) return null;
-  const def = METRICS[c.metric];
+  if (!v.goals.length || !v.teams) return null;
   const color = challengeColor(v);
   const leader = v.teams[0].avg === v.teams[1].avg ? null : v.teams[0].avg > v.teams[1].avg ? 1 : 2;
   return (
@@ -157,8 +279,8 @@ export function TeamStandings({ v, members = false }: { v: ChallengeView; member
                 {t.won && " 🏆"}
               </span>
               <span className="tabular shrink-0 text-[13px] text-ink-2">
-                {t.members ? def.format(t.avg) : "—"}
-                <span className="text-ink-3"> на чел.</span>
+                {t.members ? valueText(v, t.avg) : "—"}
+                <span className="text-ink-3"> на человека</span>
               </span>
             </div>
             <div className="mt-1.5">
@@ -170,14 +292,14 @@ export function TeamStandings({ v, members = false }: { v: ChallengeView; member
                   <li key={p.user_id} className="flex items-center gap-2 text-sm">
                     <Avatar id={p.user_id} name={p.name} avatar={p.avatar} size={26} badge={false} />
                     <span className={clsx("min-w-0 flex-1 truncate", p.is_me ? "font-bold" : "font-medium")}>{p.is_me ? "Вы" : p.name}</span>
-                    <span className="tabular shrink-0 text-[13px] text-ink-2">{def.format(p.value ?? 0)}</span>
+                    <span className="tabular shrink-0 text-[13px] text-ink-2">{valueText(v, p.value ?? 0)}</span>
                   </li>
                 ))}
                 {waiting.map((p) => (
                   <li key={p.user_id} className="flex items-center gap-2 text-sm text-ink-3">
                     <Avatar id={p.user_id} name={p.name} avatar={p.avatar} size={26} badge={false} />
                     <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                    <span className="shrink-0 text-xs">ещё не ответил(а)</span>
+                    <span className="shrink-0 text-xs">ждём ответа</span>
                   </li>
                 ))}
                 {people.length === 0 && waiting.length === 0 && <li className="text-xs text-ink-3">В команде никого не осталось.</li>}

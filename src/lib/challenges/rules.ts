@@ -26,6 +26,8 @@ export interface MetricDef {
   step: number;
   /** "Кто больше шагов". */
   most: string;
+  /** For lists of several measures: "шаги", "тренировки". */
+  short: string;
 }
 
 export const METRICS: Record<Metric, MetricDef> = {
@@ -36,6 +38,7 @@ export const METRICS: Record<Metric, MetricDef> = {
     perDay: 10_000,
     step: 5_000,
     most: "Кто больше шагов",
+    short: "шаги",
   },
   active_min: {
     label: "Активные минуты",
@@ -44,6 +47,7 @@ export const METRICS: Record<Metric, MetricDef> = {
     perDay: 30,
     step: 30,
     most: "Кто больше активных минут",
+    short: "активные минуты",
   },
   workouts: {
     label: "Тренировки",
@@ -52,6 +56,7 @@ export const METRICS: Record<Metric, MetricDef> = {
     perDay: 0.5,
     step: 1,
     most: "Кто больше тренировок",
+    short: "тренировки",
   },
   points: {
     label: "Очки усилий",
@@ -60,6 +65,7 @@ export const METRICS: Record<Metric, MetricDef> = {
     perDay: 100,
     step: 50,
     most: "Кто больше очков",
+    short: "очки усилий",
   },
   norm_days: {
     label: "Дни с нормой очков",
@@ -68,6 +74,7 @@ export const METRICS: Record<Metric, MetricDef> = {
     perDay: 1,
     step: 1,
     most: "У кого больше дней с нормой",
+    short: "дни с нормой",
   },
   sleep7: {
     label: "Ночи от 7 часов сна",
@@ -76,6 +83,7 @@ export const METRICS: Record<Metric, MetricDef> = {
     perDay: 1,
     step: 1,
     most: "У кого больше ночей от 7 часов",
+    short: "сон от 7 часов",
   },
 };
 
@@ -138,6 +146,85 @@ export function autoTitle(metric: Metric, mode: Mode, target: number | null, day
   const def = METRICS[metric];
   if (mode === "target" && target != null) return `${def.format(target)} ${periodWord(days)}`;
   return `${def.most} ${periodWord(days)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Several measures in one challenge («многоборье»)
+// ---------------------------------------------------------------------------
+
+/** One measure of a challenge; `target` only in "reach the goals" challenges. */
+export interface MetricGoal {
+  metric: Metric;
+  target: number | null;
+}
+
+export const MAX_METRICS = METRIC_KEYS.length;
+
+/** "шаги, тренировки и сон от 7 часов". */
+export function listMetrics(metrics: Metric[]): string {
+  const words = metrics.map((m) => METRICS[m].short);
+  return words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} и ${words[words.length - 1]}`;
+}
+
+/** Title of a challenge with several measures, at most 80 characters. */
+export function comboTitle(metrics: Metric[], mode: Mode, days: number): string {
+  const head = mode === "target" ? `Все цели ${periodWord(days)}` : `Многоборье ${periodWord(days)}`;
+  const full = `${head}: ${listMetrics(metrics)}`;
+  return full.length <= 80 ? full : `${head}: ${metrics.length} ${plural(metrics.length, ["показатель", "показателя", "показателей"])}`;
+}
+
+/** Totals of one person by measure. */
+export type Totals = Partial<Record<Metric, number>>;
+
+export interface ComboPart {
+  metric: Metric;
+  value: number;
+  /** "Most": 0..100 points for this measure (the leader gets 100). "Target": % of the goal, 0..100. */
+  score: number;
+  /** "Most": best in this measure (shared on a tie). */
+  lead: boolean;
+  /** "Target": the goal is reached. */
+  reached: boolean;
+}
+
+export interface ComboResult {
+  /** "Most": the sum of points. "Target": average % of the goals (100 only when every goal is reached). */
+  score: number;
+  parts: ComboPart[];
+}
+
+/**
+ * Scores of a challenge with several measures, so steps and nights of sleep can be added up:
+ *  - "most": in each measure the leader gets 100 points and everyone else a share of the
+ *    leader's total (half the leader's steps = 50); the points add up and the most wins;
+ *  - "target": each measure counts as % of its goal (at most 100); winners reach every goal.
+ * Whole numbers only, so the sums people see are exactly the ones that decide.
+ */
+export function comboScores(mode: Mode, goals: MetricGoal[], totals: Map<string, Totals>): Map<string, ComboResult> {
+  const best = new Map<Metric, number>();
+  for (const g of goals) best.set(g.metric, Math.max(0, ...[...totals.values()].map((t) => t[g.metric] ?? 0)));
+  const out = new Map<string, ComboResult>();
+  for (const [id, t] of totals) {
+    const parts = goals.map((g): ComboPart => {
+      const value = t[g.metric] ?? 0;
+      if (mode === "target") {
+        const target = g.target ?? 0;
+        const reached = target > 0 && value >= target;
+        return { metric: g.metric, value, score: target > 0 ? Math.min(100, Math.floor((100 * value) / target)) : 0, lead: false, reached };
+      }
+      const top = best.get(g.metric) ?? 0;
+      return { metric: g.metric, value, score: top > 0 ? Math.round((100 * value) / top) : 0, lead: top > 0 && value === top, reached: false };
+    });
+    const sum = parts.reduce((a, p) => a + p.score, 0);
+    out.set(id, { score: mode === "target" ? (parts.length ? Math.floor(sum / parts.length) : 0) : sum, parts });
+  }
+  return out;
+}
+
+/** "120 баллов", the unit of a challenge with several measures. */
+export function formatScore(n: number): string {
+  const r = Math.round(n);
+  return `${fmt(r)} ${plural(r, ["балл", "балла", "баллов"])}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -259,3 +346,53 @@ export const TEAM_DEFAULTS: TeamDef[] = [
   { name: "Наша команда", emoji: "🔵" },
   { name: "Соперники", emoji: "🔴" },
 ];
+
+/** Reads the `metrics` column: two or more known measures, or null. */
+export function parseGoals(raw: unknown): MetricGoal[] | null {
+  if (!Array.isArray(raw)) return null;
+  const goals: MetricGoal[] = [];
+  for (const g of raw) {
+    const metric = (g as { metric?: unknown })?.metric;
+    if (!isMetric(metric) || goals.some((x) => x.metric === metric)) continue;
+    const t = Number((g as { target?: unknown }).target);
+    goals.push({ metric, target: Number.isFinite(t) && t > 0 ? t : null });
+  }
+  return goals.length >= 2 ? goals : null;
+}
+
+/** The measures of a standard challenge: several, or just its one metric. */
+export function goalsOf(c: { metric: Metric | null; target: number | null; metrics?: MetricGoal[] | null }): MetricGoal[] {
+  if (c.metrics && c.metrics.length >= 2) return c.metrics;
+  return c.metric ? [{ metric: c.metric, target: c.target }] : [];
+}
+
+export function isCombo(c: { metrics?: MetricGoal[] | null }): boolean {
+  return Boolean(c.metrics && c.metrics.length >= 2);
+}
+
+/** Totals of one person in every measure of a challenge. */
+export function totalsOf(metrics: Metric[], days: PointsDay[], start: string, end: string): Totals {
+  const t: Totals = {};
+  for (const m of metrics) t[m] = totalOf(m, days, start, end);
+  return t;
+}
+
+/**
+ * The single number that ranks a player: the total of the one measure, or the combined
+ * score of several (see comboScores). Also returns the breakdown for several measures.
+ */
+export function challengeValues(
+  c: { mode: Mode; metric: Metric | null; target: number | null; metrics?: MetricGoal[] | null },
+  totals: Map<string, Totals>,
+): { values: Map<string, number>; parts: Map<string, ComboPart[]> | null } {
+  const goals = goalsOf(c);
+  if (!isCombo(c)) {
+    const m = goals[0]?.metric;
+    return { values: new Map([...totals].map(([id, t]) => [id, m ? (t[m] ?? 0) : 0])), parts: null };
+  }
+  const combo = comboScores(c.mode, goals, totals);
+  return {
+    values: new Map([...combo].map(([id, r]) => [id, r.score])),
+    parts: new Map([...combo].map(([id, r]) => [id, r.parts])),
+  };
+}
