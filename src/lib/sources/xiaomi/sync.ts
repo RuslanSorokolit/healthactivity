@@ -231,16 +231,16 @@ export async function syncXiaomi(
     }
     const member = pickMember(cfg.member_chosen ? cfg.member : null, members);
 
-    let added = 0;
     if (member !== (cfg.member ?? null) && cfg.last_time != null) {
       // The most used profile changed (or appeared): rebuild everything for it.
-      added = await rebuildXiaomiRows(db, userId, timezone, member);
+      await rebuildXiaomiRows(db, userId, timezone, member);
     } else {
       const rows = emptyBatch();
       rows.body = toBodyRows(records, member, timezone);
       await persistBatch(db, userId, "xiaomi", rows);
-      added = rows.body.length;
     }
+    // New weighings of this person since the last run (the overlap re-reads are not counted).
+    const added = records.filter((r) => (member == null || r.member === member) && (cfg.last_time == null || r.time > cfg.last_time)).length;
 
     const times = records.map((r) => r.time);
     const newest = Math.max(cfg.last_time ?? 0, ...times) || null;

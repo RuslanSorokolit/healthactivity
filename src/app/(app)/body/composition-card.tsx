@@ -44,7 +44,7 @@ export function CompositionCard({ points, today, sex, age }: { points: Compositi
   for (const p of points) if (p.date >= chartFrom && p.body_fat_pct != null) byDay.set(p.date, p.body_fat_pct);
   const firstDay = [...byDay.keys()].sort()[0];
   const chart = firstDay
-    ? dateRange(firstDay, today).map((date) => ({ date, value: byDay.get(date) ?? null, low: range?.[0] ?? null, high: range?.[1] ?? null }))
+    ? dateRange(firstDay, today).map((date) => ({ date, value: byDay.get(date) ?? null }))
     : [];
 
   const changeLine =
@@ -83,7 +83,8 @@ export function CompositionCard({ points, today, sex, age }: { points: Compositi
           kind="decimal"
           unit="%"
           label="Процент жира"
-          bandLabel={range ? `норма ${range[0]}–${range[1]}%` : "норма"}
+          reference={range?.[1] ?? null}
+          referenceLabel={range ? `верх нормы ${range[1]}%` : undefined}
           minSpan={4}
         />
       )}

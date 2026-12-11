@@ -134,6 +134,9 @@ export function compositionChange(points: CompositionPoint[], today: string, day
   return { days, weight_kg: weight, fat_kg: diff(fatKg), fat_pct: diff((p) => p.body_fat_pct), muscle_kg: diff((p) => p.muscle_mass_kg) };
 }
 
+/** The scale's own reading (with the full analysis) beats a copy that went through another app. */
+const richness = (p: { source: string; body_fat_pct: number | null }) => (p.source === "xiaomi" ? 2 : 0) + (p.body_fat_pct != null ? 1 : 0);
+
 /**
  * Hides the same weighing arriving twice (the scale app also writes it to Apple Health or Garmin):
  * within 15 minutes and 0.3 kg, the reading with the scale analysis wins.
@@ -146,7 +149,7 @@ export function dedupeWeighings<T extends { source: string; measured_at: string;
       (k) => k.source !== p.source && k.source !== "manual" && p.source !== "manual" && Math.abs(Date.parse(k.measured_at) - Date.parse(p.measured_at)) <= 15 * 60_000 && Math.abs(k.weight_kg - p.weight_kg) <= 0.3,
     );
     if (twin < 0) keep.push(p);
-    else if (keep[twin].body_fat_pct == null && p.body_fat_pct != null) keep[twin] = p;
+    else if (richness(p) > richness(keep[twin])) keep[twin] = p;
   }
   return keep;
 }

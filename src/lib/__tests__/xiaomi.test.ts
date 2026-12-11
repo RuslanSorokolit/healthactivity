@@ -202,5 +202,8 @@ describe("body composition helpers", () => {
     const manual = { source: "manual", measured_at: "2026-12-10T23:31:00Z", weight_kg: 87.8, body_fat_pct: null };
     const out = dedupeWeighings([apple, scale, manual]);
     expect(out.map((p) => p.source).sort()).toEqual(["manual", "xiaomi"]);
+    // Both with fat: the scale's own reading still wins over the copy.
+    const garmin = { source: "garmin", measured_at: "2026-12-10T23:29:50Z", weight_kg: 87.8, body_fat_pct: 22.9 };
+    expect(dedupeWeighings([garmin, scale]).map((p) => p.source)).toEqual(["xiaomi"]);
   });
 });

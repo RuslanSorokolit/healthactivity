@@ -227,10 +227,7 @@ export async function apiCall(session: XiaomiSession, region: XiaomiRegion, path
     }
   }
   if (!json) throw new Error(`Xiaomi ${path}: непонятный ответ`);
-  if (json.code !== 0) {
-    if (json.code === 2 || json.code === 3) throw new XiaomiAuthError(`Xiaomi: ${json.message ?? "нужен новый вход"}`);
-    throw new Error(`Xiaomi ${path}: ${json.message ?? `code ${json.code}`}`);
-  }
+  if (json.code !== 0) throw new Error(`Xiaomi ${path}: ${json.message ?? `code ${json.code}`}`);
   return json.result;
 }
 

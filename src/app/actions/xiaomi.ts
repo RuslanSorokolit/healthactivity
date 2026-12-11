@@ -64,7 +64,7 @@ export async function syncXiaomiNow(): Promise<{ ok?: string; error?: string }> 
   if (r.status !== "ok") return { error: r.message ?? "Не получилось." };
   if (r.added) await refreshGame(userId, localDate(profile.timezone)).catch(() => undefined);
   refresh();
-  return { ok: r.added ? `Готово: взвешиваний обновлено — ${r.added}.` : "Новых взвешиваний нет." };
+  return { ok: r.added ? `Готово: новых взвешиваний — ${r.added}.` : "Новых взвешиваний нет. Если вы только что взвесились, откройте Xiaomi Home, чтобы весы передали данные, и попробуйте ещё раз." };
 }
 
 /** On a shared scale: whose weighings are mine. */
