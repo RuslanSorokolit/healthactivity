@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { personName } from "@/lib/profile/name";
 import { requireUser } from "@/lib/auth";
 import { ACTIVITY_LEVELS, DEVICES, DEVICE_ANCHOR, DEVICE_SOURCE, TRAINING_FREQS, goalsOf, healthOf, primaryGoal } from "@/lib/profile/about";
 import { applyCycleSetup, rescoreCycle } from "@/lib/cycle/write";
@@ -16,7 +17,7 @@ const num = (min: number, max: number, msg: string) =>
 const oneOf = <T extends readonly [string, ...string[]]>(values: T) => z.preprocess(blank, z.enum(values).nullable());
 
 const AboutSchema = z.object({
-  display_name: z.string().trim().min(1, "Как к вам обращаться?").max(60),
+  display_name: personName,
   sex: oneOf(["male", "female"] as const),
   birth_year: num(1920, new Date().getFullYear() - 10, "Проверьте год рождения"),
   height_cm: num(100, 250, "Рост: от 100 до 250 см"),

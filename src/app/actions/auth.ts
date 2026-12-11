@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { personName } from "@/lib/profile/name";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { MAX_GROUP_MEMBERS as MAX_MEMBERS, checkGroupInvite } from "@/lib/invites";
@@ -39,7 +40,7 @@ export async function signIn(_prev: FormState, formData: FormData): Promise<Form
 const RegisterSchema = z.object({
   code: z.string().trim().max(80).optional(),
   group: z.string().trim().max(80).optional(),
-  name: z.string().trim().min(1, "Как к вам обращаться?").max(60),
+  name: personName,
   email: z.string().trim().toLowerCase().email("Проверьте email."),
   password: z.string().min(8, "Пароль: минимум 8 символов.").max(72),
 });

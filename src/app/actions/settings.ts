@@ -7,6 +7,7 @@ import { headers } from "next/headers";
 import { after } from "next/server";
 import { refresh, revalidatePath } from "next/cache";
 import { z } from "zod";
+import { personName } from "@/lib/profile/name";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { GarminApiError, GarminAuthError, GarminClient } from "@/lib/sources/garmin/client";
@@ -26,7 +27,7 @@ const optKg = (msg: string) =>
   z.preprocess((v) => (v === "" || v == null ? null : Number(String(v).replace(",", "."))), z.number({ message: msg }).min(30, msg).max(300, msg).nullable()).optional();
 
 const ProfileSchema = z.object({
-  display_name: z.string().trim().min(1).max(60),
+  display_name: personName,
   timezone: z.string().refine(isValidTimeZone, "Неизвестный часовой пояс"),
   sex: z.preprocess((v) => (v === "" ? null : v), z.enum(["male", "female"]).nullable()),
   birth_year: optNum(1920, new Date().getFullYear() - 10),
