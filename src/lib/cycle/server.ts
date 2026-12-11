@@ -136,7 +136,7 @@ export async function computeCycleProfile(db: SupabaseClient, userId: string, to
   const to = addDays(today, -1);
   const [days, checkins, scores] = await Promise.all([
     loadDays(db, userId, from, to),
-    db.from("checkins").select("date, energy, mood").eq("user_id", userId).gte("date", from).lte("date", to),
+    db.from("checkins").select("date, energy, mood, drive, productivity").eq("user_id", userId).gte("date", from).lte("date", to),
     db.from("daily_scores").select("date, readiness").eq("user_id", userId).gte("date", from).lte("date", to),
   ]);
   const check = new Map((checkins.data ?? []).map((c) => [c.date as string, c]));
@@ -154,6 +154,8 @@ export async function computeCycleProfile(db: SupabaseClient, userId: string, to
       readiness: score.get(date) ?? null,
       energy: c?.energy != null ? Number(c.energy) : null,
       mood: c?.mood != null ? Number(c.mood) : null,
+      drive: c?.drive != null ? Number(c.drive) : null,
+      productivity: c?.productivity != null ? Number(c.productivity) : null,
     };
   });
   const profile = phaseProfile(p.periods, p.stats, body, state.days);

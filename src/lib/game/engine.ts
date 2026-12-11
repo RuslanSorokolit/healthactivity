@@ -100,7 +100,7 @@ export async function updateGame(db: Db, userId: string, opts: { from?: string }
       db.from("recommendations").select("date, content, task_state").eq("user_id", userId).eq("kind", "daily").gte("date", from).lte("date", today),
       "recommendations",
     ),
-    must(db.from("checkins").select("date, energy, mood, focus, note").eq("user_id", userId).gte("date", from).lte("date", today), "checkins"),
+    must(db.from("checkins").select("date, energy, mood, focus, drive, productivity, note").eq("user_id", userId).gte("date", from).lte("date", today), "checkins"),
     must(
       db.from("body_measurements").select("date, weight_kg").eq("user_id", userId).not("weight_kg", "is", null).gte("date", from).lte("date", today).order("measured_at"),
       "body_measurements",

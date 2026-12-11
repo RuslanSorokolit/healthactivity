@@ -20,6 +20,8 @@ import { cycleWeekNote, weekNumbers, type WeekNumbers } from "./week-numbers";
 import { computeCycleProfile, cycleExtrasFor, loadCycle } from "../cycle/server";
 import { waterRetentionLikely } from "../cycle/rules";
 import { sendPush } from "../push/server";
+import { workPatterns } from "../work/drivers";
+import { phaseOfState } from "../work/server";
 import { weeklyMessage } from "../push/texts";
 import { feedbackSummary, taskStats } from "./stats";
 import { adaptStepGoal, adaptiveTdee, nudgeKcalByTrend, weightTrendKgWeek, type TargetChange, type Targets } from "./targets";
@@ -59,7 +61,7 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
     loadDays(db, userId, from, today),
     loadActivities(db, userId, from, today),
     loadWeights(db, userId, addDays(today, -90), today),
-    db.from("checkins").select("date, energy, mood, focus, habits").eq("user_id", userId).gte("date", from),
+    db.from("checkins").select("date, energy, mood, focus, habits, drive, productivity, goal, goal_status").eq("user_id", userId).gte("date", from),
     db.from("meals").select("local_date, eaten_at, status, kcal").eq("user_id", userId).gte("local_date", from),
     db.from("daily_scores").select("date, readiness").eq("user_id", userId).gte("date", from),
     db.from("recommendations").select("date, content, task_state").eq("user_id", userId).eq("kind", "daily").gte("date", addDays(today, -28)),
@@ -69,8 +71,11 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
     db.from("brain_tests").select("date, taken_at, device, median_ms").eq("user_id", userId).gte("date", from),
     db.from("focus_sessions").select("date, status, actual_min, rating, local_hour").eq("user_id", userId).gte("date", from),
     db.from("alcohol_drinks").select("date, std_drinks, kcal").eq("user_id", userId).gte("date", from),
-    db.from("water_log").select("date, volume_ml").eq("user_id", userId).gte("date", addDays(today, -15)).lt("date", today),
+    db.from("water_log").select("date, volume_ml").eq("user_id", userId).gte("date", from).lt("date", today),
   ]);
+  const weekGoalsRes = await db.from("week_goals").select("week_of, text, status").eq("user_id", userId).in("week_of", [addDays(week, -7), week]);
+  const lastWeekGoal = (weekGoalsRes.data ?? []).find((g) => g.week_of === addDays(week, -7));
+  const thisWeekGoal = (weekGoalsRes.data ?? []).find((g) => g.week_of === week);
   const cycle = await loadCycle(db, userId, today).catch(() => null);
   // Women's accounts: her own pattern by phase (pulse, HRV, sleep, energy, symptoms) for
   // readiness and advice, and what the coming days of the cycle look like.
@@ -87,6 +92,7 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
   const focus = (focusRes.data ?? []).map((f) => ({ ...f, local_hour: Number(f.local_hour) }));
   const weights = dailyWeights(weightsRaw);
   const meals = mealsRes.data ?? [];
+  const water = (waterRes.data ?? []).map((w) => ({ date: w.date as string, volume_ml: Number(w.volume_ml) }));
 
   // 1. Days to learn from (today is incomplete, so it is left out).
   const learnDays = buildLearnDays({
@@ -100,6 +106,7 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
     brainTests: tests,
     focusSessions: focus,
     alcohol: (alcoholRes.data ?? []).map((a) => ({ date: a.date as string, std_drinks: Number(a.std_drinks) })),
+    water,
   });
 
   // 2. Targets.
@@ -164,6 +171,9 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
 
   // 3. Personal patterns.
   const found = findPatterns(learnDays, targets.steps?.value ?? 8000);
+  // Energy and work: what drives productivity, drive and "main task done" (from the check-in).
+  found.push(...workPatterns(learnDays, { phaseOf: phaseOfState(cycle, today) }));
+  found.sort((a, b) => b.strength - a.strength);
   const best = bestFocusHours(focus.filter((f) => f.date >= addDays(today, -42)));
   if (best) {
     found.push({
@@ -226,9 +236,11 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
     week,
     (alcoholRes.data ?? []).length > 0 ? (alcoholRes.data ?? []).map((a) => ({ date: a.date as string, std_drinks: Number(a.std_drinks) })) : null,
     meals,
-    (waterRes.data ?? []).map((w) => ({ date: w.date as string, volume_ml: Number(w.volume_ml) })),
+    water,
+    lastWeekGoal ? { text: lastWeekGoal.text as string, status: (lastWeekGoal.status as string | null) ?? null } : null,
   );
   const extras = { numbers, learned: learned.preferences.map((p) => p.text) };
+  const workBlock = numbers.work || thisWeekGoal ? { last_week: numbers.work ?? null, new_week_goal: (thisWeekGoal?.text as string | undefined) ?? null } : null;
 
   // 4. Plan: adherence and the review of the coming days.
   let review = "no_plan";
@@ -255,6 +267,7 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
           brain,
           extras,
           cycle: cycleBlock,
+          work: workBlock,
         });
       } catch (err) {
         review = `error: ${describeAiError(err)}`;
@@ -282,6 +295,7 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
         changes,
         brain,
         cycle: cycleBlock,
+        work: workBlock,
         weightTrend: weightTrendKgWeek(weights.filter((w) => w.date >= addDays(today, -28))),
       });
     } catch (err) {
@@ -336,6 +350,7 @@ async function reviewWeek(
     brain: Record<string, unknown>;
     extras: { numbers: WeekNumbers; learned: string[] };
     cycle: Record<string, unknown> | null;
+    work: Record<string, unknown> | null;
   },
 ): Promise<string> {
   const { plan, sessions, activities, today, week, remaining } = ctx;
@@ -390,6 +405,7 @@ async function reviewWeek(
     numbers_vs_previous_week: ctx.extras.numbers,
     brain: ctx.brain,
     cycle: ctx.cycle,
+    work: ctx.work,
     days_to_plan: upcoming,
   };
 
@@ -449,6 +465,7 @@ async function digestWeek(
     changes: TargetChange[];
     brain: Record<string, unknown>;
     cycle: Record<string, unknown> | null;
+    work: Record<string, unknown> | null;
     weightTrend: number | null;
   },
 ): Promise<string> {
@@ -471,6 +488,9 @@ async function digestWeek(
         workout_min: d?.workout_min ?? 0,
         energy: d?.energy ?? null,
         mood: d?.mood ?? null,
+        drive: d?.drive ?? null,
+        productivity: d?.productivity ?? null,
+        main_task_done: d?.has_goal ? (d.goal_done === 1 ? "done" : d.goal_done === 0.5 ? "partly" : d.goal_done === 0 ? "not" : "no_answer") : null,
         alcohol_portions: d?.alcohol ?? null,
       };
     }),
@@ -485,6 +505,7 @@ async function digestWeek(
     },
     brain: ctx.brain,
     cycle: ctx.cycle,
+    work: ctx.work,
   };
   const { data, model } = await callStructured({
     userId: profile.id,

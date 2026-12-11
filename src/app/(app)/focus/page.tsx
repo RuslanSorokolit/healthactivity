@@ -14,6 +14,8 @@ import { mean, round } from "@/lib/utils/num";
 import { Card, PageHeader, PageSkeleton } from "@/components/ui";
 import { InsightActions } from "../plan/plan-client";
 import { FocusTimer, HabitToggles, ReactionCard } from "./focus-client";
+import { WorkSection } from "./work-section";
+import { loadWorkView } from "@/lib/work/server";
 
 export const metadata: Metadata = { title: "Фокус" };
 
@@ -44,10 +46,11 @@ async function Focus() {
   const { supabase, userId, profile, today } = await requireUser();
   const now = nowMs();
   const daysP = loadDays(supabase, userId, addDays(today, -14), today);
-  const [days, brain, insightsRes] = await Promise.all([
+  const [days, brain, insightsRes, work] = await Promise.all([
     daysP,
     loadBrain(supabase, userId, { today, timezone: profile.timezone, days: daysP, nowMs: now }),
     supabase.from("insights").select("id, key, title, body, vote").eq("user_id", userId).eq("status", "active").in("key", BRAIN_KEYS).order("strength", { ascending: false }),
+    loadWorkView(supabase, userId, { today, timezone: profile.timezone, sex: profile.sex ?? null }),
   ]);
   const { day } = brain;
 
@@ -66,7 +69,7 @@ async function Focus() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Фокус" subtitle="Голова, концентрация и энергия в течение дня" />
+      <PageHeader title="Фокус" subtitle="Голова, энергия и продуктивность в течение дня" />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Голова сегодня">
@@ -111,6 +114,10 @@ async function Focus() {
             {day.personalPeak && brain.best ? `; пик — ваши лучшие часы по оценкам фокуса (${hoursLabel(brain.best)}).` : "."}
           </p>
         </Card>
+      </div>
+
+      <div id="energy" className="scroll-mt-4">
+        <WorkSection today={today} {...work} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">

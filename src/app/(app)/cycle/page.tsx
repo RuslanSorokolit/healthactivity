@@ -371,6 +371,7 @@ async function PersonalCard({ state, today }: { state: CycleState; today: string
   const shift = shiftOn(today, { periods: p.periods, stats: p.stats, hormonal: false, profile: profile?.phases });
   const flags = cycleFlags(p.periods, p.stats, state.days, today, { losingWeight: planRes.data?.goal === "lose_weight" });
   const rows = BODY_PHASES.filter((ph) => profile?.phases[ph]);
+  const withWork = rows.some((ph) => profile?.phases[ph]?.productivity != null);
   return (
     <Card title="Как цикл влияет на вас">
       {flags.length > 0 && (
@@ -407,6 +408,7 @@ async function PersonalCard({ state, today }: { state: CycleState; today: string
                 <th className="pb-1.5 font-medium">HRV</th>
                 <th className="pb-1.5 font-medium">Сон</th>
                 <th className="pb-1.5 font-medium">Энергия</th>
+                {withWork && <th className="pb-1.5 pl-2 font-medium">Продуктивность</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -419,12 +421,13 @@ async function PersonalCard({ state, today }: { state: CycleState; today: string
                     <td className="py-1.5 pr-2">{signed(n.hrv_pct, 0, "%")}</td>
                     <td className="py-1.5 pr-2">{signed(n.sleep_min, 0, " мин")}</td>
                     <td className="py-1.5">{signed(n.energy, 1)}</td>
+                    {withWork && <td className="py-1.5 pl-2">{signed(n.productivity ?? null, 1)}</td>}
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          <p className="mt-1.5 text-xs text-ink-3">Разница с вашим средним за полгода. Энергия — по вашим отметкам (шкала 1–5).</p>
+          <p className="mt-1.5 text-xs text-ink-3">Разница с вашим средним за полгода. Энергия{withWork ? " и продуктивность" : ""} — по вашим отметкам (шкала 1–5).</p>
         </div>
       )}
       {shift && (Math.abs(shift.rhr) >= 0.5 || Math.abs(shift.hrvPct) >= 2) && (

@@ -3,6 +3,7 @@ import type { DayRecord } from "../data/days";
 import { localTimeOf } from "../utils/dates";
 import { round } from "../utils/num";
 import { emptyFacts, type DayFacts } from "./types";
+import { isCheckedIn } from "../work/rules";
 
 const DISTANCE_TYPES = new Set(["run", "walk", "hike", "ride", "swim"]);
 const MIN_WORKOUT_S = 600;
@@ -14,7 +15,7 @@ export interface FactsInput {
   activities: Array<{ local_date: string; type: string; duration_s: number | null; distance_m: number | null; start_at: string | null }>;
   meals: Array<{ local_date: string; status: string; protein_g: number | string | null }>;
   recs: Array<{ date: string; content: unknown; task_state: unknown }>;
-  checkins: Array<{ date: string; energy?: number | null; mood?: number | null; focus?: number | null; note?: string | null }>;
+  checkins: Array<{ date: string; energy?: number | null; mood?: number | null; focus?: number | null; drive?: number | null; productivity?: number | null; note?: string | null }>;
   weights: Array<{ date: string; weight_kg: number }>;
   scores: Array<{ date: string; readiness: number | null }>;
   /** Plan sessions the person marked done themselves (workouts the watch did not record). */
@@ -36,9 +37,7 @@ export function buildFacts(input: FactsInput): DayFacts[] {
   const dayBy = new Map(input.days.map((d) => [d.date, d]));
   const recBy = new Map(input.recs.map((r) => [r.date, r]));
   const scoreBy = new Map(input.scores.map((s) => [s.date, s.readiness]));
-  const checkinDates = new Set(
-    input.checkins.filter((c) => c.energy != null || c.mood != null || c.focus != null || (c.note ?? "").trim() !== "").map((c) => c.date),
-  );
+  const checkinDates = new Set(input.checkins.filter((c) => isCheckedIn(c)).map((c) => c.date));
   const testDates = new Set(input.brainTestDates ?? []);
   const weightBy = new Map<string, number>();
   for (const w of input.weights) weightBy.set(w.date, w.weight_kg);

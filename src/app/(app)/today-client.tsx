@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { useActionState, useEffect, useOptimistic, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, RefreshCw, Sparkles } from "lucide-react";
-import { generateRecommendation, saveCheckin, syncNow, toggleTask } from "@/app/actions/today";
+import { generateRecommendation, syncNow, toggleTask } from "@/app/actions/today";
 import type { FormState } from "@/app/actions/auth";
 import { SubmitButton } from "@/components/submit-button";
 import { Notice } from "@/components/ui";
@@ -107,42 +107,4 @@ export function AutoRefresh({ seconds = 8, maxMinutes = 5 }: { seconds?: number;
     return () => clearInterval(id);
   }, [router, seconds, maxMinutes]);
   return null;
-}
-
-const SCALES = [
-  { key: "energy", label: "Энергия" },
-  { key: "mood", label: "Настроение" },
-  { key: "focus", label: "Фокус" },
-] as const;
-
-export function CheckinForm({ initial }: { initial: { energy?: number | null; mood?: number | null; focus?: number | null; note?: string | null } | null }) {
-  const [state, action] = useActionState<FormState, FormData>(saveCheckin, {});
-  return (
-    <form action={action} className="space-y-3">
-      {SCALES.map(({ key, label }) => (
-        <fieldset key={key} className="flex items-center justify-between gap-3">
-          <legend className="sr-only">{label}</legend>
-          <span className="text-[15px] font-medium">{label}</span>
-          <div className="flex gap-1">
-            {[1, 2, 3, 4, 5].map((v) => (
-              <label key={v} className="cursor-pointer">
-                <input type="radio" name={key} value={v} defaultChecked={initial?.[key] === v} className="peer sr-only" />
-                <span className="tabular flex size-10 items-center justify-center rounded-xl border border-line bg-surface-2 text-sm font-semibold text-ink-2 transition-colors hover:bg-surface-3 peer-checked:border-accent peer-checked:bg-accent-wash peer-checked:text-accent-ink peer-focus-visible:ring-2 peer-focus-visible:ring-accent">
-                  {v}
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      ))}
-      <input name="note" defaultValue={initial?.note ?? ""} placeholder="Заметка, например: болит колено" className="field text-sm" maxLength={500} />
-      <div className="flex items-center gap-3">
-        <SubmitButton variant="secondary" pendingText="Сохраняю…" className="min-h-10 text-sm">
-          Сохранить
-        </SubmitButton>
-        {state.ok && <span className="text-sm text-ink-2">{state.ok}</span>}
-        {state.error && <span className="text-sm text-critical-ink">{state.error}</span>}
-      </div>
-    </form>
-  );
 }

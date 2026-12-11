@@ -21,7 +21,9 @@ import { Avatar, Flame, PointsChip, PointsRing, daysWord, pointsWord } from "@/c
 import { PART_MAX } from "@/lib/game/points";
 import { levelFor } from "@/lib/game/levels";
 import { GameBootstrap } from "./game/game-client";
-import { AutoRefresh, CheckinForm, RecommendButton, SyncButton, TaskList } from "./today-client";
+import { AutoRefresh, RecommendButton, SyncButton, TaskList } from "./today-client";
+import { DayCheckin } from "./focus/work-client";
+import { isCheckedIn, type CheckinRow } from "@/lib/work/rules";
 import { MealCapture } from "./food/food-client";
 import { WaterQuick } from "./food/water-client";
 import { loadWaterView } from "@/lib/water/server";
@@ -66,7 +68,11 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
     supabase.from("recommendations").select("content, task_state, model, created_at").eq("user_id", userId).eq("date", today).eq("kind", "daily").maybeSingle(),
     loadDays(supabase, userId, addDays(today, -1), today),
     supabase.from("meals").select("id, title, kcal, protein_g, status, updated_at, eaten_at").eq("user_id", userId).eq("local_date", today).order("eaten_at"),
-    supabase.from("checkins").select("energy, mood, focus, note").eq("user_id", userId).eq("date", today).maybeSingle(),
+    supabase
+      .from("checkins")
+      .select("date, energy, mood, focus, drive, productivity, note, goal, goal_status")
+      .eq("user_id", userId)
+      .in("date", [addDays(today, -1), today, addDays(today, 1)]),
     supabase.from("player_stats").select("xp, level, streak_current, streak_today").eq("user_id", userId).maybeSingle(),
     supabase.from("daily_points").select("points, goal").eq("user_id", userId).eq("date", today).maybeSingle(),
     supabase.from("plan_sessions").select("title, kind, duration_min, intensity, mark, plans!inner(status)").eq("user_id", userId).eq("date", today).eq("plans.status", "active").maybeSingle(),
@@ -78,7 +84,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
     pendingActions(supabase, userId).catch(() => ({ invites: 0, reviews: 0 })),
     supabase.from("alcohol_drinks").select("std_drinks, kcal, created_at").eq("user_id", userId).eq("date", addDays(today, -1)),
   ]);
-  const [cycle, weeklyRes, water, anyWeightRes] = await Promise.all([
+  const [cycle, weeklyRes, water, anyWeightRes, weekGoalRes] = await Promise.all([
     loadCycle(supabase, userId, today, { sex: profile.sex ?? null }).catch(() => null),
     weekdayIndex(today) <= 2
       ? supabase.from("recommendations").select("content").eq("user_id", userId).eq("kind", "weekly").eq("date", weekStart(today)).maybeSingle()
@@ -88,7 +94,10 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
     profile.onboarded_at
       ? Promise.resolve({ data: [{ id: "" }] })
       : supabase.from("body_measurements").select("id").eq("user_id", userId).not("weight_kg", "is", null).limit(1),
+    supabase.from("week_goals").select("text, status").eq("user_id", userId).eq("week_of", weekStart(today)).maybeSingle(),
   ]);
+  const checkins = (checkinRes.data ?? []) as CheckinRow[];
+  const checkinToday = checkins.find((c) => c.date === today) ?? null;
   const weekly = (weeklyRes.data?.content ?? null) as { headline?: string; summary?: string } | null;
   // Cycle: on by default for women's accounts (turned off only in «Цикл»).
   const cycleCard = cycle?.settings.enabled ? cycle : null;
@@ -387,9 +396,28 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
               </Card>
             )}
 
-            <Card title="Самочувствие" action={<PointsChip value={PART_MAX.checkin} done={!!checkinRes.data} />}>
-              <CheckinForm initial={checkinRes.data} />
-              <p className="mt-2.5 text-xs text-ink-3">Claude учитывает это в совете, если отметить до его составления.</p>
+            <Card title="Самочувствие и дела" action={<PointsChip value={PART_MAX.checkin} done={isCheckedIn(checkinToday)} />}>
+              {weekGoalRes.data && (
+                <Link href="/focus#energy" className="mb-3 flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 text-sm">
+                  <span aria-hidden>{weekGoalRes.data.status === "done" ? "✅" : "🗓"}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="text-ink-2">Цель недели: </span>
+                    <span className="font-semibold">{weekGoalRes.data.text}</span>
+                  </span>
+                </Link>
+              )}
+              <DayCheckin
+                today={checkinToday}
+                yesterday={checkins.find((c) => c.date === addDays(today, -1)) ?? null}
+                tomorrowGoal={checkins.find((c) => c.date === addDays(today, 1))?.goal ?? null}
+                hour={localHour(profile.timezone)}
+              />
+              <p className="mt-3 text-xs text-ink-3">
+                Совет дня учитывает отметки и главное дело, если они есть до его составления: главное удобно задать с вечера.{" "}
+                <Link href="/focus#energy" className="font-semibold text-accent-ink">
+                  {weekGoalRes.data ? "Что влияет на продуктивность →" : "Цель недели и что влияет на продуктивность →"}
+                </Link>
+              </p>
             </Card>
 
             <ProgressStrip stats={statsRes.data} today={pointsRes.data} me={{ id: userId, name: profile.display_name, avatar: profile.avatar ?? null }} />
