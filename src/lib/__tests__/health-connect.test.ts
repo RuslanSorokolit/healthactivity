@@ -93,6 +93,27 @@ describe("Health Connect", () => {
     expect(p.skipped).toBe(1);
   });
 
+  it("drops steps faster than a person can walk", () => {
+    const p = parseHealthConnect(
+      {
+        steps: [
+          // 91 234 steps in half an hour: typed in, not walked.
+          { count: 91234, start_time: "2026-12-10T15:00:00+08:00", end_time: "2026-12-10T15:30:00+08:00" },
+          // A brisk hour of walking stays.
+          { count: 7000, start_time: "2026-12-10T08:00:00+08:00", end_time: "2026-12-10T09:00:00+08:00", metadata: meta("ok") },
+          // No end time: judged as one hour.
+          { count: 40000, start_time: "2026-12-10T10:00:00+08:00" },
+        ],
+        distance: [{ meters: 90000, start_time: "2026-12-10T15:00:00+08:00", end_time: "2026-12-10T15:30:00+08:00" }],
+      },
+      TZ,
+      TODAY,
+    );
+    expect(p.records.map((r) => r.payload.v)).toEqual([7000]);
+    expect(p.skipped).toBe(3);
+    expect(p.problems.sort()).toEqual(["distance_too_fast", "steps_too_fast"]);
+  });
+
   it("rebuilds days without double counting", () => {
     const batch = rebuildDays(stored(), ["2026-12-09", "2026-12-10"]);
     const d9 = batch.daily.find((d) => d.date === "2026-12-09")!;

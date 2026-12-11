@@ -187,7 +187,21 @@ export interface HcParsed {
   skipped: number;
   /** Water drunk (HydrationRecord), one entry per record. */
   water: Array<{ date: string; ml: number; key: string; at: string }>;
+  /** Sanity codes for records dropped here, e.g. steps_too_fast (texts in sanity.ts). */
+  problems: string[];
 }
+
+/**
+ * Fastest believable pace per minute of a record's interval. A record over it is dropped:
+ * 91 000 steps in half an hour is typed in, not walked. A record without an end time is
+ * judged as if it lasted an hour.
+ */
+export const HC_MAX_PER_MIN: Record<string, number> = {
+  steps: 300,
+  distance: 1_700,
+  active_calories: 40,
+  total_calories: 60,
+};
 
 /** Sleep stages: 1 awake, 2 sleeping, 3 out of bed, 4 light, 5 deep, 6 REM, 7 awake in bed. */
 const SLEEP_STAGE: Record<string, "awake" | "asleep" | "light" | "deep" | "rem" | "unknown"> = {
@@ -231,6 +245,7 @@ export function parseHealthConnect(payload: unknown, timeZone: string, today: st
   const records: HcRecord[] = [];
   const heart = new Map<string, HcHeartDay>();
   let skipped = 0;
+  const problems = new Set<string>();
 
   const list = (k: string) => (Array.isArray(root[k]) ? (root[k] as unknown[]).filter(isObj) : []);
   const metaOf = (r: Json) => (isObj(r.metadata) ? r.metadata : {});
@@ -268,8 +283,16 @@ export function parseHealthConnect(payload: unknown, timeZone: string, today: st
   for (const [type, kind, fields] of intervals) {
     for (const r of list(type)) {
       const value = fields.map((f) => num(r[f])).find((v) => v != null) ?? null;
+      const startMs = instantMs(r.start_time) ?? instantMs(r.time);
+      const endMs = instantMs(r.end_time);
+      const minutes = startMs != null && endMs != null && endMs > startMs ? (endMs - startMs) / 60_000 : 60;
+      if (value != null && value > HC_MAX_PER_MIN[type] * Math.max(1, minutes)) {
+        skipped += 1;
+        problems.add(`${type}_too_fast`);
+        continue;
+      }
       push(kind, r, at(r, "start_time", "start_zone_offset_seconds") ?? at(r, "time", "zone_offset_seconds"), (w) =>
-        value == null || value < 0 ? null : { v: value, s: w.iso, e: instantMs(r.end_time) != null ? new Date(instantMs(r.end_time)!).toISOString() : null },
+        value == null || value < 0 ? null : { v: value, s: w.iso, e: endMs != null ? new Date(endMs).toISOString() : null },
       );
     }
   }
@@ -393,7 +416,7 @@ export function parseHealthConnect(payload: unknown, timeZone: string, today: st
   const deletedIds = [...new Set(list("deleted").map((d) => str(d.id)).filter((v): v is string => Boolean(v)))];
   const unknownTypes = Object.keys(root).filter((k) => !USED.has(k) && !ROOT_FIELDS.has(k) && Array.isArray(root[k]) && (root[k] as unknown[]).length > 0);
 
-  return { records, heart: [...heart.values()], deletedIds, unknownTypes, skipped, water };
+  return { records, heart: [...heart.values()], deletedIds, unknownTypes, skipped, water, problems: [...problems] };
 }
 
 /** Joins today's heart-rate range with what was stored for that day before. */

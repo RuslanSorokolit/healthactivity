@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { personName } from "../profile/name";
+import { isPlainText, personName } from "../profile/name";
 
 describe("personName", () => {
   it("keeps ordinary names, trimmed", () => {
@@ -18,5 +18,10 @@ describe("personName", () => {
     expect(personName.safeParse("   ").error?.issues[0]?.message).toBe("Как к вам обращаться?");
     expect(personName.safeParse("я".repeat(61)).success).toBe(false);
     expect(personName.safeParse("я".repeat(60)).success).toBe(true);
+  });
+
+  it("checks group and team names the same way", () => {
+    expect(isPlainText("Гуфики")).toBe(true);
+    expect(isPlainText("<script>alert(1111)</sript>")).toBe(false);
   });
 });
