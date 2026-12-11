@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { personName } from "@/lib/profile/name";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { mailConfigured } from "@/lib/mail";
@@ -24,7 +25,7 @@ function fail(prev: CodeFormState, error: string): CodeFormState {
 }
 
 const Details = z.object({
-  name: z.string().trim().min(1, "Как к вам обращаться?").max(60),
+  name: personName,
   email: z.string().trim().toLowerCase().email("Проверьте email."),
   password: z.string().min(MIN_PASSWORD, `Пароль: минимум ${MIN_PASSWORD} символов.`).max(72, "Пароль слишком длинный."),
 });
