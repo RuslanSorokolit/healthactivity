@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   PA_DEFAULT,
   alcoholYears,
+  bmiEquivalent,
   bmiYears,
+  fatYears,
+  visceralYears,
   chronologicalAge,
   computeBodyAge,
   estimateVo2,
@@ -171,6 +174,69 @@ describe("body age", () => {
     const w = leversFor(input).levers.find((l) => l.key === "weight");
     expect(w).toBeTruthy();
     expect(w!.gain).toBeGreaterThan(0.5);
+  });
+});
+
+describe("body by smart-scale fat", () => {
+  it("maps fat % to the BMI it typically goes with (Deurenberg 1991)", () => {
+    // 36-year-old man, 27 % fat ≈ BMI 29.1 — about what his weight says (28.9).
+    expect(bmiEquivalent(27.1, 36.45, "male")).toBeCloseTo(29.1, 1);
+    // A woman of 30 at 30 % fat ≈ BMI 24.
+    expect(bmiEquivalent(30, 30, "female")).toBeCloseTo(23.75, 1);
+  });
+
+  it("does not count muscle as fat and catches high fat at a normal weight", () => {
+    // Muscular: BMI 28, but 15 % fat → no body years.
+    expect(fatYears(15, 36, "male")).toBe(0);
+    // Normal weight, high fat: 32 % at 36 → BMI-equivalent ≈ 33.
+    expect(fatYears(32, 36, "male")).toBeGreaterThan(3);
+    // Very low fat costs a little, capped.
+    expect(fatYears(4, 36, "male")).toBeCloseTo(1.2, 5);
+    expect(fatYears(2, 30, "female")).toBe(2);
+  });
+
+  it("adds a little for visceral fat above 9", () => {
+    expect(visceralYears(9)).toBe(0);
+    expect(visceralYears(11)).toBeCloseTo(0.4, 5);
+    expect(visceralYears(40)).toBe(2);
+  });
+
+  it("uses the scale instead of BMI and offers fat loss as the lever", () => {
+    const input: BodyAgeInput = { ...base, weightKg: 93.6, composition: { fatPct: 27.1, visceral: 11, date: "2026-11-11" } };
+    const r = computeBodyAge(input)!;
+    expect(r.body.by).toBe("fat");
+    expect(r.body.fatPct).toBe(27.1);
+    expect(r.body.bmiEq).toBeCloseTo(29.1, 1);
+    const body = r.factors.find((f) => f.key === "body")!;
+    expect(body.years).toBeCloseTo(bmiYears(bmiEquivalent(27.1, r.chronological, "male")) + 0.4, 1);
+    const w = leversFor(input).levers.find((l) => l.key === "weight")!;
+    expect(w.fatFrom).toBe(27.1);
+    expect(w.fatTo!).toBeLessThan(27.1);
+    // 5 % down first (not all the way to 20 % fat at once).
+    expect(w.to).toBeCloseTo(88.9, 1);
+    // A muscular man with the same weight gets no body years and no weight lever.
+    const lean = { ...input, composition: { fatPct: 15, visceral: 6, date: "2026-11-11" } };
+    expect(computeBodyAge(lean)!.factors.find((f) => f.key === "body")!.years).toBe(0);
+    expect(leversFor(lean).levers.find((l) => l.key === "weight")).toBeUndefined();
+  });
+
+  it("takes the newest scale reading from the last two months", () => {
+    const data: BodyAgeData = {
+      profile: { sex: "male", birth_year: 1990, height_cm: 180 },
+      days: [],
+      activities: [],
+      weights: [
+        { date: "2026-09-01", weight_kg: 96, waist_cm: null, body_fat_pct: 29, visceral_fat: 13 },
+        { date: "2026-11-11", weight_kg: 93.6, waist_cm: null, body_fat_pct: 27.1, visceral_fat: 11 },
+        { date: "2026-12-10", weight_kg: 93, waist_cm: null, body_fat_pct: null, visceral_fat: null },
+      ],
+      drinks: null,
+    };
+    const i = bodyAgeInputOn(data, "2026-12-11");
+    expect(i.weightKg).toBe(93);
+    expect(i.composition).toEqual({ fatPct: 27.1, visceral: 11, date: "2026-11-11" });
+    // Older than 60 days: back to BMI.
+    expect(bodyAgeInputOn(data, "2027-02-01").composition).toBeNull();
   });
 });
 

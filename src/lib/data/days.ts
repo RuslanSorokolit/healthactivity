@@ -236,13 +236,16 @@ export interface WeightPoint {
   body_fat_pct: number | null;
   waist_cm: number | null;
   note: string | null;
+  /** Smart-scale extras (null for other sources). */
+  visceral_fat?: number | null;
+  metabolic_age?: number | null;
 }
 
 export async function loadWeights(db: SupabaseClient, userId: string, from: string, to: string): Promise<WeightPoint[]> {
   const data = await pageAll<Row>("body_measurements", (a, b) =>
     db
       .from("body_measurements")
-      .select("id, source, date, measured_at, weight_kg, body_fat_pct, waist_cm, note")
+      .select("id, source, date, measured_at, weight_kg, body_fat_pct, waist_cm, note, visceral_fat, metabolic_age")
       .eq("user_id", userId)
       .gte("date", from)
       .lte("date", to)
@@ -256,6 +259,8 @@ export async function loadWeights(db: SupabaseClient, userId: string, from: stri
     weight_kg: Number(w.weight_kg),
     body_fat_pct: toNum(w.body_fat_pct),
     waist_cm: toNum(w.waist_cm),
+    visceral_fat: toNum(w.visceral_fat),
+    metabolic_age: toNum(w.metabolic_age),
   })) as WeightPoint[];
 }
 

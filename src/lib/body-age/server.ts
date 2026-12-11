@@ -23,11 +23,19 @@ export interface BodyAgeState {
   change28: number | null;
   /** Garmin's own fitness age, the newest within 60 days. */
   garmin: { value: number; date: string } | null;
+  /** The smart scale's own «body age» (metabolic age), the newest within 60 days. */
+  scale: { value: number; date: string } | null;
   weightGoalKg: number | null;
 }
 
 /** Everything the estimate needs, for [today − history − 27 days, today]. */
-export async function loadBodyAgeData(db: SupabaseClient, userId: string, profile: BodyAgeProfile, today: string, historyDays = HISTORY_DAYS): Promise<BodyAgeData & { weightGoalKg: number | null }> {
+export async function loadBodyAgeData(
+  db: SupabaseClient,
+  userId: string,
+  profile: BodyAgeProfile,
+  today: string,
+  historyDays = HISTORY_DAYS,
+): Promise<BodyAgeData & { weightGoalKg: number | null; scaleAges: Array<{ date: string; value: number }> }> {
   const from = addDays(today, -(historyDays + 27));
   const [days, activities, weights, drinksRes, goalRes] = await Promise.all([
     loadDays(db, userId, from, today),
@@ -41,13 +49,18 @@ export async function loadBodyAgeData(db: SupabaseClient, userId: string, profil
     profile,
     days,
     activities,
-    weights: weights.map((w) => ({ date: w.date, weight_kg: w.weight_kg, waist_cm: w.waist_cm })),
+    weights: weights.map((w) => ({ date: w.date, weight_kg: w.weight_kg, waist_cm: w.waist_cm, body_fat_pct: w.body_fat_pct, visceral_fat: w.visceral_fat ?? null })),
+    scaleAges: weights.filter((w) => w.metabolic_age != null).map((w) => ({ date: w.date, value: w.metabolic_age! })),
     drinks: drinks.length ? drinks : null,
     weightGoalKg: goalRes.data?.target_value != null ? Number(goalRes.data.target_value) : null,
   };
 }
 
-export function bodyAgeState(data: BodyAgeData & { weightGoalKg: number | null }, today: string, historyDays = HISTORY_DAYS): BodyAgeState {
+export function bodyAgeState(
+  data: BodyAgeData & { weightGoalKg: number | null; scaleAges?: Array<{ date: string; value: number }> },
+  today: string,
+  historyDays = HISTORY_DAYS,
+): BodyAgeState {
   const input = bodyAgeInputOn(data, today);
   const result = computeBodyAge(input);
   const { levers, achievable } = result ? leversFor(input, { weightGoalKg: data.weightGoalKg }) : { levers: [], achievable: null };
@@ -63,6 +76,10 @@ export function bodyAgeState(data: BodyAgeData & { weightGoalKg: number | null }
     series,
     change28: changeOver(series, 28, today),
     garmin: garminDay ? { value: garminDay.fitness_age_garmin!, date: garminDay.date } : null,
+    scale: (() => {
+      const last = [...(data.scaleAges ?? [])].reverse().find((x) => x.date <= today && x.date >= addDays(today, -60));
+      return last ? { value: last.value, date: last.date } : null;
+    })(),
     weightGoalKg: data.weightGoalKg,
   };
 }

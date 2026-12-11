@@ -176,6 +176,18 @@ async function BodyAge() {
               </Card>
             )}
 
+            {state.scale && (
+              <Card title="«Возраст» по умным весам">
+                <p className="text-sm">
+                  Весы на {formatDayRu(state.scale.date)}: <b className="tabular">{fmt(state.scale.value)}</b>.
+                </p>
+                <p className="mt-1.5 text-xs leading-relaxed text-ink-2">
+                  Весы считают свой «возраст» только по составу тела и обмену веществ. Наш возраст тела берёт с весов жир и висцеральный жир, а ещё учитывает выносливость,
+                  пульс, шаги, сон, режим и алкоголь и переводит всё в годы по риску для здоровья, поэтому числа могут отличаться.
+                </p>
+              </Card>
+            )}
+
             {!measured && (
               <Card title="Как сделать точнее">
                 <ul className="space-y-2 text-sm text-ink-2">
@@ -183,7 +195,7 @@ async function BodyAge() {
                     • <b className="text-ink">VO2max с часов.</b> Garmin и Apple Watch измеряют его после 15–20 минут бега или быстрой ходьбы на улице с GPS. Как только
                     он появится, оценка по формуле заменится измерением.
                   </li>
-                  {r.body.by !== "waist" && (
+                  {r.body.by === "bmi" && (
                     <li>
                       • <b className="text-ink">Талия.</b> Измерьте на уровне пупка и внесите вместе с весом на странице{" "}
                       <Link href="/body" className="font-medium text-accent-ink underline">

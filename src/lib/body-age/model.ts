@@ -15,6 +15,12 @@
  * - Resting heart rate on top of fitness: HR 1.16 per 10 bpm (Jensen et al., Heart 2013).
  * - Body: BMI above 25 or waist-to-height ratio above 0.5, attenuated because fitness carries
  *   part of the risk (Global BMI Mortality Collaboration, Lancet 2016; "fat but fit" data).
+ *   With a smart scale (bioimpedance) the body fat % replaces BMI: it is turned into the BMI a
+ *   person of that age and sex typically has at that fat % (Deurenberg et al., Br J Nutr 1991:
+ *   fat% = 1.2·BMI + 0.23·age − 10.8·male − 5.4) and counted on the same curve, so muscle no
+ *   longer looks like fat and "normal weight, high fat" is no longer missed. Visceral fat above
+ *   the scale's normal 1–9 adds a little on top (HR 1.17 per SD, Jayedi et al., Int J Obes 2022;
+ *   halved for its overlap with total fat). Very low fat costs a little (the J-shaped curve).
  * - Daily steps: per doubling HR 0.80 (attenuated from Paluch et al., Lancet Public Health 2022).
  * - Sleep duration: short sleep RR 1.12, long RR 1.30 (Cappuccio et al., Sleep 2010).
  * - Sleep regularity (Windred et al., Sleep 2024), proxied by the spread of the mid-sleep time.
@@ -193,6 +199,30 @@ export function whtrYears(ratio: number): number {
   return ratio > 0.5 ? clamp(21 * (ratio - 0.5), 0, 5) : 0;
 }
 
+/** Healthy body fat % for sex and age (Gallagher et al., Am J Clin Nutr 2000): [low, upper normal]. */
+export function fatNorm(sex: Sex, age: number): [number, number] {
+  if (sex === "male") return age < 40 ? [8, 20] : age < 60 ? [11, 22] : [13, 25];
+  return age < 40 ? [21, 33] : age < 60 ? [23, 34] : [24, 36];
+}
+
+/** The BMI a person of this age and sex typically has at this body fat % (Deurenberg 1991, inverted). */
+export function bmiEquivalent(fatPct: number, age: number, sex: Sex): number {
+  return (fatPct - 0.23 * age + (sex === "male" ? 10.8 : 0) + 5.4) / 1.2;
+}
+
+/** Body fat % from a smart scale, counted on the BMI curve; very low fat costs a little. */
+export function fatYears(fatPct: number, age: number, sex: Sex): number {
+  const eq = bmiEquivalent(fatPct, age, sex);
+  if (eq > 25) return bmiYears(eq);
+  const [low] = fatNorm(sex, age);
+  return fatPct < low ? clamp(0.3 * (low - fatPct), 0, 2) : 0;
+}
+
+/** Visceral fat level of the scale: 1–9 normal; above that +0.2 year a level (at most 2). */
+export function visceralYears(level: number): number {
+  return level > 9 ? clamp(0.2 * (level - 9), 0, 2) : 0;
+}
+
 /** Steps a day: neutral at 7 000 (6 000 from 60), benefit flattens at 12 000 (8 000 from 60). */
 export function stepsYears(steps: number, age: number): number {
   const older = age >= 60;
@@ -230,6 +260,8 @@ export interface BodyAgeInput {
   heightCm: number | null;
   weightKg: number | null;
   waistCm: number | null;
+  /** The newest smart-scale reading with body fat (within ~2 months). */
+  composition?: { fatPct: number; visceral: number | null; date: string } | null;
   /** The newest VO2max from the watch (within ~6 months). */
   vo2: { value: number; source: string; date: string } | null;
   rhr: { value: number; days: number } | null;
@@ -273,7 +305,16 @@ export interface BodyAgeResult {
     method: "measured" | "bmi" | "waist";
     parts: Vo2Estimate["parts"] | null;
   };
-  body: { bmi: number | null; whtr: number | null; by: "bmi" | "waist" | null };
+  body: {
+    bmi: number | null;
+    whtr: number | null;
+    by: "bmi" | "waist" | "fat" | null;
+    /** Smart-scale numbers when the body is counted by fat. */
+    fatPct?: number | null;
+    visceral?: number | null;
+    /** The BMI typical for this fat %, age and sex. */
+    bmiEq?: number | null;
+  };
   factors: BodyAgeFactor[];
   /** Factors without enough data yet (counted as 0). */
   missingFactors: FactorKey[];
@@ -321,7 +362,18 @@ export function computeBodyAge(input: BodyAgeInput): BodyAgeResult | null {
 
   add("fitness", clamp(YEARS_PER_VO2 * (reference - vo2Value), -8, 10), vo2Value);
   add("rhr", rhrYears(rhr), rhr);
-  add("body", whtr != null ? whtrYears(whtr) : bmi != null ? bmiYears(bmi) : null, whtr ?? bmi);
+  // Body: smart-scale fat when there is a fresh reading, else waist, else BMI.
+  const comp = input.composition ?? null;
+  const by: BodyAgeResult["body"]["by"] = comp ? "fat" : whtr != null ? "waist" : bmi != null ? "bmi" : null;
+  const bodyYears =
+    by === "fat"
+      ? clamp(fatYears(comp!.fatPct, age, sex) + (comp!.visceral != null ? visceralYears(comp!.visceral) : 0), 0, 6)
+      : by === "waist"
+        ? whtrYears(whtr!)
+        : by === "bmi"
+          ? bmiYears(bmi!)
+          : null;
+  add("body", bodyYears, by === "fat" ? comp!.fatPct : (whtr ?? bmi));
   add("steps", input.steps && input.steps.days >= 4 ? stepsYears(input.steps.value, age) : null, input.steps?.value ?? null);
   add("sleep", input.sleep && input.sleep.nights >= 4 ? sleepYears(input.sleep.hours) : null, input.sleep?.hours ?? null);
   add("rhythm", input.rhythm && input.rhythm.nights >= 7 ? rhythmYears(input.rhythm.sdMin) : null, input.rhythm?.sdMin ?? null);
@@ -358,7 +410,12 @@ export function computeBodyAge(input: BodyAgeInput): BodyAgeResult | null {
       method: input.vo2 ? "measured" : estimate!.method,
       parts: estimate ? { body: round(estimate.parts.body, 2), rhr: round(estimate.parts.rhr, 2), pa: round(estimate.parts.pa, 2) } : null,
     },
-    body: { bmi: bmi != null ? round(bmi, 1) : null, whtr: whtr != null ? round(whtr, 3) : null, by: whtr != null ? "waist" : bmi != null ? "bmi" : null },
+    body: {
+      bmi: bmi != null ? round(bmi, 1) : null,
+      whtr: whtr != null ? round(whtr, 3) : null,
+      by,
+      ...(comp ? { fatPct: round(comp.fatPct, 1), visceral: comp.visceral, bmiEq: round(bmiEquivalent(comp.fatPct, age, sex), 1) } : {}),
+    },
     factors,
     missingFactors,
   };
@@ -377,6 +434,9 @@ export interface Lever {
   /** Current and target values in the lever's own units. */
   from: number;
   to: number;
+  /** Weight lever counted by smart-scale fat: body fat % now and after (muscle kept). */
+  fatFrom?: number;
+  fatTo?: number;
 }
 
 /** Realistic gain in VO2max from 3 months of regular training (meta-analyses: +3.5–5.5 for the untrained). */
@@ -386,7 +446,7 @@ export function leversFor(input: BodyAgeInput, opts: { weightGoalKg?: number | n
   const base = computeBodyAge(input);
   if (!base) return { levers: [], achievable: null };
   const age = base.chronological;
-  const tweaks: Array<{ key: LeverKey; from: number; to: number; apply: (i: BodyAgeInput) => BodyAgeInput }> = [];
+  const tweaks: Array<{ key: LeverKey; from: number; to: number; fatFrom?: number; fatTo?: number; apply: (i: BodyAgeInput) => BodyAgeInput }> = [];
 
   // Training: 3–4 sessions a week with a sweat, 30+ minutes. Besides fitness it usually lowers
   // the resting pulse by about 4 bpm in a few months (not below 50).
@@ -404,9 +464,43 @@ export function leversFor(input: BodyAgeInput, opts: { weightGoalKg?: number | n
     tweaks.push({ key: "training", from: pa, to: 9.5, apply: (i) => withRhr({ ...i, pa: { ...i.pa, index: 9.5 } }) });
   }
 
-  // Weight: the person's goal if set, else 5% down but not below BMI 24.9.
+  // Weight: the person's goal if set, else 5% down but not below BMI 24.9. With a smart scale:
+  // only when fat is above the norm, and not below the upper normal fat % with the muscle kept.
   const bmi = base.body.bmi;
-  if (input.weightKg && input.heightCm && bmi != null && bmi > 25) {
+  const comp = base.body.by === "fat" && input.composition ? input.composition : null;
+  const bodyCosts = base.factors.find((f) => f.key === "body")?.years ?? 0;
+  if (comp) {
+    const [, fatHi] = fatNorm(input.sex!, age);
+    const w = input.weightKg;
+    if (w && bodyCosts > 0.05 && comp.fatPct > fatHi) {
+      const fatKg = (w * comp.fatPct) / 100;
+      const lean = w - fatKg;
+      const healthy = lean / (1 - fatHi / 100);
+      const goal = opts.weightGoalKg && opts.weightGoalKg < w ? opts.weightGoalKg : null;
+      const to = round(Math.max(goal ?? Math.max(healthy, w * 0.95), lean * 1.05), 1);
+      const lost = w - to;
+      if (lost >= 0.5) {
+        const fatAfter = ((fatKg - lost) / to) * 100;
+        const ratio = (fatKg - lost) / fatKg;
+        tweaks.push({
+          key: "weight",
+          from: w,
+          to,
+          fatFrom: comp.fatPct,
+          fatTo: fatAfter,
+          apply: (i) => ({
+            ...i,
+            weightKg: to,
+            composition: i.composition
+              ? { ...i.composition, fatPct: fatAfter, visceral: i.composition.visceral != null ? Math.max(1, i.composition.visceral * ratio) : null }
+              : i.composition,
+            waistCm: i.waistCm != null ? i.waistCm - 0.9 * lost : null,
+            vo2: i.vo2 ? { ...i.vo2, value: (i.vo2.value * w) / to } : null,
+          }),
+        });
+      }
+    }
+  } else if (input.weightKg && input.heightCm && bmi != null && bmi > 25) {
     const healthy = 24.9 * (input.heightCm / 100) ** 2;
     const goal = opts.weightGoalKg && opts.weightGoalKg < input.weightKg ? opts.weightGoalKg : null;
     const to = round(goal ?? Math.max(healthy, input.weightKg * 0.95), 1);
@@ -447,7 +541,15 @@ export function leversFor(input: BodyAgeInput, opts: { weightGoalKg?: number | n
   for (const t of tweaks) {
     const r = computeBodyAge(t.apply(input));
     const gain = r ? base.bodyAge - r.bodyAge : 0;
-    if (gain >= 0.15) levers.push({ key: t.key, gain: round(gain, 1), from: round(t.from, 1), to: round(t.to, 1) });
+    if (gain >= 0.15) {
+      levers.push({
+        key: t.key,
+        gain: round(gain, 1),
+        from: round(t.from, 1),
+        to: round(t.to, 1),
+        ...(t.fatFrom != null && t.fatTo != null ? { fatFrom: round(t.fatFrom, 1), fatTo: round(t.fatTo, 1) } : {}),
+      });
+    }
     all = t.apply(all);
   }
   levers.sort((a, b) => b.gain - a.gain);

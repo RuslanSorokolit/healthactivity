@@ -3,7 +3,7 @@
  */
 import { fmt, round } from "../utils/num";
 import { plural } from "../utils/dates";
-import type { BodyAgeResult, FactorKey, Lever, LeverKey, Missing, Sex } from "./model";
+import { fatNorm, type BodyAgeResult, type FactorKey, type Lever, type LeverKey, type Missing, type Sex } from "./model";
 
 export const YEARS = (n: number) => plural(Math.abs(Math.round(n)), ["год", "года", "лет"]);
 
@@ -38,7 +38,7 @@ export function deltaText(delta: number): string {
 export const FACTOR_LABEL: Record<FactorKey, string> = {
   fitness: "Выносливость (VO2max)",
   rhr: "Пульс покоя",
-  body: "Вес и талия",
+  body: "Вес, жир и талия",
   steps: "Шаги",
   sleep: "Сон",
   rhythm: "Режим сна",
@@ -62,6 +62,9 @@ export function factorValue(key: FactorKey, r: BodyAgeResult): string {
     case "rhr":
       return v != null ? `${fmt(v)} уд/мин` : "—";
     case "body":
+      if (r.body.by === "fat" && r.body.fatPct != null) {
+        return `жир ${fmt(r.body.fatPct, 1)} %${r.body.visceral != null ? ` · висц. ${fmt(r.body.visceral)}` : ""}`;
+      }
       if (r.body.by === "waist" && r.body.whtr != null) return `талия/рост ${fmt(r.body.whtr, 2)}`;
       return r.body.bmi != null ? `ИМТ ${fmt(r.body.bmi, 1)}` : "—";
     case "steps":
@@ -90,8 +93,16 @@ export function factorNote(key: FactorKey, r: BodyAgeResult, sex: Sex): string {
     }
     case "rhr":
       return "60 — ноль. Каждые +10 уд/мин ≈ +1,7 года, ниже 60 — небольшой плюс.";
-    case "body":
+    case "body": {
+      if (r.body.by === "fat" && r.body.fatPct != null) {
+        const [, hi] = fatNorm(sex, r.chronological);
+        const who = sex === "male" ? "мужчины" : "женщины";
+        const eq = r.body.bmiEq != null ? ` По жиру ваше тело как при ИМТ ${fmt(r.body.bmiEq, 1)}${r.body.bmi != null ? ` (по весу и росту ${fmt(r.body.bmi, 1)})` : ""}.` : "";
+        const visc = r.body.visceral != null ? " Висцеральный жир 1–9 — без поправки, выше — +0,2 года за каждую единицу." : "";
+        return `По умным весам: до ${hi} % жира у ${who} ${Math.round(r.chronological)} лет — без поправки.${eq}${visc} Весы ошибаются на 3–5 %, важнее тренд.`;
+      }
       return r.body.by === "waist" ? "Талия меньше половины роста — без поправки." : "ИМТ 18,5–25 — без поправки. Точнее считать по талии: внесите её в «Вес».";
+    }
     case "steps":
       return "7 000 в день — ноль, польза растёт до 12 000 (после 60 лет — до 8 000).";
     case "sleep":
@@ -123,7 +134,7 @@ export function leverTitle(l: Lever): string {
     case "training":
       return "Кардио 3–4 раза в неделю";
     case "weight":
-      return `Снизить вес до ${fmt(l.to, 1)} кг`;
+      return l.fatTo != null ? `Снизить жир до ${fmt(Math.round(l.fatTo))} %` : `Снизить вес до ${fmt(l.to, 1)} кг`;
     case "steps":
       return `${n0(l.to)} шагов в день`;
     case "sleep":
@@ -142,6 +153,9 @@ export function leverText(l: Lever, vo2Measured: boolean): string {
         ? `До пота и учащённого дыхания, по 30–45 минут; раз в неделю интервалы 4×4 минуты. За 3 месяца VO2max вырастет примерно с ${fmt(l.from, 1)} до ${fmt(l.to, 1)}, а пульс покоя обычно снижается на 3–5 ударов.`
         : "До пота и учащённого дыхания, по 30–45 минут: бег, велосипед, плавание, быстрая ходьба в горку. Раз в неделю — интервалы 4×4 минуты. Пульс покоя обычно снижается на 3–5 ударов за пару месяцев.";
     case "weight":
+      if (l.fatFrom != null && l.fatTo != null) {
+        return `Сейчас ${fmt(l.fatFrom, 1)} % жира и ${fmt(l.from, 1)} кг. Минус ${fmt(round(l.from - l.to, 1), 1)} кг жира при сохранении мышц (силовые 2 раза в неделю и достаточно белка) — вес около ${fmt(l.to, 1)} кг. Безопасный темп — 0,5–0,7 кг в неделю.`;
+      }
       return `Сейчас ${fmt(l.from, 1)} кг, минус ${fmt(round(l.from - l.to, 1), 1)} кг. Безопасный темп — 0,5–0,7 кг в неделю.`;
     case "steps":
       return `Сейчас около ${n0(l.from)}. Прогулка 20–30 минут в день добавляет 2 500–3 500 шагов.`;

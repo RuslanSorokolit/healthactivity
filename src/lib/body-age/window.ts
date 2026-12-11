@@ -20,6 +20,8 @@ export const WINDOW_DAYS = 28;
 /** A watch VO2max older than this is not used. */
 const VO2_MAX_AGE_DAYS = 180;
 const WEIGHT_MAX_AGE_DAYS = 180;
+/** A smart-scale fat reading older than this is not used (the body then falls back to BMI). */
+const COMPOSITION_MAX_AGE_DAYS = 60;
 
 export interface BodyAgeProfile {
   sex: string | null;
@@ -43,8 +45,8 @@ export interface BodyAgeData {
   /** Merged days, sorted by date. */
   days: DayRecord[];
   activities: BodyAgeActivity[];
-  /** Weighings, sorted by time (waist when it was measured). */
-  weights: Array<{ date: string; weight_kg: number; waist_cm: number | null }>;
+  /** Weighings, sorted by time (waist when it was measured; fat and visceral fat from smart scales). */
+  weights: Array<{ date: string; weight_kg: number; waist_cm: number | null; body_fat_pct?: number | null; visceral_fat?: number | null }>;
   /** Private alcohol log; null when the person does not keep one. */
   drinks: Array<{ date: string; std_drinks: number }> | null;
 }
@@ -151,12 +153,19 @@ function inputOn(data: BodyAgeData, date: string, byDate: Map<string, DayRecord>
 
   // The newest weight and waist, and the newest watch VO2max.
   const weightFrom = addDays(date, -WEIGHT_MAX_AGE_DAYS);
+  const compFrom = addDays(date, -COMPOSITION_MAX_AGE_DAYS);
   let weightKg: number | null = null;
   let waistCm: number | null = null;
+  let composition: BodyAgeInput["composition"] = null;
   for (const w of data.weights) {
     if (w.date > date || w.date < weightFrom) continue;
     weightKg = w.weight_kg;
     if (w.waist_cm != null) waistCm = w.waist_cm;
+    const fat = w.body_fat_pct;
+    if (w.date >= compFrom && fat != null && fat >= 3 && fat <= 60) {
+      const v = w.visceral_fat;
+      composition = { fatPct: fat, visceral: v != null && v >= 1 && v <= 60 ? v : null, date: w.date };
+    }
   }
   let vo2: BodyAgeInput["vo2"] = null;
   const vo2From = addDays(date, -VO2_MAX_AGE_DAYS);
@@ -188,6 +197,7 @@ function inputOn(data: BodyAgeData, date: string, byDate: Map<string, DayRecord>
     heightCm: data.profile.height_cm != null ? Number(data.profile.height_cm) : null,
     weightKg,
     waistCm,
+    composition,
     vo2,
     rhr: rhrs.length >= 2 ? { value: round(median(rhrs)!, 1), days: rhrs.length } : null,
     steps: steps.length ? { value: Math.round(median(steps)!), days: steps.length } : null,
