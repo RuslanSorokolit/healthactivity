@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { challengeXp } from "@/lib/game/challenge-rewards";
 import { Suspense } from "react";
 import clsx from "clsx";
 import { ChevronLeft } from "lucide-react";
@@ -50,6 +51,12 @@ async function ChallengeScreen({ searchParams }: { searchParams: PageProps<"/peo
   const playing = me.status === "accepted";
   const outcome = open ? null : outcomeText(v);
   const waiting = v.others.filter((p) => p.status === "invited");
+  // Bonus XP this challenge brought the viewer (counted into the level by the game engine).
+  const myRow = c.participants.find((p) => p.user_id === userId);
+  const earnedXp =
+    c.status === "finished" && playing
+      ? challengeXp({ kind: c.kind, mode: c.mode, teams: Boolean(c.teams), players: c.participants.filter((p) => p.status === "accepted").length, won: myRow?.won === true })
+      : 0;
 
   const color = challengeColor(v);
   const rules =
@@ -87,6 +94,7 @@ async function ChallengeScreen({ searchParams }: { searchParams: PageProps<"/peo
         {outcome && (
           <p className={clsx("relative mt-4 rounded-2xl px-3.5 py-2.5 text-[15px] font-semibold", outcome.good ? "bg-good/15 text-good-ink" : "bg-white/[0.06] text-ink")}>
             {outcome.text}
+            {earnedXp > 0 && <span className="ml-1.5 whitespace-nowrap rounded-full bg-white/10 px-2 py-0.5 text-[13px]">+{earnedXp} XP</span>}
           </p>
         )}
       </section>

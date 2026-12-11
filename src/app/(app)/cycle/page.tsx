@@ -37,9 +37,9 @@ function PrivacyLine() {
 }
 
 async function Cycle({ searchParams }: { searchParams: PageProps<"/cycle">["searchParams"] }) {
-  const { supabase, userId, today } = await requireUser();
+  const { supabase, userId, today, profile } = await requireUser();
   const sp = await searchParams;
-  const state = await loadCycle(supabase, userId, today, { includeDisabled: true });
+  const state = await loadCycle(supabase, userId, today, { includeDisabled: true, sex: profile.sex ?? null });
   const back = (
     <Link href="/" className="mb-2 inline-flex items-center gap-1 text-sm font-medium text-ink-2 lg:hidden">
       <ChevronLeft aria-hidden className="size-4" />
@@ -152,6 +152,7 @@ async function Cycle({ searchParams }: { searchParams: PageProps<"/cycle">["sear
             </Card>
 
             <Card title="Настройки">
+              {state.implicit && <p className="mb-3 text-xs text-ink-3">Учёт включён автоматически, потому что в профиле указан женский пол. Всё можно поправить здесь.</p>}
               <CycleSettingsForm today={today} initial={settings} />
               <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
                 <CycleEnableButton enabled={false} label="Выключить учёт цикла" />
@@ -234,7 +235,7 @@ function StatusCard({ c, today }: { c: CycleToday | null; today: string }) {
     return (
       <Card title="Отметьте начало месячных">
         <p className="mb-3 text-sm text-ink-2">
-          Когда начнутся месячные, нажмите кнопку ниже (или отметьте прошедший день в календаре). С этого дня приложение начнёт считать фазы и прогноз.
+          Когда начнутся месячные, нажмите кнопку ниже. Если они были недавно, нажмите на их первый день в календаре и выберите выделения, или укажите дату в «Настройках». С этого дня приложение начнёт считать фазы и прогноз. Если на iPhone месячные отмечаются в «Здоровье», они подтянутся сами.
         </p>
         <PeriodButtons inPeriod={false} />
       </Card>

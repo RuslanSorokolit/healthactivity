@@ -30,7 +30,7 @@ import type { Targets } from "@/lib/learning/targets";
 import { KIND_LABELS, type SessionKind } from "@/lib/plan/types";
 import { loadCycle } from "@/lib/cycle/server";
 import { PHASES } from "@/lib/cycle/rules";
-import { CycleEnableButton, PeriodButtons, SymptomChips } from "./cycle/cycle-client";
+import { PeriodButtons, SexButtons, SymptomChips } from "./cycle/cycle-client";
 
 export const metadata: Metadata = { title: "Сегодня" };
 // Server actions on this page sync the tracker and call Claude.
@@ -73,15 +73,16 @@ async function Today() {
     supabase.from("alcohol_drinks").select("std_drinks, kcal, created_at").eq("user_id", userId).eq("date", addDays(today, -1)),
   ]);
   const [cycle, weeklyRes] = await Promise.all([
-    loadCycle(supabase, userId, today, { includeDisabled: true }).catch(() => null),
+    loadCycle(supabase, userId, today, { sex: profile.sex ?? null }).catch(() => null),
     weekdayIndex(today) <= 2
       ? supabase.from("recommendations").select("content").eq("user_id", userId).eq("kind", "weekly").eq("date", weekStart(today)).maybeSingle()
       : Promise.resolve({ data: null }),
   ]);
   const weekly = (weeklyRes.data?.content ?? null) as { headline?: string; summary?: string } | null;
-  // Cycle: a card for people who track it; a one-time offer for women who have not decided yet.
+  // Cycle: on by default for women's accounts (turned off only in «Цикл»).
   const cycleCard = cycle?.settings.enabled ? cycle : null;
-  const cycleOffer = !cycle && profile.sex === "female";
+  // Sex drives heart-rate zones, calories and the cycle: ask once if it is not set.
+  const askSex = !profile.sex;
   const cycleToday = cycleCard?.days.find((d) => d.date === today) ?? null;
   // The morning after: practical recovery tips (private; shown from 06:00).
   const lastNight = (drinksRes.data ?? []).reduce(
@@ -284,16 +285,11 @@ async function Today() {
                 <SymptomChips date={today} selected={cycleToday?.symptoms ?? []} only={["cramps", "headache", "fatigue", "bloating", "mood", "high_energy"]} />
               </Card>
             )}
-            {cycleOffer && (
-              <Card title="Учитывать женский цикл?">
-                <p className="text-sm text-ink-2">
-                  Советы станут точнее: тяжёлые тренировки на дни, когда сил больше, мягче перед месячными, и прибавка веса из-за воды не будет принята за жир. Видно только вам.
-                </p>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <Link href="/cycle" className={`${buttonClass("primary")} min-h-10 px-4 text-sm`}>
-                    Настроить
-                  </Link>
-                  <CycleEnableButton enabled={false} label="Не нужно" />
+            {askSex && (
+              <Card title="Укажите ваш пол">
+                <p className="text-sm text-ink-2">От этого зависят пульсовые зоны, калории и советы. Для женщин приложение учитывает цикл (это видно только вам).</p>
+                <div className="mt-3">
+                  <SexButtons />
                 </div>
               </Card>
             )}

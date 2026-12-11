@@ -69,6 +69,8 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
     supabase.from("sync_runs").select("stats").eq("user_id", userId).eq("source", "health_connect").eq("trigger", "push").order("started_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
   const { data: cycleRow } = profile.sex !== "male" ? await supabase.from("cycle_settings").select("enabled").eq("user_id", userId).maybeSingle() : { data: null };
+  // Women's accounts track the cycle by default (until turned off).
+  const cycleOn = cycleRow ? Boolean(cycleRow.enabled) : profile.sex === "female";
   const [pushKey, pushDevices] = await Promise.all([
     hasAdminKey() ? vapidKeys(createAdminClient()).then((k) => k?.publicKey ?? null, () => null) : Promise.resolve(null),
     supabase.from("push_subscriptions").select("id", { count: "exact", head: true }).eq("user_id", userId).then((r) => r.count ?? 0, () => 0),
@@ -226,15 +228,15 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
         <Card title="Женское здоровье" className="scroll-mt-4">
           <div id="cycle" />
           <p className="text-sm text-ink-2">
-            {cycleRow?.enabled
-              ? "Учёт цикла включён: советы по тренировкам, питанию и восстановлению учитывают фазу."
+            {cycleOn
+              ? "Учёт цикла включён: советы по тренировкам, питанию и восстановлению учитывают фазу. Даты, длину цикла и контрацепцию можно поправить в календаре цикла."
               : profile.sex === "female"
-                ? "Можно включить учёт менструального цикла: советы станут точнее для каждой фазы."
-                : "Если вы женщина, укажите пол «Женский» в профиле выше. Тогда можно включить учёт цикла, и советы станут точнее для каждой фазы."}{" "}
+                ? "Учёт цикла выключен. Его можно снова включить в календаре цикла."
+                : "Если вы женщина, укажите пол «Женский» в профиле выше: тогда приложение само начнёт учитывать цикл."}{" "}
             Видно только вам.
           </p>
           <Link href="/cycle" className={`${buttonClass("secondary")} mt-3 min-h-10 px-4 text-sm`}>
-            {cycleRow?.enabled ? "Открыть календарь цикла" : "Настроить учёт цикла"}
+            {cycleOn || profile.sex === "female" ? "Открыть календарь цикла" : "Настроить учёт цикла"}
           </Link>
         </Card>
       )}

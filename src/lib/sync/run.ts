@@ -20,6 +20,7 @@ import { brainForPrompt, loadBrain } from "../brain/context";
 import { loadAdviceContext } from "../learning/context";
 import { maybeRunWeekly } from "../learning/weekly";
 import { notifyEvening } from "../push/notify";
+import { notifyChallengeReminders } from "../challenges/remind-server";
 import { sendPush } from "../push/server";
 import { morningMessage } from "../push/texts";
 
@@ -61,8 +62,13 @@ export async function getProfile(db: SupabaseClient, userId: string): Promise<Pr
  */
 export async function runUserSync(userId: string, trigger: SyncTrigger): Promise<SyncOutcome> {
   const outcome = await syncUser(userId, trigger);
-  // The 21:00 refresh also reminds about tonight's bedtime (for those who turned it on).
-  if (trigger === "cron_refresh") await notifyEvening(createAdminClient(), userId);
+  // The 21:00 refresh also reminds about tonight's bedtime (for those who turned it on);
+  // the 14:00 and 21:00 refreshes remind about challenges (last day, proof, unanswered invite).
+  if (trigger === "cron_refresh") {
+    const admin = createAdminClient();
+    await notifyEvening(admin, userId);
+    await notifyChallengeReminders(admin, userId);
+  }
   return outcome;
 }
 

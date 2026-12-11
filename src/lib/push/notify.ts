@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { localDate, localHour } from "../utils/dates";
 import { sendPush } from "./server";
+import { challengeXp } from "../game/challenge-rewards";
 import {
   eveningMessage,
   inviteMessage,
@@ -79,7 +80,11 @@ export async function notifyResults(
 ) {
   try {
     if (team) {
-      await Promise.all(standings.map((s) => sendPush(admin, s.user_id, teamResultMessage(c, team.teams, team.teamOf.get(s.user_id) ?? null, team.winner))));
+      await Promise.all(
+        standings.map((s) =>
+          sendPush(admin, s.user_id, teamResultMessage(c, team.teams, team.teamOf.get(s.user_id) ?? null, team.winner, challengeXp({ kind: c.kind, mode: c.mode, teams: true, players: standings.length, won: s.won }))),
+        ),
+      );
       return;
     }
     const winnerIds = standings.filter((s) => s.won).map((s) => s.user_id);
@@ -91,7 +96,7 @@ export async function notifyResults(
           s.user_id,
           resultMessage(
             c,
-            s,
+            { won: s.won, xp: challengeXp({ kind: c.kind, mode: c.mode, teams: false, players: standings.length, won: s.won }) },
             winnerIds.filter((id) => id !== s.user_id).map((id) => names.get(id) ?? "Участник"),
           ),
         ),

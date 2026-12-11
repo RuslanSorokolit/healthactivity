@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import { useActionState, useOptimistic, useState, useTransition } from "react";
 import { Check } from "lucide-react";
-import { deleteCycleData, endPeriod, saveCycleSettings, setCycleEnabled, setFlow, startPeriod, toggleSymptom } from "@/app/actions/cycle";
+import { deleteCycleData, endPeriod, saveCycleSettings, setCycleEnabled, setFlow, setSex, startPeriod, toggleSymptom } from "@/app/actions/cycle";
 import type { FormState } from "@/app/actions/auth";
 import { FLOWS, FLOW_LABEL, SYMPTOMS, SYMPTOM_LABEL, type Symptom } from "@/lib/cycle/rules";
 import { buttonClass } from "@/components/button-class";
@@ -112,12 +112,10 @@ export function CycleSettingsForm({
   const [state, action] = useActionState<FormState, FormData>(saveCycleSettings, {});
   return (
     <form action={action} className="grid gap-3 sm:grid-cols-2">
-      {setup && (
-        <label className="block sm:col-span-2">
-          <span className="mb-1 block text-sm text-ink-2">Первый день последних месячных (если помните)</span>
-          <input className="field" type="date" name="last_start" max={today} />
-        </label>
-      )}
+      <label className="block sm:col-span-2">
+        <span className="mb-1 block text-sm text-ink-2">{setup ? "Первый день последних месячных (если помните)" : "Добавить начало месячных задним числом"}</span>
+        <input className="field" type="date" name="last_start" max={today} />
+      </label>
       <label className="block">
         <span className="mb-1 block text-sm text-ink-2">Обычная длина цикла, дней</span>
         <input className="field" name="cycle_len" type="number" inputMode="numeric" min={15} max={60} placeholder="например, 28" defaultValue={initial.cycle_len ?? ""} />
@@ -184,6 +182,34 @@ export function DeleteCycleButton() {
           Удалить все записи о цикле
         </button>
       )}
+    </div>
+  );
+}
+
+/** «Мужской» / «Женский» in one tap. */
+export function SexButtons() {
+  const [pending, start] = useTransition();
+  const [choice, setChoice] = useState<string | null>(null);
+  return (
+    <div className="flex flex-wrap gap-2">
+      {[
+        { key: "female", label: "Женский" },
+        { key: "male", label: "Мужской" },
+      ].map((o) => (
+        <button
+          key={o.key}
+          type="button"
+          disabled={pending}
+          onClick={() => {
+            setChoice(o.key);
+            start(async () => void (await setSex(o.key)));
+          }}
+          className={clsx(buttonClass("secondary"), "min-h-10 px-4 text-sm")}
+        >
+          {pending && choice === o.key && <Spinner />}
+          {o.label}
+        </button>
+      ))}
     </div>
   );
 }

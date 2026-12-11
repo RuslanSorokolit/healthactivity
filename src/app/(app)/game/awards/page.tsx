@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { requireUser } from "@/lib/auth";
 import { AWARD_BY_CODE, AWARDS, TIER_NAMES, evaluateAwards, type AwardCategory, type AwardDef } from "@/lib/game/awards";
+import { loadChallengeOutcomes } from "@/lib/challenges/outcomes";
+import { CHALLENGE_XP } from "@/lib/game/challenge-rewards";
 import { denseRows } from "@/lib/game/engine";
 import { computeStreak } from "@/lib/game/streaks";
 import type { DayFacts } from "@/lib/game/types";
@@ -33,6 +35,7 @@ const CATEGORIES: Array<{ key: AwardCategory; title: string }> = [
   { key: "food", title: "Питание" },
   { key: "body", title: "Вес" },
   { key: "brain", title: "Голова и фокус" },
+  { key: "challenges", title: "Вызовы" },
 ];
 
 const RULES: Array<[string, string]> = [
@@ -49,12 +52,13 @@ const RULES: Array<[string, string]> = [
 ];
 
 async function Awards() {
-  const { supabase, userId, today } = await requireUser();
-  const [stats, { data: earnedRows }, { data: points }, { data: goal }] = await Promise.all([
+  const { supabase, userId, today, profile } = await requireUser();
+  const [stats, { data: earnedRows }, { data: points }, { data: goal }, challenges] = await Promise.all([
     loadStats(supabase, userId),
     supabase.from("achievements").select("code, tier, earned_on").eq("user_id", userId),
     supabase.from("daily_points").select("date, points, goal, facts").eq("user_id", userId).lte("date", today).order("date"),
     supabase.from("goals").select("target_value, start_value").eq("user_id", userId).eq("kind", "weight").eq("active", true).maybeSingle(),
+    loadChallengeOutcomes(supabase, userId, profile.timezone).catch(() => []),
   ]);
   if (!stats) return <GameBootstrap />;
 
@@ -65,6 +69,7 @@ async function Awards() {
     rows,
     streakRun: streak.runByDate,
     weightGoal: goal ? { target: Number(goal.target_value), start: goal.start_value != null ? Number(goal.start_value) : null } : null,
+    challenges,
   });
   const earned = new Map<string, { tier: number; date: string }>();
   for (const e of earnedRows ?? []) {
@@ -214,6 +219,9 @@ async function Awards() {
         <div className="mt-3 space-y-1.5 text-sm text-ink-2">
           <p>
             Норма дня {DAY_NORM} очков ({REST_DAY_NORM} в день отдыха по плану), максимум 200. День с нормой продлевает серию 🔥. Один пропуск в неделю закрывает заморозка ❄️.
+          </p>
+          <p>
+            Вызовы дают опыт сверху (вызов засчитывается, если в нём было хотя бы 2 участника): {CHALLENGE_XP.played} XP за участие до конца, за победу ещё {CHALLENGE_XP.win} XP (+{CHALLENGE_XP.perExtraOpponent} за каждого соперника сверх одного, до {CHALLENGE_XP.winMax}), за достигнутую цель, победу команды или выполненное задание ещё по {CHALLENGE_XP.target} XP. На норму дня и серию это не влияет.
           </p>
           <p>
             «Идеальный день» — {PERFECT_DAY}+ очков. Уровни: первый стоит {levelCost(1)} XP, каждый следующий на 150 дороже. Звания: {[1, 2, 4, 6, 9, 12, 16, 21].map((l) => levelTitle(l)).join(" → ")}.

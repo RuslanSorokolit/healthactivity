@@ -140,3 +140,13 @@ export async function deleteCycleData(): Promise<FormState> {
   refresh();
   return { ok: "Все записи о цикле удалены." };
 }
+
+/** The one-tap «Укажите ваш пол» card on «Сегодня». For women the cycle is then on by default. */
+export async function setSex(sex: string): Promise<FormState> {
+  const { supabase, userId } = await requireUser();
+  if (sex !== "male" && sex !== "female") return { error: "Выберите вариант." };
+  const { error } = await supabase.from("profiles").update({ sex }).eq("id", userId);
+  if (error) return { error: "Не получилось сохранить." };
+  refresh();
+  return { ok: "Сохранено" };
+}

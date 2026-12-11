@@ -7,7 +7,12 @@ export interface CycleState {
   settings: CycleSettings;
   days: CycleDay[];
   today: CycleToday | null;
+  /** On by default (a woman's account that never changed the settings). */
+  implicit: boolean;
 }
+
+/** Women's accounts track the cycle by default; anyone can turn it off (or on) in «Цикл». */
+export const DEFAULT_CYCLE_SETTINGS: CycleSettings = { enabled: true, cycle_len: null, period_len: null, hormonal: false };
 
 export function settingsOf(row: Partial<CycleSettings> | null | undefined): CycleSettings | null {
   if (!row) return null;
@@ -19,21 +24,36 @@ export function settingsOf(row: Partial<CycleSettings> | null | undefined): Cycl
   };
 }
 
-/** The person's cycle (about a year of days). Null when cycle tracking is off or was never set up. */
-export async function loadCycle(db: SupabaseClient, userId: string, today: string, opts: { includeDisabled?: boolean } = {}): Promise<CycleState | null> {
+/**
+ * The person's cycle (about a year of days). Null when cycle tracking is off, or for an
+ * account that is not a woman's and never turned it on. Pass `sex` when it is known to save a read.
+ */
+export async function loadCycle(
+  db: SupabaseClient,
+  userId: string,
+  today: string,
+  opts: { includeDisabled?: boolean; sex?: string | null } = {},
+): Promise<CycleState | null> {
   const [setRes, daysRes] = await Promise.all([
     db.from("cycle_settings").select("enabled, cycle_len, period_len, hormonal").eq("user_id", userId).maybeSingle(),
     db.from("cycle_days").select("date, flow, symptoms, ended").eq("user_id", userId).gte("date", addDays(today, -400)).lte("date", addDays(today, 1)).order("date"),
   ]);
-  const settings = settingsOf(setRes.data);
-  if (!settings || (!settings.enabled && !opts.includeDisabled)) return null;
+  let settings = settingsOf(setRes.data);
+  let implicit = false;
+  if (!settings) {
+    const sex = opts.sex !== undefined ? opts.sex : ((await db.from("profiles").select("sex").eq("id", userId).maybeSingle()).data?.sex as string | null | undefined);
+    if (sex !== "female") return null;
+    settings = DEFAULT_CYCLE_SETTINGS;
+    implicit = true;
+  }
+  if (!settings.enabled && !opts.includeDisabled) return null;
   const days: CycleDay[] = (daysRes.data ?? []).map((d) => ({
     date: d.date as string,
     flow: isFlow(d.flow) ? d.flow : null,
     symptoms: Array.isArray(d.symptoms) ? (d.symptoms as string[]) : [],
     ended: Boolean(d.ended),
   }));
-  return { settings, days, today: cycleToday(days, settings, today) };
+  return { settings, days, today: cycleToday(days, settings, today), implicit };
 }
 
 /**
