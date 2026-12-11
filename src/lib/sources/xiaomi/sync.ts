@@ -73,12 +73,14 @@ async function pull(session: XiaomiSession, region: XiaomiRegion, model: string,
   const items: unknown[] = [];
   let before = beforeMs;
   let exhausted = false;
+  let minSeen: number | null = null;
   for (let page = 0; page < 400; page++) {
     if (Date.now() > deadline) break;
     const got = await scalePage(session, region, model, before);
     items.push(...got);
     const times = got.map((g) => Number((g as { createTime?: unknown }).createTime)).filter((t) => Number.isFinite(t) && t > 0);
     const oldest = times.length ? Math.min(...times) : null;
+    if (oldest != null) minSeen = minSeen == null ? oldest : Math.min(minSeen, oldest);
     if (got.length < PAGE_SIZE || oldest == null) {
       exhausted = true;
       break;
@@ -87,7 +89,8 @@ async function pull(session: XiaomiSession, region: XiaomiRegion, model: string,
     before = oldest;
     if (oldest < stopAtMs) break;
   }
-  return { items, oldest: before, exhausted };
+  // The oldest weighing seen (not the starting cursor, which can be "tomorrow" on a short history).
+  return { items, oldest: minSeen != null ? Math.min(minSeen, before) : before, exhausted };
 }
 
 /** Finds the region and scale model once (device list, then the known S400 models). */
