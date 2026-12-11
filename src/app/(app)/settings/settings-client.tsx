@@ -10,6 +10,8 @@ import { SubmitButton, buttonClass } from "@/components/submit-button";
 import { Notice } from "@/components/ui";
 import { ACTIVITY_LABELS, ACTIVITY_LEVELS, DEVICES, DEVICE_LABELS, TRAINING_FREQS, TRAINING_LABELS, profileGoals, type HealthNotes } from "@/lib/profile/about";
 import { GoalPicker } from "@/components/goal-picker";
+import { TimezonePicker } from "@/components/timezone-picker";
+import type { TzOption } from "@/lib/profile/timezones";
 import { saveHealth } from "@/app/actions/about";
 import { HealthFields } from "@/components/health-fields";
 
@@ -225,7 +227,7 @@ export function ProfileForm({
   };
   /** Latest weight and the active weight goal. */
   weight: { now: number | null; target: number | null };
-  timezones: string[];
+  timezones: TzOption[];
 }) {
   const [state, action] = useActionState<FormState, FormData>(updateProfile, {});
   return (
@@ -295,16 +297,10 @@ export function ProfileForm({
           ))}
         </select>
       </label>
-      <label className="block">
+      <div className="sm:col-span-2">
         <span className="mb-1 block text-sm text-ink-2">Часовой пояс</span>
-        <select className="field" name="timezone" defaultValue={profile.timezone}>
-          {timezones.map((tz) => (
-            <option key={tz} value={tz}>
-              {tz.replace(/_/g, " ")}
-            </option>
-          ))}
-        </select>
-      </label>
+        <TimezonePicker options={timezones} initial={profile.timezone} />
+      </div>
       <label className="block sm:col-span-2">
         <span className="mb-1 block text-sm text-ink-2">Во сколько готовить утренний совет</span>
         <select className="field" name="sync_hour" defaultValue={String(profile.sync_hour)}>

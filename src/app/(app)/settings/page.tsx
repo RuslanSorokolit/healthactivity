@@ -24,7 +24,7 @@ import { AndroidCard, type AndroidPush } from "./android-card";
 import { AvatarPhotoPicker } from "@/components/photo-picker";
 import { isPhotoAvatar } from "@/lib/photos";
 import { latestStoredAvatar } from "@/lib/photos-server";
-import { COMMON_TZ } from "@/lib/profile/timezones";
+import { timezoneOptions } from "@/lib/profile/timezones";
 import { DEVICE_ANCHOR, DEVICE_LABELS, healthOf, isDevice } from "@/lib/profile/about";
 
 export const metadata: Metadata = { title: "Настройки" };
@@ -122,7 +122,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
     ? { model: personChoice(access, aiDefaultsOf(appSettings)), limit: resolveLimit(profile.ai_settings, access, aiDefaultsOf(appSettings)) }
     : { model: "off" as const, limit: 0 };
 
-  const timezones = COMMON_TZ.includes(profile.timezone) ? COMMON_TZ : [profile.timezone, ...COMMON_TZ];
+  const timezones = timezoneOptions([profile.timezone]);
   const stats = (run?.stats ?? {}) as { days?: number; nights?: number; activities?: number; warnings?: string[] };
 
   const garminCard = (
