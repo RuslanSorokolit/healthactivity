@@ -121,6 +121,8 @@ const LABELS = {
     askBefore: "Спрашивать до запуска",
     next: "Далее",
     open: "Открыть",
+    scripting: "Скрипты",
+    confirmRun: "Подтверждать перед запуском",
     skipSetup: "Пропустить настройку",
     edit: "Редактировать",
     settings: "Настройки",
@@ -175,6 +177,8 @@ const LABELS = {
     askBefore: "Запитувати перед запуском",
     next: "Далі",
     open: "Відкрити",
+    scripting: "Скрипти",
+    confirmRun: "Підтверджувати перед запуском",
     skipSetup: "Пропустити налаштування",
     edit: "Редагувати",
     settings: "Параметри",
@@ -190,6 +194,44 @@ const LABELS = {
 } as const;
 
 type Labels = (typeof LABELS)[keyof typeof LABELS];
+
+/**
+ * Run the shortcut by itself at 9:00 and 21:00. iOS 27 dropped the Automation tab: a trigger is
+ * now the first step inside the shortcut (Automation chip in the action list), and one shortcut
+ * may have several. iOS 26 and older still have the tab.
+ */
+function AutoRunSteps({ t, start }: { t: Labels; start: number }) {
+  return (
+    <>
+      <p className="mt-2 text-xs text-ink-2">
+        Если внизу <Q>{t.app}</Q> нет вкладки <Q>{t.automation}</Q>, у вас новая iOS 27: делайте шаги «А». Если вкладка есть, шаги «Б».
+      </p>
+      <p className="mt-2 text-sm font-medium">А. Новая iOS (нет вкладки внизу)</p>
+      <ol start={start} className="mt-1 list-decimal space-y-2.5 pl-5">
+        <li>
+          В <Q>{t.app}</Q> подержите палец на плитке <Code>{SHORTCUT_NAME}</Code> → <Q>{t.edit}</Q>.
+        </li>
+        <li>
+          Внизу, в панели с поиском, нажмите <Q>{t.automation}</Q> (рядом с <Q>{t.scripting}</Q>) и выберите <Q>{t.timeOfDay}</Q>
+          <En>Time of Day</En>. Блок встанет в самый верх команды.
+        </li>
+        <li>
+          В этом блоке поставьте 9:00 и <Q>{t.daily}</Q>. Нажмите стрелку <Q>›</Q> в блоке и выключите <Q>{t.confirmRun}</Q>
+          <En>Confirm Before Run</En>.
+        </li>
+        <li>Повторите два прошлых шага для 21:00 (у одной команды может быть несколько времён) и нажмите <Q>&lt;</Q> вверху слева.</li>
+      </ol>
+      <p className="mt-3 text-sm font-medium">Б. iOS 26 и старше (есть вкладка внизу)</p>
+      <ol start={start} className="mt-1 list-decimal space-y-2.5 pl-5">
+        <li>
+          Внизу нажмите <Q>{t.automation}</Q> → <Q>+</Q> (или <Q>{t.newAutomation}</Q>) → <Q>{t.timeOfDay}</Q>. Поставьте 9:00 и <Q>{t.daily}</Q>, выберите <Q>{t.runNow}</Q>{" "}
+          (на старых iOS выключите <Q>{t.askBefore}</Q>). Нажмите <Q>{t.next}</Q> и выберите <Code>{SHORTCUT_NAME}</Code>.
+        </li>
+        <li>Сделайте вторую такую же автоматизацию на 21:00.</li>
+      </ol>
+    </>
+  );
+}
 
 /** First step number of part 2: the iCloud page adds one step to part 1. */
 const PART2 = SHORTCUT_ICLOUD_URL ? 6 : 5;
@@ -267,13 +309,7 @@ function ReadyShortcutSteps({ t, link }: { t: Labels; link: string }) {
       </ol>
 
       <p className="mt-4 font-medium">Часть 3. Чтобы данные отправлялись сами</p>
-      <ol start={PART2 + 4} className="mt-2 list-decimal space-y-2.5 pl-5">
-        <li>
-          Откройте <Q>{t.app}</Q>, внизу нажмите <Q>{t.automation}</Q>, потом <Q>+</Q> (или <Q>{t.newAutomation}</Q>) и выберите <Q>{t.timeOfDay}</Q>. Поставьте 9:00 и <Q>{t.daily}</Q>,
-          выберите <Q>{t.runNow}</Q> (на старых iOS выключите <Q>{t.askBefore}</Q>). Нажмите <Q>{t.next}</Q> и выберите <Code>{SHORTCUT_NAME}</Code>.
-        </li>
-        <li>Сделайте вторую такую же автоматизацию на 21:00.</li>
-      </ol>
+      <AutoRunSteps t={t} start={PART2 + 4} />
       <p className="mt-3 text-xs text-ink-2">
         Когда iPhone заблокирован, «Здоровье» закрыто для команд, и такой запуск пропускается. Ничего страшного: данные придут при следующем. Чтобы отправить их прямо сейчас,
         нажмите «Обновить» на экране «Сегодня». Тренировки в бесплатном способе отдельно не передаются, но минуты упражнений засчитываются как активность.
@@ -361,13 +397,7 @@ function ShortcutSteps({ t }: { t: Labels }) {
       </ol>
 
       <p className="mt-4 font-medium">Часть 2. Чтобы данные отправлялись сами</p>
-      <ol start={10} className="mt-2 list-decimal space-y-2.5 pl-5">
-        <li>
-          Внизу откройте <Q>{t.automation}</Q> → <Q>+</Q> (или <Q>{t.newAutomation}</Q>) → <Q>{t.timeOfDay}</Q>. Поставьте 9:00 и <Q>{t.daily}</Q>, выберите <Q>{t.runNow}</Q>{" "}
-          (на старых iOS выключите <Q>{t.askBefore}</Q>). Нажмите <Q>{t.next}</Q> и выберите <Code>{SHORTCUT_NAME}</Code>.
-        </li>
-        <li>Сделайте вторую такую же автоматизацию на 21:00.</li>
-      </ol>
+      <AutoRunSteps t={t} start={10} />
       <p className="mt-3 text-xs text-ink-2">
         Названия кнопок на вашем iPhone могут чуть отличаться: тогда ориентируйтесь на английское название в скобках и на значки. Когда iPhone заблокирован, «Здоровье» закрыто для
         команд, и такой запуск пропускается. Ничего страшного: данные придут при следующем. Чтобы отправить их прямо сейчас, нажмите «Обновить» на экране «Сегодня». Тренировки в
