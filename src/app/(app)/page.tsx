@@ -143,6 +143,8 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
     if (!c) return {};
     return { trend: c.note.split(":")[0], trendTone: c.score >= 70 ? "good" : c.score >= 50 ? "ok" : "low" };
   };
+  // Garmin knows only what the watch has uploaded through the phone app; show up to when.
+  const watchUntil = conn && t?.data_until ? t.data_until : null;
   const sleepMin = t?.sleep?.total_min ?? null;
   const vitals: Vital[] = t
     ? [
@@ -158,7 +160,16 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
         { key: "hrv", label: "HRV", value: t.hrv_ms != null ? Math.round(t.hrv_ms) : "—", unit: t.hrv_ms != null ? "мс" : undefined, color: "var(--m-hrv)", icon: Activity, ...(comp("hrv") ? trendOf("hrv") : { trend: hrvStatus(t.hrv_status) }) },
         { key: "rhr", label: "Пульс покоя", value: t.resting_hr ?? y?.resting_hr ?? "—", unit: "уд/мин", color: "var(--m-heart)", icon: Heart, ...trendOf("rhr") },
         t.body_battery_wake != null
-          ? { key: "bb", label: "Body Battery", value: t.body_battery_wake, color: "var(--m-battery)", icon: BatteryMedium, ...trendOf("body_battery") }
+          ? {
+              // The big number is what the watch showed at its last upload; the morning value drives readiness.
+              key: "bb",
+              label: "Body Battery",
+              value: t.body_battery_now ?? t.body_battery_wake,
+              color: "var(--m-battery)",
+              icon: BatteryMedium,
+              ...trendOf("body_battery"),
+              trend: `утром ${t.body_battery_wake}`,
+            }
           : { key: "steps", label: "Шаги", value: fmt(t.steps), color: "var(--m-steps)", icon: Footprints, trend: stepGoal ? `цель ${fmt(stepGoal)}` : null },
       ]
     : [];
@@ -181,10 +192,14 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
         eyebrow={
           <>
             {dateLine.charAt(0).toUpperCase() + dateLine.slice(1)}
-            {lastData && (
+            {(watchUntil || lastData) && (
               <>
                 <span className="hidden sm:inline"> · </span>
-                <span className="block sm:inline">обновлено в {formatTimeIn(profile.timezone, lastData)}</span>
+                <span className="block sm:inline">
+                  {watchUntil
+                    ? `данные с часов на ${formatTimeIn(profile.timezone, watchUntil)}`
+                    : `обновлено в ${formatTimeIn(profile.timezone, lastData!)}`}
+                </span>
               </>
             )}
           </>
