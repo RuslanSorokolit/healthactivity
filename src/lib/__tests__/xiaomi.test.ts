@@ -136,13 +136,22 @@ describe("xiaomi scale mapping", () => {
       ["Ruslan", 2],
       ["Liza", 1],
     ]);
-    expect(pickMember(null, members)).toBe("Ruslan");
-    expect(pickMember("Liza", members)).toBe("Liza");
-    expect(pickMember("Nobody", members)).toBe("Ruslan");
-    // The app user's own profile wins over the most used one, in any alphabet.
-    expect(pickMember(null, members, "Лиза")).toBe("Liza");
-    expect(pickMember(null, members, "Руслан")).toBe("Ruslan");
-    expect(pickMember(null, members, "Andrey")).toBe("Ruslan");
+    expect(members.find((m) => m.name === "Liza")?.weight).toBe(55.1);
+    // Nothing is taken on a guess: only a picked profile or one named like the app user.
+    expect(pickMember({}, members)).toBeNull();
+    expect(pickMember({}, members, "Andrey")).toBeNull();
+    expect(pickMember({ member: "Liza", member_chosen: true }, members)).toBe("Liza");
+    expect(pickMember({ member: "Nobody", member_chosen: true }, members)).toBeNull();
+    expect(pickMember({ member: null, member_chosen: true }, members, "Ruslan")).toBeNull();
+    // An auto-picked (not chosen) member from an older run does not stick.
+    expect(pickMember({ member: "Ruslan" }, members, "Liza")).toBe("Liza");
+    // The app user's own profile is found in any alphabet.
+    expect(pickMember({}, members, "Лиза")).toBe("Liza");
+    expect(pickMember({}, members, "Руслан")).toBe("Ruslan");
+    // 2026-12-11: the only profile was the wife's ("Lizzik") in the husband's account.
+    const wife = membersOf(parseScaleItems([s400(Date.UTC(2026, 11, 10), "Lizzik", { weight: 76 })]));
+    expect(pickMember({}, wife, "Ruslan")).toBeNull();
+    expect(toBodyRows(parseScaleItems([s400(Date.UTC(2026, 11, 10), "Lizzik", { weight: 76 })]), null, "Asia/Kuala_Lumpur")).toEqual([]);
     const rows = toBodyRows(records, "Ruslan", "Asia/Kuala_Lumpur");
     expect(rows).toHaveLength(2);
     // 23:30 UTC on Dec 10 is 7:30 on Dec 11 in Kuala Lumpur.
@@ -153,6 +162,7 @@ describe("xiaomi scale mapping", () => {
       ["Liza", 3],
       ["Ruslan", 2],
     ]);
+    expect(merged.find((m) => m.name === "Liza")?.weight).toBe(55);
   });
 });
 

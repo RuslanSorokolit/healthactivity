@@ -147,15 +147,20 @@ export interface ScaleMember {
   count: number;
   /** Last weighing (UTC ms). */
   last: number;
+  /** Weight at the last weighing, kg: helps the person tell whose profile it is. */
+  weight?: number | null;
 }
 
 /** Profiles on the scale, the most used first. */
 export function membersOf(records: ScaleRecord[]): ScaleMember[] {
   const by = new Map<string, ScaleMember>();
   for (const r of records) {
-    const m = by.get(r.member) ?? { name: r.member, count: 0, last: 0 };
+    const m = by.get(r.member) ?? { name: r.member, count: 0, last: 0, weight: null };
     m.count += 1;
-    m.last = Math.max(m.last, r.time);
+    if (r.time >= m.last) {
+      m.last = r.time;
+      m.weight = r.weight;
+    }
     by.set(r.member, m);
   }
   return [...by.values()].sort((a, b) => b.count - a.count || b.last - a.last);
@@ -166,7 +171,8 @@ export function mergeMembers(members: ScaleMember[], fresh: ScaleRecord[]): Scal
   const by = new Map(members.map((m) => [m.name, { ...m }]));
   for (const m of membersOf(fresh)) {
     const prev = by.get(m.name);
-    by.set(m.name, prev ? { name: m.name, count: prev.count + m.count, last: Math.max(prev.last, m.last) } : m);
+    const newer = !prev || m.last >= prev.last;
+    by.set(m.name, prev ? { name: m.name, count: prev.count + m.count, last: Math.max(prev.last, m.last), weight: newer ? m.weight : prev.weight } : m);
   }
   return [...by.values()].sort((a, b) => b.count - a.count || b.last - a.last);
 }
@@ -182,26 +188,33 @@ export function nameKey(name: string): string {
 }
 
 /**
- * Whose weighings to import: the chosen profile, else the one named like the person in the app
- * (a family scale has a profile per person), else the most used one. Null = a scale without profiles.
+ * Whose weighings to import into this person's account. Only a profile the person picked, or one
+ * named like them in the app ("Руслан" = "Ruslan"), is ever imported: a Xiaomi account can hold
+ * another family member's weighings (on 2026-12-11 a wife's profile landed in the husband's
+ * account because the only profile was taken automatically). Null = nothing until they pick.
  */
-export function pickMember(chosen: string | null | undefined, members: ScaleMember[], personName?: string | null): string | null {
-  if (chosen != null && members.some((m) => m.name === chosen)) return chosen;
-  if (members.length <= 1) return members[0]?.name ?? null;
+export function pickMember(
+  cfg: { member?: string | null; member_chosen?: boolean },
+  members: ScaleMember[],
+  personName?: string | null,
+): string | null {
+  if (cfg.member_chosen) return cfg.member != null && members.some((m) => m.name === cfg.member) ? cfg.member : null;
   const me = personName ? nameKey(personName) : "";
-  if (me.length >= 3) {
-    const same = members.find((m) => nameKey(m.name) === me) ?? members.find((m) => {
+  if (me.length < 3) return null;
+  const same =
+    members.find((m) => nameKey(m.name) === me) ??
+    members.find((m) => {
       const k = nameKey(m.name);
       return k.length >= 3 && (k.startsWith(me) || me.startsWith(k));
     });
-    if (same) return same.name;
-  }
-  return members[0].name;
+  return same?.name ?? null;
 }
 
+/** Rows of one profile; null = no profile picked yet, so nothing. */
 export function toBodyRows(records: ScaleRecord[], member: string | null, timeZone: string): BodyRow[] {
+  if (member == null) return [];
   return records
-    .filter((r) => member == null || r.member === member)
+    .filter((r) => r.member === member)
     .map((r) => ({
       source: "xiaomi" as const,
       source_record_id: r.key,

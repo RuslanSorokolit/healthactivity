@@ -95,7 +95,9 @@ export function XiaomiConnect({ connected }: { connected: boolean }) {
           <li>Наведите камеру на этот код и подтвердите вход на телефоне.</li>
         </ol>
         <p className="text-xs text-ink-2">
-          Если Xiaomi пишет «Члены семьи не могут добавлять устройства», значит весы добавлены в чужой дом. Тогда код сканирует владелец этого дома (тот, кто добавлял весы) в своём Xiaomi Home, а потом вы выбираете здесь своё имя.
+          Если Xiaomi пишет «Члены семьи не могут добавлять устройства», значит вы в чужом доме Xiaomi Home. Нажмите название дома вверху слева, откройте управление
+          домами и создайте свой дом, перейдите в него и нажмите <Q>+</Q> → <Q>Сканировать</Q>. Весы останутся на месте, а код войдёт именно в ваш аккаунт: в нём
+          хранятся ваши взвешивания.
         </p>
         <p className="text-xs text-ink-2">
           Если эта страница открыта на том же телефоне: сделайте скриншот кода, а в сканере Xiaomi Home выберите его из фото (значок картинки). Код действует ещё{" "}
@@ -157,14 +159,37 @@ export function XiaomiActions() {
   );
 }
 
-/** A shared scale has several profiles: the person picks whose weighings are theirs. */
-export function XiaomiMembers({ members, current }: { members: Array<{ name: string; count: number }>; current: string | null }) {
+/**
+ * Which scale profile is mine. Nothing is imported until a profile is picked (or matches the
+ * person's name): one Xiaomi account can hold another family member's weighings.
+ */
+export function XiaomiMembers({
+  members,
+  current,
+  chosen,
+}: {
+  members: Array<{ name: string; count: number; weight: number | null }>;
+  current: string | null;
+  chosen: boolean;
+}) {
   const router = useRouter();
   const [msg, setMsg] = useState<{ ok?: string; error?: string } | null>(null);
   const [pending, startTransition] = useTransition();
+  const pick = (name: string | null) =>
+    startTransition(async () => {
+      setMsg(await chooseXiaomiMember(name));
+      router.refresh();
+    });
+  const none = chosen && current == null;
   return (
     <div className="space-y-2">
-      <p className="text-sm text-ink-2">На весах несколько профилей. Чьи взвешивания ваши?</p>
+      <p className="text-sm text-ink-2">
+        {current == null && !chosen
+          ? "В этом аккаунте Xiaomi есть профили с весов. Какой из них ваш? Пока вы не выберете, взвешивания не загружаются."
+          : none
+            ? "Вы отметили, что ни один профиль не ваш, поэтому взвешивания не загружаются."
+            : "Чьи взвешивания ваши?"}
+      </p>
       <div className="flex flex-wrap gap-2">
         {members.map((m) => (
           <button
@@ -172,17 +197,19 @@ export function XiaomiMembers({ members, current }: { members: Array<{ name: str
             type="button"
             disabled={pending || m.name === current}
             aria-pressed={m.name === current}
-            onClick={() =>
-              startTransition(async () => {
-                setMsg(await chooseXiaomiMember(m.name));
-                router.refresh();
-              })
-            }
+            onClick={() => pick(m.name)}
             className={m.name === current ? buttonClass("primary") : buttonClass("secondary")}
           >
-            {m.name || "Без имени"} <span className="text-xs font-normal opacity-80">· {m.count}</span>
+            {m.name || "Без имени"}{" "}
+            <span className="text-xs font-normal opacity-80">
+              · {m.count} взвеш.
+              {m.weight != null && <> · последний вес {m.weight.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} кг</>}
+            </span>
           </button>
         ))}
+        <button type="button" disabled={pending || none} aria-pressed={none} onClick={() => pick(null)} className={none ? buttonClass("primary") : buttonClass("ghost")}>
+          Ни один не мой
+        </button>
       </div>
       {msg?.ok && <Notice tone="ok">{msg.ok}</Notice>}
       {msg?.error && <Notice tone="error">{msg.error}</Notice>}

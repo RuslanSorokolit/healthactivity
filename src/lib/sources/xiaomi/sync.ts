@@ -229,10 +229,10 @@ export async function syncXiaomi(
     } else {
       members = membersOf(await loadRawRecords(db, userId));
     }
-    const member = pickMember(cfg.member_chosen ? cfg.member : null, members, opts.personName);
+    const member = pickMember(cfg, members, opts.personName);
 
     if (member !== (cfg.member ?? null) && cfg.last_time != null) {
-      // The most used profile changed (or appeared): rebuild everything for it.
+      // The profile changed (picked, matched by name, or none yet): rebuild everything for it.
       await rebuildXiaomiRows(db, userId, timezone, member);
     } else {
       const rows = emptyBatch();
@@ -240,7 +240,7 @@ export async function syncXiaomi(
       await persistBatch(db, userId, "xiaomi", rows);
     }
     // New weighings of this person since the last run (the overlap re-reads are not counted).
-    const added = records.filter((r) => (member == null || r.member === member) && (cfg.last_time == null || r.time > cfg.last_time)).length;
+    const added = member == null ? 0 : records.filter((r) => r.member === member && (cfg.last_time == null || r.time > cfg.last_time)).length;
 
     const times = records.map((r) => r.time);
     const newest = Math.max(cfg.last_time ?? 0, ...times) || null;

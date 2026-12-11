@@ -64,22 +64,29 @@ export async function syncXiaomiNow(): Promise<{ ok?: string; error?: string }> 
   if (r.status !== "ok") return { error: r.message ?? "Не получилось." };
   if (r.added) await refreshGame(userId, localDate(profile.timezone)).catch(() => undefined);
   refresh();
+  if (r.member == null && r.members?.length) return { ok: "Данные с весов получены. Выберите ниже, какой профиль ваш: до этого я ничего не загружаю." };
   return { ok: r.added ? `Готово: новых взвешиваний — ${r.added}.` : "Новых взвешиваний нет. Если вы только что взвесились, откройте Xiaomi Home, чтобы весы передали данные, и попробуйте ещё раз." };
 }
 
 /** On a shared scale: whose weighings are mine. */
-export async function chooseXiaomiMember(name: string): Promise<{ ok?: string; error?: string }> {
+/** Whose weighings on the scale are mine; null = none of these profiles is me. */
+export async function chooseXiaomiMember(name: string | null): Promise<{ ok?: string; error?: string }> {
   const { userId, profile } = await requireUser();
   if (!hasAdminKey()) return { error: "Сервер ещё не настроен." };
   const admin = createAdminClient();
   const { data: conn } = await admin.from("source_connections").select("id, config").eq("user_id", userId).eq("source", "xiaomi").maybeSingle();
   if (!conn) return { error: "Весы не подключены." };
   const cfg = configOf(conn.config);
-  if (!cfg.members?.some((m) => m.name === name)) return { error: "Такого профиля на весах нет." };
+  if (name != null && !cfg.members?.some((m) => m.name === name)) return { error: "Такого профиля на весах нет." };
   await admin.from("source_connections").update({ config: { ...cfg, member: name, member_chosen: true } }).eq("id", conn.id);
   const n = await rebuildXiaomiRows(admin, userId, profile.timezone, name);
   await refreshGame(userId, localDate(profile.timezone)).catch(() => undefined);
   refresh();
+  if (name == null) {
+    return {
+      ok: "Понял: в этом аккаунте Xiaomi ваших взвешиваний нет, я ничего из него не загружаю. Скорее всего, весы записывают вас в ваш собственный аккаунт Xiaomi: нажмите «Отключить» и подключите весы снова, отсканировав код в своём Xiaomi Home.",
+    };
+  }
   return { ok: `Готово: взяты взвешивания профиля «${name || "без имени"}» (${n}).` };
 }
 

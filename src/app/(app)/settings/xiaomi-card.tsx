@@ -65,12 +65,26 @@ export function XiaomiCard({ data, timezone }: { data: Awaited<ReturnType<typeof
             {cfg.last_time != null && cfg.history_done === false && <p className="text-ink-2">Старая история догружается по частям при каждой синхронизации.</p>}
           </div>
           {loading && <Notice tone="info">Загружаю взвешивания с весов…</Notice>}
-          {conn!.status === "expired" && <Notice tone="warn">Xiaomi просит войти заново. Нажмите кнопку ниже и отсканируйте новый QR-код в Xiaomi Home.</Notice>}
+          {conn!.status === "expired" && conn!.last_error === "wrong_account" && (
+            <Notice tone="warn">
+              В подключённом аккаунте Xiaomi были взвешивания другого человека, поэтому я их убрал из вашего аккаунта. Войдите своим аккаунтом Xiaomi: нажмите кнопку ниже и
+              отсканируйте код в своём Xiaomi Home.
+            </Notice>
+          )}
+          {conn!.status === "expired" && conn!.last_error !== "wrong_account" && (
+            <Notice tone="warn">Xiaomi просит войти заново. Нажмите кнопку ниже и отсканируйте новый QR-код в Xiaomi Home.</Notice>
+          )}
           {conn!.status === "error" && conn!.last_error === "no_scale" && (
             <Notice tone="warn">В этом аккаунте Xiaomi не нашлось весов. Проверьте, что весы добавлены в Xiaomi Home в том же аккаунте, с которого сканировали код.</Notice>
           )}
           {conn!.status === "error" && conn!.last_error && conn!.last_error !== "no_scale" && <Notice tone="error">Последняя загрузка не удалась: {conn!.last_error}</Notice>}
-          {named.length > 1 && <XiaomiMembers members={named.map((m) => ({ name: m.name, count: m.count }))} current={cfg.member ?? null} />}
+          {conn!.status !== "expired" && (named.length > 1 || (named.length > 0 && cfg.member == null)) && (
+            <XiaomiMembers
+              members={named.map((m) => ({ name: m.name, count: m.count, weight: m.weight ?? null }))}
+              current={cfg.member ?? null}
+              chosen={Boolean(cfg.member_chosen)}
+            />
+          )}
           {conn!.status === "expired" ? <XiaomiConnect connected /> : <XiaomiActions />}
           <p className="text-xs text-ink-2">
             Xiaomi не даёт открытого доступа к данным, поэтому подключение неофициальное и может перестать работать, если Xiaomi что-то поменяет. Пароль не хранится,
