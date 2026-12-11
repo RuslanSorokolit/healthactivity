@@ -266,7 +266,7 @@ export function AiForm({
   budget,
 }: {
   models: Array<{ id: string; label: string; price: string }>;
-  tasks: Array<{ id: string; label: string }>;
+  tasks: Array<{ id: string; label: string; hint?: string | null }>;
   current: Record<string, string>;
   budget: number;
 }) {
@@ -283,6 +283,7 @@ export function AiForm({
               </option>
             ))}
           </select>
+          {t.hint && <span className="mt-1 block text-xs text-ink-3">{t.hint}</span>}
         </label>
       ))}
       <label className="block">

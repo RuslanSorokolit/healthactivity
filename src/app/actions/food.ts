@@ -1,107 +1,29 @@
 "use server";
 
 import { refresh } from "next/cache";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { requireUser } from "@/lib/auth";
-import { analyzeFoodPhoto, type Correction } from "@/lib/ai/food";
-import { describeAiError } from "@/lib/ai/client";
-import { modelFor, type AiSettings } from "@/lib/ai/models";
-import { addDays, formatTimeIn, isIsoDate } from "@/lib/utils/dates";
 import { after } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { requireUser, type UserContext } from "@/lib/auth";
+import { modelFor } from "@/lib/ai/models";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { analyzeMealNow, IMAGE_TYPES, type ImageType, type MealImage } from "@/lib/food/analyze";
+import { isMealType, isPortionFactor, mealTypeByHour, scaleGrams, type MealType } from "@/lib/food/rules";
+import { addDays, formatTimeIn, isIsoDate } from "@/lib/utils/dates";
 import { refreshGame } from "@/lib/game/refresh";
 import type { FormState } from "./auth";
 
-const MEAL_TYPES = ["breakfast", "lunch", "dinner", "snack"] as const;
-type MealType = (typeof MEAL_TYPES)[number];
-const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
-type ImageType = (typeof IMAGE_TYPES)[number];
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function mealTypeByHour(hour: number): MealType {
-  if (hour < 11) return "breakfast";
-  if (hour < 16) return "lunch";
-  if (hour < 21) return "dinner";
-  return "snack";
-}
-
-async function recentCorrections(supabase: SupabaseClient, userId: string): Promise<Correction[]> {
-  const { data } = await supabase
-    .from("meal_items")
-    .select("name, ai_grams, grams")
-    .eq("user_id", userId)
-    .eq("edited", true)
-    .order("created_at", { ascending: false })
-    .limit(15);
-  return (data ?? []).map((c) => ({ name: c.name, ai_grams: c.ai_grams != null ? Number(c.ai_grams) : null, grams: Number(c.grams) }));
-}
-
-/** Runs Claude on a meal and replaces its items with the estimate. */
-async function analyzeMeal(
-  supabase: SupabaseClient,
-  userId: string,
-  settings: AiSettings | null,
-  timezone: string,
-  meal: { id: string; eaten_at: string; note: string | null; meal_type: string | null },
-  image: { base64: string; mediaType: ImageType } | null,
-): Promise<FormState> {
-  await supabase.from("meals").update({ status: "analyzing", error: null }).eq("id", meal.id);
-  try {
-    const { analysis, model } = await analyzeFoodPhoto({
-      userId,
-      settings,
-      image,
-      note: meal.note,
-      localTime: formatTimeIn(timezone, meal.eaten_at),
-      corrections: await recentCorrections(supabase, userId),
-    });
-    if (!analysis.is_food || analysis.items.length === 0) {
-      await supabase
-        .from("meals")
-        .update({ status: "failed", error: "На фото не видно еды.", ai_model: model, ai_comment: analysis.comment })
-        .eq("id", meal.id);
-      return { error: "Claude не нашёл на фото еду. Можно добавить блюда вручную." };
-    }
-    await supabase.from("meal_items").delete().eq("meal_id", meal.id);
-    const { error: itemsError } = await supabase.from("meal_items").insert(
-      analysis.items.map((i, idx) => ({
-        meal_id: meal.id,
-        user_id: userId,
-        position: idx,
-        name: i.name,
-        grams: i.grams,
-        ai_grams: i.grams,
-        kcal_per_100g: i.kcal_per_100g,
-        protein_per_100g: i.protein_per_100g,
-        fat_per_100g: i.fat_per_100g,
-        carbs_per_100g: i.carbs_per_100g,
-        fiber_per_100g: i.fiber_per_100g,
-        confidence: i.confidence,
-      })),
-    );
-    if (itemsError) throw new Error(itemsError.message);
-    await supabase
-      .from("meals")
-      .update({
-        status: "ready",
-        title: analysis.title.slice(0, 120),
-        meal_type: meal.meal_type ?? analysis.meal_type_guess,
-        ai_model: model,
-        ai_confidence: analysis.overall_confidence,
-        ai_comment: analysis.comment.slice(0, 500),
-        error: null,
-      })
-      .eq("id", meal.id);
-    return { ok: "Готово. Проверьте граммовку: её можно поправить." };
-  } catch (err) {
-    const message = describeAiError(err);
-    await supabase.from("meals").update({ status: "failed", error: message.slice(0, 300) }).eq("id", meal.id);
-    return { error: message };
-  }
+/** Claude runs after the response, so the person can take the next photo right away. */
+function analyzeLater(ctx: UserContext, mealId: string, opts: { image?: MealImage | null; clarification?: string | null } = {}) {
+  const user = { id: ctx.userId, timezone: ctx.profile.timezone, ai_settings: ctx.profile.ai_settings };
+  after(() => analyzeMealNow(createAdminClient(), user, mealId, opts));
 }
 
 export async function addMeal(_prev: FormState, formData: FormData): Promise<FormState> {
-  const { supabase, userId, profile, today } = await requireUser();
+  const ctx = await requireUser();
+  const { supabase, userId, profile, today } = ctx;
   const photo = formData.get("photo");
   const note = String(formData.get("note") ?? "").trim().slice(0, 500) || null;
   const date = String(formData.get("date") ?? "") || today;
@@ -116,7 +38,7 @@ export async function addMeal(_prev: FormState, formData: FormData): Promise<For
   const now = new Date();
   const eatenAt = date === today ? now.toISOString() : `${date}T12:00:00Z`;
   const hour = Number(formatTimeIn(profile.timezone, now).slice(0, 2));
-  const mealType = (MEAL_TYPES as readonly string[]).includes(typeRaw) ? (typeRaw as MealType) : date === today ? mealTypeByHour(hour) : null;
+  const mealType: MealType | null = isMealType(typeRaw) ? typeRaw : date === today ? mealTypeByHour(hour) : null;
 
   const { data: meal, error } = await supabase
     .from("meals")
@@ -129,11 +51,11 @@ export async function addMeal(_prev: FormState, formData: FormData): Promise<For
       status: "analyzing",
       ai_model: modelFor(profile.ai_settings, "food"),
     })
-    .select("id, eaten_at, note, meal_type")
+    .select("id")
     .single();
   if (error || !meal) return { error: error?.message ?? "Не удалось создать запись." };
 
-  let image: { base64: string; mediaType: ImageType } | null = null;
+  let image: MealImage | null = null;
   if (file) {
     const bytes = Buffer.from(await file.arrayBuffer());
     const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
@@ -143,35 +65,118 @@ export async function addMeal(_prev: FormState, formData: FormData): Promise<For
     image = { base64: bytes.toString("base64"), mediaType: file.type as ImageType };
   }
 
-  const result = await analyzeMeal(supabase, userId, profile.ai_settings, profile.timezone, meal, image);
-  await refreshGame(userId, date);
+  analyzeLater(ctx, meal.id, { image });
   refresh();
-  return result;
+  return { ok: file ? "Фото отправлено. Claude считает калории, это около минуты." : "Записано. Claude считает калории, это около минуты." };
 }
 
-export async function reanalyzeMeal(mealId: string): Promise<FormState> {
-  const { supabase, userId, profile } = await requireUser();
-  if (!UUID.test(mealId)) return { error: "Нет такой записи." };
-  const { data: meal } = await supabase
+async function ownMeal(supabase: SupabaseClient, userId: string, mealId: string) {
+  if (!UUID.test(mealId)) return null;
+  const { data } = await supabase
     .from("meals")
-    .select("id, eaten_at, note, meal_type, photo_path, local_date")
+    .select("id, local_date, note, photo_path, status")
     .eq("id", mealId)
     .eq("user_id", userId)
     .maybeSingle();
+  return data;
+}
+
+export async function reanalyzeMeal(mealId: string): Promise<FormState> {
+  const ctx = await requireUser();
+  const meal = await ownMeal(ctx.supabase, ctx.userId, mealId);
   if (!meal) return { error: "Нет такой записи." };
-  let image: { base64: string; mediaType: ImageType } | null = null;
-  if (meal.photo_path) {
-    const { data: blob } = await supabase.storage.from("meal-photos").download(meal.photo_path);
-    if (blob) {
-      const type = (IMAGE_TYPES as readonly string[]).includes(blob.type) ? (blob.type as ImageType) : "image/jpeg";
-      image = { base64: Buffer.from(await blob.arrayBuffer()).toString("base64"), mediaType: type };
-    }
-  }
-  if (!image && !meal.note) return { error: "Нет ни фото, ни описания для анализа." };
-  const result = await analyzeMeal(supabase, userId, profile.ai_settings, profile.timezone, meal, image);
+  if (!meal.photo_path && !meal.note) return { error: "Нет ни фото, ни описания для анализа." };
+  await ctx.supabase.from("meals").update({ status: "analyzing", error: null }).eq("id", meal.id);
+  analyzeLater(ctx, meal.id);
+  refresh();
+  return { ok: "Считаю заново…" };
+}
+
+/** "Это была гречка, без масла": Claude corrects its estimate with the person's words. */
+export async function refineMeal(mealId: string, text: string): Promise<FormState> {
+  const ctx = await requireUser();
+  const clarification = String(text ?? "").trim().slice(0, 300);
+  if (!clarification) return { error: "Напишите, что исправить." };
+  const meal = await ownMeal(ctx.supabase, ctx.userId, mealId);
+  if (!meal) return { error: "Нет такой записи." };
+  // Keep the clarification with the meal, so a later recount remembers it.
+  const note = [meal.note, `Уточнение: ${clarification}`].filter(Boolean).join("\n").slice(-500);
+  await ctx.supabase.from("meals").update({ status: "analyzing", error: null, note }).eq("id", meal.id);
+  analyzeLater(ctx, meal.id, { clarification });
+  refresh();
+  return { ok: "Пересчитываю с уточнением…" };
+}
+
+/** "Съел половину" / "порция была больше": scales every item of the meal. */
+export async function scaleMeal(mealId: string, factor: number): Promise<FormState> {
+  const { supabase, userId } = await requireUser();
+  if (!isPortionFactor(factor)) return { error: "Неизвестная порция." };
+  const meal = await ownMeal(supabase, userId, mealId);
+  if (!meal) return { error: "Нет такой записи." };
+  const { data: items } = await supabase.from("meal_items").select("id, grams").eq("meal_id", meal.id).eq("user_id", userId);
+  await Promise.all(
+    (items ?? []).map((i) => supabase.from("meal_items").update({ grams: scaleGrams(Number(i.grams), factor), edited: true }).eq("id", i.id).eq("user_id", userId)),
+  );
   await refreshGame(userId, meal.local_date);
   refresh();
-  return result;
+  return { ok: "Порция изменена." };
+}
+
+export async function setMealType(mealId: string, type: string): Promise<void> {
+  const { supabase, userId } = await requireUser();
+  if (!UUID.test(mealId) || !isMealType(type)) return;
+  await supabase.from("meals").update({ meal_type: type }).eq("id", mealId).eq("user_id", userId);
+  refresh();
+}
+
+/** Logs a dish eaten before again, without calling Claude (and without its cost). */
+export async function repeatMeal(mealId: string, date: string): Promise<FormState> {
+  const { supabase, userId, profile, today } = await requireUser();
+  if (!UUID.test(mealId)) return { error: "Нет такой записи." };
+  if (!isIsoDate(date) || date > today || date < addDays(today, -30)) return { error: "Проверьте дату." };
+  const { data: src } = await supabase
+    .from("meals")
+    .select("id, title, photo_path, ai_model, ai_confidence, meal_type, meal_items(name, grams, kcal_per_100g, protein_per_100g, fat_per_100g, carbs_per_100g, fiber_per_100g, position)")
+    .eq("id", mealId)
+    .eq("user_id", userId)
+    .eq("status", "ready")
+    .maybeSingle();
+  if (!src || !src.meal_items?.length) return { error: "Это блюдо нельзя повторить." };
+
+  const now = new Date();
+  const hour = Number(formatTimeIn(profile.timezone, now).slice(0, 2));
+  const { data: meal, error } = await supabase
+    .from("meals")
+    .insert({
+      user_id: userId,
+      eaten_at: date === today ? now.toISOString() : `${date}T12:00:00Z`,
+      local_date: date,
+      meal_type: date === today ? mealTypeByHour(hour) : src.meal_type,
+      title: src.title,
+      note: "Повтор",
+      status: "ready",
+      ai_model: src.ai_model,
+      ai_confidence: src.ai_confidence,
+    })
+    .select("id")
+    .single();
+  if (error || !meal) return { error: error?.message ?? "Не удалось добавить." };
+  const { error: itemsErr } = await supabase.from("meal_items").insert(
+    src.meal_items.map((i) => ({ ...i, meal_id: meal.id, user_id: userId, edited: false })),
+  );
+  if (itemsErr) {
+    await supabase.from("meals").delete().eq("id", meal.id);
+    return { error: itemsErr.message };
+  }
+  if (src.photo_path) {
+    const ext = src.photo_path.split(".").pop() ?? "jpg";
+    const to = `${userId}/${meal.id}.${ext}`;
+    const { error: cpErr } = await supabase.storage.from("meal-photos").copy(src.photo_path, to);
+    if (!cpErr) await supabase.from("meals").update({ photo_path: to }).eq("id", meal.id);
+  }
+  await refreshGame(userId, date);
+  refresh();
+  return { ok: `Добавлено: ${src.title}.` };
 }
 
 export async function updateItemGrams(itemId: string, grams: number): Promise<void> {
@@ -183,7 +188,7 @@ export async function updateItemGrams(itemId: string, grams: number): Promise<vo
     .eq("id", itemId)
     .eq("user_id", userId)
     .select("meal_id");
-  rescoreMealDay(supabase, userId, data?.[0]?.meal_id);
+  rescoreMealDay(userId, data?.[0]?.meal_id);
   refresh();
 }
 
@@ -191,15 +196,15 @@ export async function deleteItem(itemId: string): Promise<void> {
   const { supabase, userId } = await requireUser();
   if (!UUID.test(itemId)) return;
   const { data } = await supabase.from("meal_items").delete().eq("id", itemId).eq("user_id", userId).select("meal_id");
-  rescoreMealDay(supabase, userId, data?.[0]?.meal_id);
+  rescoreMealDay(userId, data?.[0]?.meal_id);
   refresh();
 }
 
 /** Protein totals feed the day's points: recount them after the response is sent. */
-function rescoreMealDay(supabase: SupabaseClient, userId: string, mealId: string | undefined) {
+function rescoreMealDay(userId: string, mealId: string | undefined) {
   if (!mealId) return;
   after(async () => {
-    const { data: meal } = await supabase.from("meals").select("local_date").eq("id", mealId).maybeSingle();
+    const { data: meal } = await createAdminClient().from("meals").select("local_date").eq("id", mealId).eq("user_id", userId).maybeSingle();
     if (meal?.local_date) await refreshGame(userId, meal.local_date);
   });
 }
@@ -231,7 +236,7 @@ export async function addItem(_prev: FormState, formData: FormData): Promise<For
   });
   if (error) return { error: error.message };
   await supabase.from("meals").update({ status: "ready", error: null }).eq("id", mealId).eq("user_id", userId);
-  rescoreMealDay(supabase, userId, mealId);
+  rescoreMealDay(userId, mealId);
   refresh();
   return { ok: "Добавлено." };
 }

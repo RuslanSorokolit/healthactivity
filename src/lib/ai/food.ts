@@ -21,7 +21,10 @@ export const FoodAnalysisSchema = z.object({
     }),
   ),
   overall_confidence: z.number(),
+  /** What to check or clarify about this estimate (empty when nothing). */
   comment: z.string(),
+  /** How this meal fits the person's day and what to add or watch next. */
+  tip: z.string(),
 });
 
 export type FoodAnalysis = z.infer<typeof FoodAnalysisSchema>;
@@ -32,17 +35,34 @@ export interface Correction {
   grams: number;
 }
 
+export interface PreviousItem {
+  name: string;
+  grams: number;
+  kcal_per_100g: number;
+}
+
 export async function analyzeFoodPhoto(input: {
   userId: string;
   settings: AiSettings | null | undefined;
   image?: { base64: string; mediaType: "image/jpeg" | "image/png" | "image/webp" } | null;
   note?: string | null;
   localTime: string;
+  timezone: string;
   corrections: Correction[];
+  /** Lines about the day (target, eaten so far) from dayContextLines. */
+  day: string[];
+  /** The person's clarification of an earlier estimate ("это гречка, без масла"). */
+  clarification?: string | null;
+  previous?: PreviousItem[];
 }): Promise<{ analysis: FoodAnalysis; model: string; costUsd: number }> {
   const context = [
-    `Местное время приёма пищи: ${input.localTime}.`,
+    `Местное время приёма пищи: ${input.localTime} (часовой пояс ${input.timezone}).`,
+    ...input.day,
     input.note ? `Комментарий пользователя: ${input.note}` : null,
+    input.previous?.length
+      ? `Твоя прошлая оценка этого приёма пищи:\n${input.previous.map((i) => `- ${i.name}: ${Math.round(i.grams)} г, ${Math.round(i.kcal_per_100g)} ккал/100 г`).join("\n")}`
+      : null,
+    input.clarification ? `Пользователь уточняет: «${input.clarification}». Исправь оценку с учётом уточнения; что он не упомянул, оставь как было.` : null,
     input.corrections.length
       ? `История исправлений пользователя (оценка ИИ → как было на самом деле):\n${input.corrections
           .map((c) => `- ${c.name}: ${c.ai_grams ?? "?"} г → ${c.grams} г`)
@@ -93,5 +113,7 @@ function sanitize(a: FoodAnalysis): FoodAnalysis {
         fiber_per_100g: clampNum(i.fiber_per_100g, 0, 100),
         confidence: clampNum(i.confidence, 0, 1),
       })),
+    comment: a.comment.trim().slice(0, 500),
+    tip: a.tip.trim().slice(0, 400),
   };
 }
