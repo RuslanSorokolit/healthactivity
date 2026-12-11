@@ -34,7 +34,7 @@ export const SHORTCUT_INSTALL_URL = "/shortcuts/health-sync.shortcut";
  * opens other sites in an in-app browser that shows a blank page for a .shortcut download, but an
  * iCloud page has a «Get Shortcut» button that opens the Shortcuts app. Empty = use the file.
  */
-export const SHORTCUT_ICLOUD_URL: string = "";
+export const SHORTCUT_ICLOUD_URL: string = "https://www.icloud.com/shortcuts/f6b7871550f84974a742e26b2b136c3c";
 /** Where «Установить команду» leads. */
 export const SHORTCUT_GET_URL = SHORTCUT_ICLOUD_URL || SHORTCUT_INSTALL_URL;
 
