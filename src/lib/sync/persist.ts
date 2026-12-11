@@ -41,7 +41,9 @@ async function lastWeightKg(db: SupabaseClient, userId: string, beforeDate: stri
     .order("measured_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-  return typeof data?.weight_kg === "number" ? data.weight_kg : null;
+  // numeric columns can arrive as strings
+  const w = Number(data?.weight_kg);
+  return data?.weight_kg != null && Number.isFinite(w) && w > 0 ? w : null;
 }
 
 /**
