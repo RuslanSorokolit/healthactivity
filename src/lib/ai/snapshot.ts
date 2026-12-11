@@ -53,7 +53,7 @@ export interface SnapshotInput {
   goals: SnapshotGoal[];
   meals: SnapshotMealDay[];
   yesterdayTasks?: Array<{ title: string; done: boolean }>;
-  checkin?: { energy?: number | null; mood?: number | null; focus?: number | null; note?: string | null } | null;
+  checkin?: { energy?: number | null; mood?: number | null; focus?: number | null; drive?: number | null; note?: string | null } | null;
   /** Today's planned session, the week around it and the nutrition targets (null without a plan). */
   plan?: unknown;
   /** How the person responds to advice, personal patterns and adapted targets. */
@@ -68,6 +68,8 @@ export interface SnapshotInput {
   body_age?: unknown;
   /** Water and other drinks: today so far, yesterday, the week, the personal target, caffeine. */
   water?: unknown;
+  /** Energy and work: today's main task and drive, yesterday's productivity, the week's goal (private). */
+  work?: unknown;
 }
 
 const r0 = (v: number | null | undefined) => (v == null ? null : Math.round(v));
@@ -242,5 +244,6 @@ export function buildSnapshot(input: SnapshotInput) {
     cycle: input.cycle ?? null,
     body_age: input.body_age ?? null,
     water: input.water ?? null,
+    work: input.work ?? null,
   };
 }

@@ -70,22 +70,3 @@ export async function toggleTask(date: string, taskId: string, done: boolean): P
   await refreshGame(userId, date);
   refresh();
 }
-
-export async function saveCheckin(_prev: FormState, formData: FormData): Promise<FormState> {
-  const { supabase, userId, today } = await requireUser();
-  const score = (k: string) => {
-    const v = Number(formData.get(k));
-    return Number.isInteger(v) && v >= 1 && v <= 5 ? v : null;
-  };
-  const note = String(formData.get("note") ?? "").trim().slice(0, 500) || null;
-  const { data: before } = await supabase.from("daily_points").select("facts").eq("user_id", userId).eq("date", today).maybeSingle();
-  const firstToday = !(before?.facts as { checkin?: boolean } | undefined)?.checkin;
-  const { error } = await supabase.from("checkins").upsert(
-    { user_id: userId, date: today, energy: score("energy"), mood: score("mood"), focus: score("focus"), note },
-    { onConflict: "user_id,date" },
-  );
-  if (error) return { error: error.message };
-  await refreshGame(userId, today);
-  refresh();
-  return { ok: firstToday ? "Сохранено: +5 очков 🎯" : "Сохранено." };
-}

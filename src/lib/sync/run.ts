@@ -28,6 +28,7 @@ import { sendPush } from "../push/server";
 import { morningMessage } from "../push/texts";
 import { refreshBodyAge } from "../body-age/server";
 import { bodyAgeForPrompt, readBodyAgeCache } from "../body-age/cache";
+import { workForPrompt } from "../work/server";
 
 export type SyncTrigger = "cron" | "cron_retry" | "cron_refresh" | "manual" | "connect" | "push";
 
@@ -392,7 +393,7 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
     db.from("goals").select("kind, target_value, start_value, start_date, target_date, rate_per_week").eq("user_id", userId).eq("active", true),
     db.from("meals").select("local_date, kcal, protein_g, fat_g, carbs_g, status").eq("user_id", userId).gte("local_date", addDays(today, -8)).lt("local_date", today),
     db.from("recommendations").select("content, task_state").eq("user_id", userId).eq("date", addDays(today, -1)).eq("kind", "daily").maybeSingle(),
-    db.from("checkins").select("energy, mood, focus, note").eq("user_id", userId).eq("date", today).maybeSingle(),
+    db.from("checkins").select("energy, mood, focus, drive, note").eq("user_id", userId).eq("date", today).maybeSingle(),
   ]);
 
   const historyStart = addDays(today, -29);
@@ -444,6 +445,12 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
     return null;
   });
 
+  // Energy and work: main task, drive, yesterday's productivity, the week's goal (never blocks the advice).
+  const work = await workForPrompt(db, userId, today).catch((err) => {
+    console.error("[advice] work context failed", err);
+    return null;
+  });
+
   const yContent = yRecRes.data?.content as { tasks?: Array<{ id: string; title: string }> } | undefined;
   const yState = (yRecRes.data?.task_state ?? {}) as Record<string, boolean>;
 
@@ -484,6 +491,7 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
     cycle: advice.cycle,
     body_age: bodyAge,
     water,
+    work,
   });
 
   const { content, model } = await generateDailyRecommendation({

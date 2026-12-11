@@ -131,6 +131,16 @@ async function Insights() {
             {w.headline && <p className="text-[19px] font-bold leading-snug tracking-tight">{w.headline}</p>}
             {w.summary && <p className="mt-1.5 text-[15px] leading-relaxed text-ink-2">{w.summary}</p>}
             {w.numbers && <NumbersGrid n={w.numbers} />}
+            {w.numbers?.work?.week_goal && (
+              <p className="mt-3 rounded-xl bg-surface-2 px-3 py-2 text-sm">
+                <span aria-hidden>{w.numbers.work.week_goal.status === "done" ? "✅" : w.numbers.work.week_goal.status === "partly" ? "🌓" : "🗓"} </span>
+                Цель недели: <span className="font-semibold">{w.numbers.work.week_goal.text}</span>
+                <span className="text-ink-2">
+                  {" "}
+                  — {w.numbers.work.week_goal.status === "done" ? "сделано" : w.numbers.work.week_goal.status === "partly" ? "частично" : w.numbers.work.week_goal.status === "not" ? "не получилось" : "без отметки"}
+                </span>
+              </p>
+            )}
             {w.adherence?.planned ? (
               <p className="mt-3 text-sm text-ink-2">
                 Тренировки по плану: {w.adherence.done} из {w.adherence.planned}
@@ -148,7 +158,7 @@ async function Insights() {
               Первые итоги появятся в понедельник, {formatDayRu(nextMonday)}, утром после синхронизации часов.
             </p>
             <p className="mt-2 text-sm text-ink-2">
-              Каждую неделю приложение сравнивает её с предыдущей (сон, шаги, тренировки, готовность, HRV, пульс покоя, алкоголь, если вы его отмечаете), находит связи и даёт 2–3 конкретных фокуса на новую неделю. Если уведомления включены, придёт напоминание.
+              Каждую неделю приложение сравнивает её с предыдущей (сон, шаги, тренировки, готовность, HRV, пульс покоя, алкоголь, если вы его отмечаете, драйв и продуктивность по вашим отметкам), находит связи и даёт 2–3 конкретных фокуса на новую неделю. Если уведомления включены, придёт напоминание.
             </p>
           </Card>
         )}
@@ -204,13 +214,19 @@ function NumbersGrid({ n }: { n: WeekNumbers }) {
   ];
   if (n.alcohol) rows.push({ label: "Алкоголь, порций", now: String(n.alcohol.now).replace(".", ","), cur: n.alcohol.now, prev: n.alcohol.prev, better: "down" });
   if (n.water?.now != null) rows.push({ label: "Вода в день", now: `${litres(n.water.now)} л`, cur: n.water.now, prev: n.water.prev, better: "up" });
+  if (n.work?.productivity.now != null)
+    rows.push({ label: "Продуктивность", now: `${fmt(n.work.productivity.now, 1)} из 5`, cur: n.work.productivity.now, prev: n.work.productivity.prev, better: "up" });
+  if (n.work?.drive.now != null) rows.push({ label: "Драйв", now: `${fmt(n.work.drive.now, 1)} из 5`, cur: n.work.drive.now, prev: n.work.drive.prev, better: "up" });
+  if (n.work && n.work.goals.set > 0)
+    rows.push({ label: "Главное дня сделано", now: `${n.work.goals.done} из ${n.work.goals.set}`, cur: n.work.goals.done, prev: null, better: "up" });
   return (
     <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
       {rows
         .filter((r) => r.cur != null)
         .map((r) => {
           const diff = r.cur != null && r.prev != null ? r.cur - r.prev : null;
-          const flat = diff == null || Math.abs(diff) < (r.label === "Шаги" ? 300 : r.label === "Сон" ? 10 : r.label === "Вода в день" ? 150 : 1);
+          const flat =
+            diff == null || Math.abs(diff) < (r.label === "Шаги" ? 300 : r.label === "Сон" ? 10 : r.label === "Вода в день" ? 150 : r.label === "Продуктивность" || r.label === "Драйв" ? 0.3 : 1);
           const good = !flat && ((diff! > 0 && r.better === "up") || (diff! < 0 && r.better === "down"));
           const Icon = flat ? Minus : diff! > 0 ? ArrowUpRight : ArrowDownRight;
           return (

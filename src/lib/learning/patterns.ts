@@ -40,6 +40,18 @@ export interface LearnDay {
   breath: boolean | null;
   /** Standard drinks that evening (null when the person does not log alcohol at all). */
   alcohol: number | null;
+  /** Drive (desire to act), 1–5, from the morning check-in. */
+  drive?: number | null;
+  /** How productive the day was, 1–5 (evening check-in or the next morning). */
+  productivity?: number | null;
+  /** A main task was set for the day. */
+  has_goal?: boolean;
+  /** The main task: done 1, partly 0.5, not done 0 (null: no task or not answered). */
+  goal_done?: number | null;
+  /** Local start hour of the earliest workout of the day (decimal). */
+  first_workout_hour?: number | null;
+  /** Drinks logged that day, ml (null: nothing logged that day). */
+  water_ml?: number | null;
 }
 
 export interface LearnInput {
@@ -47,14 +59,28 @@ export interface LearnInput {
   timezone: string;
   days: DayRecord[];
   activities: Array<LoadActivity & { start_at: string | null }>;
-  checkins: Array<{ date: string; energy?: number | null; mood?: number | null; focus?: number | null; habits?: unknown }>;
+  checkins: Array<{
+    date: string;
+    energy?: number | null;
+    mood?: number | null;
+    focus?: number | null;
+    habits?: unknown;
+    drive?: number | null;
+    productivity?: number | null;
+    goal?: string | null;
+    goal_status?: string | null;
+  }>;
   meals: Array<{ local_date: string; eaten_at: string; status: string }>;
   scores: Array<{ date: string; readiness: number | null }>;
   brainTests?: Array<{ date: string; taken_at: string; device: string; median_ms: number }>;
   focusSessions?: Array<{ date: string; status: string; actual_min: number | null; rating: number | null }>;
   /** Private alcohol log rows (evening date, standard drinks). */
   alcohol?: Array<{ date: string; std_drinks: number }>;
+  /** Water and other drinks (only rows; days without rows stay null). */
+  water?: Array<{ date: string; volume_ml: number }>;
 }
+
+const GOAL_SCORE: Record<string, number> = { done: 1, partly: 0.5, not: 0 };
 
 const habit = (habits: unknown, key: string): boolean | null => {
   const v = (habits as Record<string, unknown> | null | undefined)?.[key];
@@ -103,6 +129,8 @@ export function buildLearnDays(input: LearnInput): LearnDay[] {
   const drinks = new Map<string, number>();
   for (const a of input.alcohol ?? []) drinks.set(a.date, (drinks.get(a.date) ?? 0) + Number(a.std_drinks));
   const logsAlcohol = drinks.size > 0;
+  const waterBy = new Map<string, number>();
+  for (const w of input.water ?? []) waterBy.set(w.date, (waterBy.get(w.date) ?? 0) + Number(w.volume_ml));
   return input.dates.map((date) => {
     const d = dayBy.get(date);
     const acts = input.activities.filter((a) => a.local_date === date && (a.duration_s ?? 0) >= 600);
@@ -133,6 +161,12 @@ export function buildLearnDays(input: LearnInput): LearnDay[] {
       morning_light: habit(c?.habits, "morning_light"),
       breath: habit(c?.habits, "breath"),
       alcohol: logsAlcohol ? round(drinks.get(date) ?? 0, 1) : null,
+      drive: c?.drive ?? null,
+      productivity: c?.productivity ?? null,
+      has_goal: Boolean(c?.goal?.trim()),
+      goal_done: c?.goal?.trim() && c.goal_status && c.goal_status in GOAL_SCORE ? GOAL_SCORE[c.goal_status] : null,
+      first_workout_hour: latest.length ? Math.min(...latest) : null,
+      water_ml: waterBy.get(date) ?? null,
     };
   });
 }

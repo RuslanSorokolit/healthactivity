@@ -80,6 +80,9 @@ export interface BodyDay {
   readiness: number | null;
   energy: number | null;
   mood: number | null;
+  /** Drive and productivity from the check-in, 1–5 (optional: older callers leave them out). */
+  drive?: number | null;
+  productivity?: number | null;
 }
 
 export interface PhaseNumbers {
@@ -92,6 +95,8 @@ export interface PhaseNumbers {
   readiness: number | null;
   energy: number | null;
   mood: number | null;
+  drive?: number | null;
+  productivity?: number | null;
   /** Symptoms she logged on at least a third of the logged days of this phase. */
   symptoms: string[];
 }
@@ -108,7 +113,7 @@ const MIN_CYCLES = 2;
 
 export function phaseProfile(periods: Period[], stats: Pick<CycleStats, "cycle_len">, days: BodyDay[], cycleDays: CycleDay[]): PhaseProfile {
   const avg = (f: (d: BodyDay) => number | null) => mean(days.map(f).filter((v): v is number => v != null));
-  const base = { rhr: avg((d) => d.rhr), hrv: avg((d) => d.hrv), sleep: avg((d) => d.sleep_min), readiness: avg((d) => d.readiness), energy: avg((d) => d.energy), mood: avg((d) => d.mood) };
+  const base = { rhr: avg((d) => d.rhr), hrv: avg((d) => d.hrv), sleep: avg((d) => d.sleep_min), readiness: avg((d) => d.readiness), energy: avg((d) => d.energy), mood: avg((d) => d.mood), drive: avg((d) => d.drive ?? null), productivity: avg((d) => d.productivity ?? null) };
   const buckets = new Map<BodyPhase, { rows: BodyDay[]; starts: Set<string> }>();
   for (const d of days) {
     const pos = cyclePosition(periods, stats, d.date);
@@ -153,6 +158,8 @@ export function phaseProfile(periods: Period[], stats: Pick<CycleStats, "cycle_l
       readiness: delta(b.rows, (d) => d.readiness, base.readiness),
       energy: delta(b.rows, (d) => d.energy, base.energy, 1),
       mood: delta(b.rows, (d) => d.mood, base.mood, 1),
+      drive: delta(b.rows, (d) => d.drive ?? null, base.drive, 1),
+      productivity: delta(b.rows, (d) => d.productivity ?? null, base.productivity, 1),
       symptoms: sd && sd.days >= 3 ? [...sd.counts.entries()].filter(([, n]) => n / sd.days >= 0.34 && n >= 2).sort((a, b2) => b2[1] - a[1]).slice(0, 3).map(([k]) => k) : [],
     };
   }
@@ -177,6 +184,9 @@ function profileFacts(phases: PhaseProfile["phases"]): string[] {
     if (p.rhr != null && Math.abs(p.rhr) >= 1.5) out.push({ text: `${when} пульс покоя ${p.rhr > 0 ? "выше" : "ниже"} обычного на ${String(Math.abs(p.rhr)).replace(".", ",")} уд/мин.`, weight: Math.abs(p.rhr) / 1.5 });
     if (p.hrv_pct != null && Math.abs(p.hrv_pct) >= 6) out.push({ text: `${when} HRV ${p.hrv_pct > 0 ? "выше" : "ниже"} обычного на ${Math.abs(p.hrv_pct)}%.`, weight: Math.abs(p.hrv_pct) / 6 });
     if (p.energy != null && Math.abs(p.energy) >= 0.4) out.push({ text: `${when} энергия по вашим отметкам ${p.energy > 0 ? "выше" : "ниже"} обычного.`, weight: Math.abs(p.energy) / 0.4 });
+    if (p.productivity != null && Math.abs(p.productivity) >= 0.4)
+      out.push({ text: `${when} продуктивность по вашим отметкам ${p.productivity > 0 ? "выше" : "ниже"} обычного на ${String(Math.abs(p.productivity)).replace(".", ",")} из 5.`, weight: Math.abs(p.productivity) / 0.4 });
+    else if (p.drive != null && Math.abs(p.drive) >= 0.4) out.push({ text: `${when} драйв по вашим отметкам ${p.drive > 0 ? "выше" : "ниже"} обычного.`, weight: Math.abs(p.drive) / 0.4 });
     if (p.readiness != null && Math.abs(p.readiness) >= 6) out.push({ text: `${when} готовность в среднем ${p.readiness > 0 ? "выше" : "ниже"} на ${Math.abs(p.readiness)}.`, weight: Math.abs(p.readiness) / 6 });
     if (p.symptoms.length) out.push({ text: `${when} чаще всего отмечаете: ${p.symptoms.map((s) => SYMPTOM_LABEL[s as keyof typeof SYMPTOM_LABEL].toLowerCase()).join(", ")}.`, weight: 1.2 });
   }
@@ -297,12 +307,12 @@ export function phaseRanges(list: Array<{ date: string; phase: Phase }>): Array<
   return out;
 }
 
-const NUM_KEYS = ["rhr", "hrv_pct", "sleep_min", "readiness", "energy", "mood"] as const;
+const NUM_KEYS = ["rhr", "hrv_pct", "sleep_min", "readiness", "energy", "mood", "drive", "productivity"] as const;
 
 /** Her own numbers for one phase, only the ones that differ from her average noticeably. */
 export function personalPhase(p: PhaseNumbers | undefined | null) {
   if (!p) return null;
-  const lim: Record<(typeof NUM_KEYS)[number], number> = { rhr: 1, hrv_pct: 4, sleep_min: 15, readiness: 4, energy: 0.3, mood: 0.3 };
+  const lim: Record<(typeof NUM_KEYS)[number], number> = { rhr: 1, hrv_pct: 4, sleep_min: 15, readiness: 4, energy: 0.3, mood: 0.3, drive: 0.3, productivity: 0.3 };
   const out: Record<string, unknown> = {};
   for (const k of NUM_KEYS) {
     const v = p[k];
