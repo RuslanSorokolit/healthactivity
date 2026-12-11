@@ -8,12 +8,12 @@ import { requireUser } from "@/lib/auth";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { loadChallenges, settleList } from "@/lib/challenges/server";
 import { buildViews, timeLeftText, type ChallengeView, type PlayerView } from "@/lib/challenges/view";
-import { METRICS } from "@/lib/challenges/rules";
+import { METRICS, listMetrics } from "@/lib/challenges/rules";
 import { nowMs, plural } from "@/lib/utils/dates";
 import { Card, Notice, PageSkeleton, Split } from "@/components/ui";
 import { Avatar } from "@/components/game";
 import { timeAgo } from "../../game/feed";
-import { ChallengeMark, MetricStandings, PROOF_STATUS, TeamStandings, challengeColor, outcomeText, periodText } from "../challenge-ui";
+import { ChallengeMark, ComboTable, MetricStandings, PROOF_STATUS, TeamStandings, challengeColor, comboRule, outcomeText, periodText } from "../challenge-ui";
 import { LeaveButton, ProofUpload, RespondButtons, VoteButtons } from "../people-client";
 
 export const metadata: Metadata = { title: "Вызов" };
@@ -59,16 +59,28 @@ async function ChallengeScreen({ searchParams }: { searchParams: PageProps<"/peo
       : 0;
 
   const color = challengeColor(v);
+  const sameForAll = "Данные часов считаются одинаково для Garmin, Apple Watch и Android.";
+  const goalList = v.goals
+    .filter((g) => g.target != null)
+    .map((g) => `${METRICS[g.metric].emoji} ${METRICS[g.metric].format(g.target!)}`)
+    .join(", ");
   const rules =
     c.kind === "custom"
-      ? `Доказательство: ${c.proof === "photo" ? "фото" : c.proof === "video" ? "видео" : "фото или видео"}. Его засчитывают другие участники: нужно одобрение ${
-          v.needed === 1 ? "хотя бы одного" : `${v.needed} ${plural(v.needed, ["участника", "участников", "участников"])}`
-        }. Если до конца срока никто не возразил, оно засчитывается само.`
+      ? `Доказательство: ${c.proof === "photo" ? "фото" : c.proof === "video" ? "видео" : "фото или видео"}. Засчитывают его другие участники: нужно одобрение ${
+          v.needed === 1 ? "хотя бы одного из них" : `${v.needed} ${plural(v.needed, ["участника", "участников", "участников"])}`
+        }. Если до конца срока никто не возразит, доказательство засчитается автоматически.`
       : v.teams
-        ? "Команда на команду. Побеждает команда, у которой больше в среднем на человека: так честно, даже если в командах разное число людей. Считаются данные часов, одинаково для Garmin, Apple Watch и Android."
-        : c.mode === "target" && c.metric && c.target != null
-        ? `Цель на весь срок: ${METRICS[c.metric].format(c.target)}. Побеждают все, кто до неё дойдёт.`
-        : "Побеждает тот, у кого больше за весь срок. Считаются данные часов, одинаково для Garmin, Apple Watch и Android.";
+        ? `Команда на команду${v.combo ? ` по показателям: ${listMetrics(v.goals.map((g) => g.metric))}` : ""}. ${
+            v.combo ? `${comboRule("most")} ` : ""
+          }Побеждает команда с лучшим средним результатом на человека, поэтому неважно, сколько людей в каждой команде. ${sameForAll}`
+        : v.combo
+          ? `Показатели: ${listMetrics(v.goals.map((g) => g.metric))}. ${c.mode === "target" && goalList ? `Цели на весь срок: ${goalList}. ` : ""}${comboRule(c.mode)} ${sameForAll}`
+          : c.mode === "target" && c.metric && c.target != null
+            ? `Цель на весь срок: ${METRICS[c.metric].format(c.target)}. Побеждают все, кто до неё дойдёт.`
+            : `Побеждает тот, у кого больше за весь срок. ${sameForAll}`;
+  const kindLabel =
+    c.kind === "custom" ? "Своё задание" : `${v.teams ? "Команды" : "Вызов"} · ${v.combo ? "Многоборье" : c.metric ? METRICS[c.metric].label : ""}`;
+  const shownTo = v.combo ? `ваши итоги по показателям: ${listMetrics(v.goals.map((g) => g.metric))}` : `только ваш итог по показателю «${c.metric ? METRICS[c.metric].label : ""}»`;
 
   return (
     <>
@@ -83,11 +95,11 @@ async function ChallengeScreen({ searchParams }: { searchParams: PageProps<"/peo
           <ChallengeMark v={v} size={56} />
           <div className="min-w-0 flex-1">
             <div className="text-xs font-bold uppercase tracking-[0.08em]" style={{ color }}>
-              {c.kind === "custom" ? "Своё задание" : `${v.teams ? "Команды" : "Вызов"} · ${c.metric ? METRICS[c.metric].label : ""}`}
+              {kindLabel}
             </div>
             <h1 className="mt-1 text-[22px] font-bold leading-tight tracking-tight lg:text-[28px]">{c.title}</h1>
             <p className="mt-1.5 text-sm text-ink-2">
-              {periodText(v)} · <span className="font-semibold text-ink">{timeLeftText(v)}</span> · автор: {v.author}
+              {periodText(v)} · <span className="font-semibold text-ink">{timeLeftText(v)}</span> · {v.mine ? "ваш вызов" : `автор: ${v.author}`}
             </p>
           </div>
         </div>
@@ -106,10 +118,13 @@ async function ChallengeScreen({ searchParams }: { searchParams: PageProps<"/peo
               {c.details && <p className="mb-2 whitespace-pre-line text-sm">{c.details}</p>}
               <p className="text-sm text-ink-2">{rules}</p>
               {open && c.kind === "metric" && (
-                <p className="mt-2 text-xs text-ink-3">Цифры обновляются, когда часы присылают данные. Итоги подводятся на следующий день после конца, в полдень, чтобы все успели синхронизироваться.</p>
+                <p className="mt-2 text-xs text-ink-3">
+                  Цифры обновляются, когда приходят данные с часов. Итоги подводятся в полдень следующего дня после окончания, чтобы у всех успели синхронизироваться
+                  часы.
+                </p>
               )}
               {c.status === "finished" && (c.group_id || v.teams) && v.players.some((p) => p.won) && (
-                <p className="mt-2 text-xs text-ink-3">Победа появилась в ленте группы, там можно поздравить.</p>
+                <p className="mt-2 text-xs text-ink-3">Победа появилась в ленте группы: там можно поздравить победителя.</p>
               )}
             </Card>
             {v.others.length > 0 && (
@@ -119,7 +134,7 @@ async function ChallengeScreen({ searchParams }: { searchParams: PageProps<"/peo
                     <li key={p.user_id} className="flex items-center gap-2.5">
                       <Avatar id={p.user_id} name={p.name} avatar={p.avatar} size={30} badge={false} />
                       <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.is_me ? "Вы" : p.name}</span>
-                      <span className="text-xs text-ink-3">{p.status === "invited" ? "ещё не ответил(а)" : p.status === "declined" ? "отказался(ась)" : "вышел(ла)"}</span>
+                      <span className="text-xs text-ink-3">{p.status === "invited" ? "ждём ответа" : p.status === "declined" ? "отказ" : "вышли из вызова"}</span>
                     </li>
                   ))}
                 </ul>
@@ -134,32 +149,47 @@ async function ChallengeScreen({ searchParams }: { searchParams: PageProps<"/peo
         }
       >
         {sp.created === "1" && open && (
-          <Notice tone="ok">Вызов отправлен! Его увидят в разделе «Люди» (на значке появится точка). Когда кто-то примет, начнётся соревнование.</Notice>
+          <Notice tone="ok">Вызов отправлен! Его увидят в разделе «Люди»: там появится красная точка. Соревнование начнётся, как только кто-нибудь примет вызов.</Notice>
         )}
 
         {me.status === "invited" && open && !v.ended && (
           <Card title="Принять вызов?" eyebrow="Вас вызвали">
             <p className="mb-3 text-sm text-ink-2">
-              {c.kind === "metric" && c.metric
-                ? `Считаются данные ваших часов за эти дни. Участники увидят только ваш итог по показателю «${METRICS[c.metric].label}».`
-                : "Выполните задание и пришлите доказательство. Его посмотрят и засчитают остальные участники."}
+              {c.kind === "metric"
+                ? `Считаются данные ваших часов за эти дни. Участники увидят ${shownTo}.`
+                : "Выполните задание и пришлите фото или видео. Остальные участники посмотрят его и решат, засчитать ли."}
             </p>
             <RespondButtons id={c.id} />
           </Card>
         )}
 
         {v.teams ? (
-          <Card title={c.status === "finished" ? "Итоги" : "Счёт команд"}>
-            <TeamStandings v={v} members />
-          </Card>
-        ) : c.kind === "metric" ? (
-          <Card title={c.status === "finished" ? "Итоги" : "Таблица"}>
-            {v.players.length < 2 && open ? (
-              <p className="text-sm text-ink-2">Ждём, когда примут вызов{waiting.length ? `: ${waiting.map((p) => p.name).join(", ")}` : ""}.</p>
-            ) : (
-              <MetricStandings v={v} />
+          <>
+            <Card title={c.status === "finished" ? "Итоги" : "Счёт команд"}>
+              <TeamStandings v={v} members />
+            </Card>
+            {v.combo && v.players.length > 0 && (
+              <Card title="По показателям">
+                <ComboTable v={v} />
+              </Card>
             )}
-          </Card>
+          </>
+        ) : c.kind === "metric" ? (
+          <>
+            <Card title={c.status === "finished" ? "Итоги" : "Текущие результаты"}>
+              {v.players.length < 2 && open ? (
+                <p className="text-sm text-ink-2">Ждём, когда примут вызов{waiting.length ? `: ${waiting.map((p) => p.name).join(", ")}` : ""}.</p>
+              ) : (
+                <MetricStandings v={v} />
+              )}
+            </Card>
+            {v.combo && (v.players.length >= 2 || !open) && (
+              <Card title="По показателям">
+                <ComboTable v={v} />
+                <p className="mt-3 text-xs text-ink-3">{comboRule(c.mode)}</p>
+              </Card>
+            )}
+          </>
         ) : (
           <>
             {playing && open && (

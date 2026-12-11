@@ -5,7 +5,7 @@ import Link from "next/link";
 import clsx from "clsx";
 import { Search, Swords } from "lucide-react";
 import { buttonClass } from "@/components/button-class";
-import { Avatar, Flame, pointsWord } from "@/components/game";
+import { Avatar, pointsWord } from "@/components/game";
 import { plural } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/num";
 
@@ -41,7 +41,7 @@ export function PeopleList({ people, myPoints }: { people: DirectoryPerson[]; my
         </label>
       )}
       {shown.length === 0 ? (
-        <p className="py-4 text-center text-sm text-ink-2">Никого не нашлось по запросу «{q.trim()}».</p>
+        <p className="py-4 text-center text-sm text-ink-2">По запросу «{q.trim()}» никого не нашлось.</p>
       ) : (
         <ul className="-my-1 divide-y divide-line">
           {shown.map((p) => (
@@ -65,7 +65,7 @@ function PersonItem({ p, myPoints }: { p: DirectoryPerson; myPoints: number | nu
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="min-w-[3.5rem] truncate font-semibold">{p.name}</span>
-          <span className="shrink-0 rounded-full bg-xp/15 px-1.5 text-[11px] font-semibold text-xp">ур. {p.level}</span>
+          <span className="shrink-0 rounded-full bg-xp/15 px-1.5 text-[11px] font-semibold text-xp">уровень {p.level}</span>
           {p.groups && (
             <span aria-label="В ваших группах" className="shrink-0 text-xs">
               {p.groups}
@@ -73,11 +73,21 @@ function PersonItem({ p, myPoints }: { p: DirectoryPerson; myPoints: number | nu
           )}
         </div>
         <div className="text-xs text-ink-2">
-          <b className="tabular font-semibold text-ink">{fmt(p.points)}</b> {pointsWord(p.points)} · <Flame days={p.streak} active={p.streakToday} className="font-normal" />
+          <b className="tabular font-semibold text-ink">{fmt(p.points)}</b> {pointsWord(p.points)} за неделю
+          {p.streak > 0 && (
+            <span title="Дней подряд с выполненной нормой">
+              {" "}
+              · <span aria-hidden className={clsx(!p.streakToday && "opacity-60 grayscale")}>🔥</span> {p.streak} {plural(p.streak, ["день", "дня", "дней"])} подряд
+            </span>
+          )}
         </div>
         {(extras.length > 0 || (gap != null && gap !== 0)) && (
           <div className="truncate text-xs text-ink-3">
-            {gap != null && gap !== 0 && <span className={gap > 0 ? "text-ink-2" : "text-good-ink"}>{gap > 0 ? `впереди вас на ${fmt(gap)}` : `вы впереди на ${fmt(-gap)}`}</span>}
+            {gap != null && gap !== 0 && (
+              <span className={gap > 0 ? "text-ink-2" : "text-good-ink"}>
+                {gap > 0 ? `на ${fmt(gap)} ${pointsWord(gap)} больше, чем у вас` : `у вас на ${fmt(-gap)} ${pointsWord(-gap)} больше`}
+              </span>
+            )}
             {gap != null && gap !== 0 && extras.length > 0 && " · "}
             {extras.join(" · ")}
           </div>

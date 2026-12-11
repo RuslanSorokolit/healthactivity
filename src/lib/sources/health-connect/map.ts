@@ -185,6 +185,8 @@ export interface HcParsed {
   unknownTypes: string[];
   /** Records too old, in the future or unreadable. */
   skipped: number;
+  /** Water drunk (HydrationRecord), one entry per record. */
+  water: Array<{ date: string; ml: number; key: string; at: string }>;
 }
 
 /** Sleep stages: 1 awake, 2 sleeping, 3 out of bed, 4 light, 5 deep, 6 REM, 7 awake in bed. */
@@ -214,7 +216,7 @@ function stageOf(v: unknown): (typeof SLEEP_STAGE)[string] {
 
 const USED = new Set([
   "steps", "distance", "active_calories", "total_calories", "heart_rate", "resting_heart_rate",
-  "heart_rate_variability", "sleep", "exercise", "weight", "body_fat", "deleted", "vo2_max",
+  "heart_rate_variability", "sleep", "exercise", "weight", "body_fat", "deleted", "hydration", "vo2_max",
 ]);
 const ROOT_FIELDS = new Set(["timestamp", "app_version", "timezone", "device", "source"]);
 
@@ -376,10 +378,22 @@ export function parseHealthConnect(payload: unknown, timeZone: string, today: st
     push("hc_vo2max", r, at(r, "time", "zone_offset_seconds"), (w) => (v == null || v < 10 || v > 95 ? null : { v, t: w.iso }));
   }
 
+  // Water: litres per record (HydrationRecord), dated by its start.
+  const water: HcParsed["water"] = [];
+  for (const r of list("hydration")) {
+    const litres = num(r.liters) ?? num(r.litres) ?? num(r.volume_liters) ?? (num(r.volume_ml) != null ? num(r.volume_ml)! / 1000 : null);
+    const w = at(r, "start_time", "start_zone_offset_seconds") ?? at(r, "time", "zone_offset_seconds");
+    if (!w || !inRange(w.date) || litres == null || litres <= 0 || litres > 5) {
+      skipped += 1;
+      continue;
+    }
+    water.push({ date: w.date, ml: Math.round(litres * 1000), key: keyOf(r, w.iso), at: new Date(instantMs(r.start_time ?? r.time)!).toISOString() });
+  }
+
   const deletedIds = [...new Set(list("deleted").map((d) => str(d.id)).filter((v): v is string => Boolean(v)))];
   const unknownTypes = Object.keys(root).filter((k) => !USED.has(k) && !ROOT_FIELDS.has(k) && Array.isArray(root[k]) && (root[k] as unknown[]).length > 0);
 
-  return { records, heart: [...heart.values()], deletedIds, unknownTypes, skipped };
+  return { records, heart: [...heart.values()], deletedIds, unknownTypes, skipped, water };
 }
 
 /** Joins today's heart-rate range with what was stored for that day before. */

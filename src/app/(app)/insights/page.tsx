@@ -14,6 +14,7 @@ import { fmt } from "@/lib/utils/num";
 import { Card, PageHeader, PageSkeleton, Split } from "@/components/ui";
 import { AdviceFeedback } from "@/components/feedback";
 import { InsightActions } from "../plan/plan-client";
+import { litres } from "@/lib/water/rules";
 
 export const metadata: Metadata = { title: "Итоги" };
 
@@ -202,13 +203,14 @@ function NumbersGrid({ n }: { n: WeekNumbers }) {
     { label: "Пульс покоя", now: n.resting_hr.now != null ? `${n.resting_hr.now}` : "—", cur: n.resting_hr.now, prev: n.resting_hr.prev, better: "down" },
   ];
   if (n.alcohol) rows.push({ label: "Алкоголь, порций", now: String(n.alcohol.now).replace(".", ","), cur: n.alcohol.now, prev: n.alcohol.prev, better: "down" });
+  if (n.water?.now != null) rows.push({ label: "Вода в день", now: `${litres(n.water.now)} л`, cur: n.water.now, prev: n.water.prev, better: "up" });
   return (
     <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
       {rows
         .filter((r) => r.cur != null)
         .map((r) => {
           const diff = r.cur != null && r.prev != null ? r.cur - r.prev : null;
-          const flat = diff == null || Math.abs(diff) < (r.label === "Шаги" ? 300 : r.label === "Сон" ? 10 : 1);
+          const flat = diff == null || Math.abs(diff) < (r.label === "Шаги" ? 300 : r.label === "Сон" ? 10 : r.label === "Вода в день" ? 150 : 1);
           const good = !flat && ((diff! > 0 && r.better === "up") || (diff! < 0 && r.better === "down"));
           const Icon = flat ? Minus : diff! > 0 ? ArrowUpRight : ArrowDownRight;
           return (
@@ -218,7 +220,7 @@ function NumbersGrid({ n }: { n: WeekNumbers }) {
               {r.prev != null && (
                 <p className={`mt-0.5 inline-flex items-center gap-0.5 text-xs ${flat ? "text-ink-3" : good ? "text-good-ink" : "text-warning"}`}>
                   <Icon aria-hidden className="size-3.5" />
-                  было {r.label === "Сон" ? formatMinutes(r.prev) : r.label === "Шаги" ? fmt(r.prev) : String(r.prev).replace(".", ",")}
+                  было {r.label === "Сон" ? formatMinutes(r.prev) : r.label === "Шаги" ? fmt(r.prev) : r.label === "Вода в день" ? `${litres(r.prev)} л` : String(r.prev).replace(".", ",")}
                 </p>
               )}
             </div>

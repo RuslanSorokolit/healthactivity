@@ -13,12 +13,18 @@ import { GarminApiError, GarminAuthError, GarminClient } from "@/lib/sources/gar
 import { runUserSync } from "@/lib/sync/run";
 import { hashIngestKey, newIngestKey } from "@/lib/sources/apple/key";
 import { AI_MODELS, AI_TASKS, isAiModel, type AiSettings, type AiTask } from "@/lib/ai/models";
-import { isIsoDate, isValidTimeZone } from "@/lib/utils/dates";
+import { isIsoDate, isValidTimeZone, localDate } from "@/lib/utils/dates";
+import { saveWeightAndTarget } from "@/lib/profile/save";
 import { AVATAR_CHOICES } from "@/lib/game/labels";
+import { PLAN_GOALS } from "@/lib/plan/types";
+import { ACTIVITY_LEVELS, DEVICES, TRAINING_FREQS } from "@/lib/profile/about";
 import type { FormState } from "./auth";
 
 const optNum = (min: number, max: number) =>
   z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number().min(min).max(max).nullable());
+
+const optKg = (msg: string) =>
+  z.preprocess((v) => (v === "" || v == null ? null : Number(String(v).replace(",", "."))), z.number({ message: msg }).min(30, msg).max(300, msg).nullable()).optional();
 
 const ProfileSchema = z.object({
   display_name: z.string().trim().min(1).max(60),
@@ -27,14 +33,25 @@ const ProfileSchema = z.object({
   birth_year: optNum(1920, new Date().getFullYear() - 10),
   height_cm: optNum(100, 250),
   sync_hour: z.coerce.number().int().min(4).max(11),
+  goal: z.preprocess((v) => (v === "" ? null : v), z.enum(PLAN_GOALS).nullable()).optional(),
+  activity_level: z.preprocess((v) => (v === "" ? null : v), z.enum(ACTIVITY_LEVELS).nullable()).optional(),
+  training_freq: z.preprocess((v) => (v === "" ? null : v), z.enum(TRAINING_FREQS).nullable()).optional(),
+  device: z.preprocess((v) => (v === "" ? null : v), z.enum(DEVICES).nullable()).optional(),
+  weight_kg: optKg("Вес: от 30 до 300 кг"),
+  target_weight_kg: optKg("Целевой вес: от 30 до 300 кг"),
 });
 
 export async function updateProfile(_prev: FormState, formData: FormData): Promise<FormState> {
   const { supabase, userId } = await requireUser();
   const parsed = ProfileSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Проверьте поля." };
-  const { error } = await supabase.from("profiles").update(parsed.data).eq("id", userId);
+  const { weight_kg, target_weight_kg, ...fields } = parsed.data;
+  const { error } = await supabase.from("profiles").update(fields).eq("id", userId);
   if (error) return { error: error.message };
+  // Only when the form showed the weight fields.
+  if (formData.has("weight_kg")) {
+    await saveWeightAndTarget(supabase, userId, localDate(fields.timezone), { weight_kg: weight_kg ?? null, target_weight_kg: target_weight_kg ?? null, clearTarget: true });
+  }
   revalidatePath("/", "layout");
   return { ok: "Профиль сохранён." };
 }

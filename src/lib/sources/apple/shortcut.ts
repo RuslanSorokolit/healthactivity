@@ -43,11 +43,12 @@ export const SHORTCUT_GET_URL = SHORTCUT_ICLOUD_URL || SHORTCUT_INSTALL_URL;
 /** Days older than this are ignored. */
 const KEEP_DAYS = 120;
 
-export type ShortcutSection = "steps" | "energy" | "exercise" | "distance" | "rhr" | "hrv" | "sleep" | "weight" | "cycle" | "vo2";
+export type ShortcutSection = "steps" | "energy" | "exercise" | "distance" | "rhr" | "hrv" | "sleep" | "weight" | "cycle" | "water" | "vo2";
 
 /** Header word (any language, any case) → section. Order matters: the first match wins. */
 const SECTION_WORDS: Array<[RegExp, ShortcutSection]> = [
   [/menstr|cycle|цикл|месяч|менстр|місяч/, "cycle"],
+  [/water|hydrat|вода|воды|води|жидк|рідин/, "water"],
   // Apple Watch «Cardio Fitness» (VO2max), optional.
   [/vo2|кардио|cardio|мпк/, "vo2"],
   [/sleep|сон|сна/, "sleep"],
@@ -186,7 +187,7 @@ interface RawSection {
   units: Unit[];
 }
 
-export type Unit = "kg" | "lb" | "st" | "g" | "km" | "mi" | "m" | "ft" | "yd" | "kcal" | "kj";
+export type Unit = "kg" | "lb" | "st" | "g" | "km" | "mi" | "m" | "ft" | "yd" | "kcal" | "kj" | "ml" | "l" | "floz" | "cup";
 
 const UNIT_WORDS: Array<[RegExp, Unit]> = [
   [/^(kg|кг|kilo|kilos|kilogram[a-zа-яёіїєґ]*|килограм[a-zа-яёіїєґ]*|кілограм[a-zа-яёіїєґ]*)$/, "kg"],
@@ -200,6 +201,10 @@ const UNIT_WORDS: Array<[RegExp, Unit]> = [
   [/^(yd|yds|yard[a-zа-яёіїєґ]*|ярд[a-zа-яёіїєґ]*)$/, "yd"],
   [/^(kcal|cal|ккал|кал|kilocal[a-zа-яёіїєґ]*|килокал[a-zа-яёіїєґ]*|кілокал[a-zа-яёіїєґ]*)$/, "kcal"],
   [/^(kj|кдж|kilojoule[a-zа-яёіїєґ]*|килоджоул[a-zа-яёіїєґ]*|кілоджоул[a-zа-яёіїєґ]*)$/, "kj"],
+  [/^(ml|мл|millilit[a-zа-яёіїєґ]*|миллилитр[a-zа-яёіїєґ]*|мілілітр[a-zа-яёіїєґ]*)$/, "ml"],
+  [/^(l|л|lit(er|re)s?|литр[a-zа-яёіїєґ]*|літр[a-zа-яёіїєґ]*)$/, "l"],
+  [/^(fl ?oz|fl_oz_us|fluid ?ounces?|унц[a-zа-яёіїєґ]*)$/, "floz"],
+  [/^(cups?|cup_us|чаш[a-zа-яёіїєґ]*)$/, "cup"],
 ];
 
 /** "kg", "lb", "Kilometers", «ккал»… → a unit; anything else → null. */
@@ -226,11 +231,13 @@ const MAX_VALUE: Record<ShortcutSection, number> = {
   sleep: 10,
   weight: 400,
   cycle: 5,
+  water: 10_000,
   vo2: 95,
 };
 
 const METRES: Partial<Record<Unit, number>> = { m: 1, km: 1000, mi: 1609.344, ft: 0.3048, yd: 0.9144 };
 const KILOS: Partial<Record<Unit, number>> = { kg: 1, lb: 0.45359237, st: 6.35029318, g: 0.001 };
+const WATER_ML: Partial<Record<Unit, number>> = { ml: 1, l: 1000, floz: 29.5735, cup: 236.588 };
 
 /** Accepts the plain text, or JSON whose string fields hold sections (key = section name). */
 export function shortcutText(body: string): string {
@@ -314,6 +321,8 @@ export interface ShortcutResult {
   unknownStages: string[];
   /** Menstrual flow by day (optional #cycle section; private). */
   cycle: AppleCycleDay[];
+  /** Water drunk by day, ml (optional #water section). */
+  water: Array<{ date: string; ml: number }>;
 }
 
 interface Pair {
@@ -606,7 +615,24 @@ export function parseShortcut(body: string, timeZone: string, today: string): Sh
     counts.cycle = cycle.length;
   }
 
+  // Water: start dates, then amounts (ml unless the phone printed another unit).
+  let water: Array<{ date: string; ml: number }> = [];
+  const waterSec = sections.get("water");
+  if (waterSec) {
+    const toMl = WATER_ML[unitOfSection(waterSec) ?? "ml"] ?? 1;
+    const totals = new Map<string, number>();
+    for (const p of pairsOf(waterSec, problems, "water")) {
+      const ml = p.value * toMl;
+      if (!ok(p.stamp.date) || ml <= 0 || ml > 5000) continue;
+      totals.set(p.stamp.date, (totals.get(p.stamp.date) ?? 0) + ml);
+    }
+    const dates = [...totals.keys()].sort();
+    // The oldest day may be cut by the window (it was sent complete earlier).
+    water = (dates.length >= 2 ? dates.slice(1) : dates).map((date) => ({ date, ml: Math.round(Math.min(MAX_VALUE.water, totals.get(date)!)) }));
+    counts.water = water.length;
+  }
+
   if (!sections.size) problems.push("no_sections");
   const dates = [...batch.daily.map((d) => d.date), ...batch.sleep.map((s) => s.date), ...batch.body.map((b) => b.date)].sort();
-  return { batch, from: dates[0] ?? null, to: dates.at(-1) ?? null, counts, problems: [...new Set(problems)], unknownStages: [...unknownWords], cycle };
+  return { batch, from: dates[0] ?? null, to: dates.at(-1) ?? null, counts, problems: [...new Set(problems)], unknownStages: [...unknownWords], cycle, water };
 }

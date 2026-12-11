@@ -9,6 +9,7 @@ import { loadActivities, loadDays, loadWeights, dailyWeights } from "../data/day
 import { scoreDays, scoreRow } from "../metrics/scores";
 import { addDays, formatTimeIn, localDate, localHour } from "../utils/dates";
 import { buildSnapshot } from "../ai/snapshot";
+import { healthForPrompt, healthOf } from "../profile/about";
 import { generateDailyRecommendation } from "../ai/recommendation";
 import { describeAiError, hasAiKey } from "../ai/client";
 import type { AiSettings } from "../ai/models";
@@ -20,6 +21,7 @@ import { brainForPrompt, loadBrain } from "../brain/context";
 import { loadAdviceContext } from "../learning/context";
 import { maybeRunWeekly } from "../learning/weekly";
 import { loadCycleShift } from "../cycle/server";
+import { waterSnapshot } from "../water/server";
 import { notifyEvening } from "../push/notify";
 import { notifyChallengeReminders } from "../challenges/remind-server";
 import { sendPush } from "../push/server";
@@ -46,6 +48,14 @@ export interface Profile {
   avatar?: string | null;
   share?: unknown;
   created_at?: string;
+  /** From the questionnaire («Анкета»); see lib/profile/about.ts. */
+  goal?: string | null;
+  activity_level?: string | null;
+  training_freq?: string | null;
+  device?: string | null;
+  /** Private notes for advice; read with healthOf(). */
+  health?: unknown;
+  onboarded_at?: string | null;
 }
 
 export interface SyncOutcome {
@@ -426,6 +436,12 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
       return null;
     });
 
+  // Water and other drinks (never blocks the advice).
+  const water = await waterSnapshot(db, userId, profile, today).catch((err) => {
+    console.error("[advice] water context failed", err);
+    return null;
+  });
+
   const yContent = yRecRes.data?.content as { tasks?: Array<{ id: string; title: string }> } | undefined;
   const yState = (yRecRes.data?.task_state ?? {}) as Record<string, boolean>;
 
@@ -435,6 +451,10 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
       birth_year: profile.birth_year,
       height_cm: profile.height_cm != null ? Number(profile.height_cm) : null,
       timezone: profile.timezone,
+      goal: profile.goal ?? null,
+      activity_level: profile.activity_level ?? null,
+      training_freq: profile.training_freq ?? null,
+      health: healthForPrompt(healthOf(profile.health)),
     },
     today,
     localTime: formatTimeIn(profile.timezone, new Date()),
@@ -460,6 +480,7 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
     alcohol,
     cycle: advice.cycle,
     body_age: bodyAge,
+    water,
   });
 
   const { content, model } = await generateDailyRecommendation({

@@ -7,7 +7,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { addDays, nowMs } from "@/lib/utils/dates";
-import { METRICS, METRIC_KEYS, autoTitle, defaultTarget, hasEnded, isMetric, periodWord } from "@/lib/challenges/rules";
+import { METRICS, METRIC_KEYS, autoTitle, comboTitle, defaultTarget, hasEnded, isMetric, periodWord, type Metric, type MetricGoal } from "@/lib/challenges/rules";
 import { PROOF_BUCKET, loadChallenges, recountProof, settleOne } from "@/lib/challenges/server";
 import { notifyInvited, notifyProof, notifyResponse, notifyVerdict } from "@/lib/push/notify";
 import type { FormState } from "./auth";
@@ -20,6 +20,8 @@ const PERIODS = [1, 3, 7, 14, 30] as const;
 const CreateSchema = z.object({
   kind: z.enum(["metric", "custom"]),
   metric: z.enum(METRIC_KEYS as [string, ...string[]]).optional(),
+  /** Several measures at once: "steps,workouts,sleep7" (targets come as target_<metric>). */
+  metrics: z.string().max(200).optional(),
   mode: z.enum(["most", "target"]).catch("most"),
   target: z.preprocess((v) => (v === "" || v == null ? null : Number(String(v).replace(/\s/g, "").replace(",", "."))), z.number().positive().max(10_000_000).nullable()),
   title: z.string().trim().max(80).optional(),
@@ -38,6 +40,11 @@ const CreateSchema = z.object({
   team_a_emoji: z.string().trim().max(8).optional(),
   team_b_emoji: z.string().trim().max(8).optional(),
 });
+
+const toNumber = (v: FormDataEntryValue | null) => {
+  const n = Number(String(v ?? "").replace(/\s/g, "").replace(",", "."));
+  return Number.isFinite(n) && n > 0 && n <= 10_000_000 ? n : null;
+};
 
 const ids = (raw: string | undefined, userId: string) => [...new Set((raw ?? "").split(",").map((s) => s.trim()).filter((s) => UUID.test(s) && s !== userId))];
 
@@ -101,19 +108,42 @@ export async function createChallenge(_prev: FormState, formData: FormData): Pro
 
   let row: Record<string, unknown>;
   if (f.kind === "metric") {
-    if (!isMetric(f.metric)) return { error: "Выберите, в чём соревнуемся." };
+    // The measures in the order of the list; one is a classic challenge, several a «многоборье».
+    const picked = new Set((f.metrics ?? f.metric ?? "").split(",").map((m) => m.trim()));
+    const metrics: Metric[] = METRIC_KEYS.filter((m) => picked.has(m));
+    if (!metrics.length || !isMetric(metrics[0])) return { error: "Выберите, в чём соревнуетесь." };
     const mode = teams ? "most" : f.mode;
-    const target = mode === "target" ? (f.target ?? defaultTarget(f.metric, f.days)) : null;
-    row = {
-      kind: "metric",
-      metric: f.metric,
-      mode,
-      target,
-      title: f.title || (teams ? `${teams[0].name} vs ${teams[1].name}: ${METRICS[f.metric].label.toLowerCase()} ${periodWord(f.days)}`.slice(0, 80) : autoTitle(f.metric, mode, target, f.days)),
-      details: f.details || null,
-      // Only team challenges carry the column, so ordinary ones work before the migration.
-      ...(teams ? { teams } : {}),
-    };
+    const label = (m: Metric) => METRICS[m].label.toLowerCase();
+    if (metrics.length === 1) {
+      const metric = metrics[0];
+      const target = mode === "target" ? (f.target ?? toNumber(formData.get(`target_${metric}`)) ?? defaultTarget(metric, f.days)) : null;
+      row = {
+        kind: "metric",
+        metric,
+        mode,
+        target,
+        title: f.title || (teams ? `${teams[0].name} vs ${teams[1].name}: ${label(metric)} ${periodWord(f.days)}`.slice(0, 80) : autoTitle(metric, mode, target, f.days)),
+        details: f.details || null,
+        // Only team challenges carry the column, so ordinary ones work before the migration.
+        ...(teams ? { teams } : {}),
+      };
+    } else {
+      // "Reach the goals": every measure has its own goal; the challenge's target is 100% of all of them.
+      const goals: MetricGoal[] = metrics.map((m) => ({
+        metric: m,
+        target: mode === "target" ? (toNumber(formData.get(`target_${m}`)) ?? defaultTarget(m, f.days)) : null,
+      }));
+      row = {
+        kind: "metric",
+        metric: metrics[0],
+        metrics: goals,
+        mode,
+        target: mode === "target" ? 100 : null,
+        title: f.title || (teams ? `${teams[0].name} vs ${teams[1].name}: многоборье ${periodWord(f.days)}`.slice(0, 80) : comboTitle(metrics, mode, f.days)),
+        details: f.details || null,
+        ...(teams ? { teams } : {}),
+      };
+    }
   } else {
     if (!f.title) return { error: "Напишите, что нужно сделать." };
     row = { kind: "custom", mode: "most", title: f.title, details: f.details || null, proof: f.proof };
@@ -124,6 +154,7 @@ export async function createChallenge(_prev: FormState, formData: FormData): Pro
     .insert({ ...row, created_by: userId, group_id: groupId, start_date: start, end_date: end, timezone: profile.timezone, status: "pending" })
     .select("id")
     .single();
+  if (error?.message.includes("metrics")) return { error: "Вызовы с несколькими показателями ещё включаются. Попробуйте через пару минут или выберите один показатель." };
   if (error || !created) return { error: error?.message ?? "Не удалось создать вызов." };
   const now = new Date().toISOString();
   const { error: pErr } = await admin.from("challenge_participants").insert([

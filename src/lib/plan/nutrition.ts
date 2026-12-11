@@ -5,6 +5,7 @@
  */
 import { clamp, round } from "../utils/num";
 import type { NutritionTargets, PlanGoal } from "./types";
+import { ACTIVITY_FACTOR, type ActivityLevel } from "../profile/about";
 
 export const KCAL_PER_KG = 7700;
 /** Never plan below these, whatever the maths says. */
@@ -24,6 +25,8 @@ export interface EnergyInput {
   /** An estimate the app learned from food log and weight trend; wins over everything else. */
   adaptive_tdee?: number | null;
   avg_steps?: number | null;
+  /** Everyday movement from the questionnaire; used only when there are no step data. */
+  activity_level?: ActivityLevel | null;
   sessions_per_week: number;
   session_min: number;
 }
@@ -33,8 +36,8 @@ export function bmrOf(sex: "male" | "female", weightKg: number, heightCm: number
 }
 
 /** Activity factor from everyday movement, before planned training. */
-export function lifestyleFactor(avgSteps: number | null | undefined): number {
-  if (avgSteps == null) return 1.35;
+export function lifestyleFactor(avgSteps: number | null | undefined, activityLevel?: ActivityLevel | null): number {
+  if (avgSteps == null) return activityLevel ? ACTIVITY_FACTOR[activityLevel] : 1.35;
   if (avgSteps < 5000) return 1.3;
   if (avgSteps < 7500) return 1.4;
   if (avgSteps < 10000) return 1.5;
@@ -75,7 +78,7 @@ export function computeTargets(input: EnergyInput): NutritionTargets {
   } else {
     // About 6 kcal a minute for a mixed session, spread over the week.
     const training = (input.sessions_per_week * input.session_min * 6) / 7;
-    tdee = bmr * lifestyleFactor(input.avg_steps) + training;
+    tdee = bmr * lifestyleFactor(input.avg_steps, input.activity_level) + training;
     method = "formula";
   }
   tdee = round10(tdee);

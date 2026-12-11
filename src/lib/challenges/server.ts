@@ -4,21 +4,27 @@ import { localDate } from "../utils/dates";
 import { notifyNoAnswer, notifyResults } from "../push/notify";
 import { updateGame } from "../game/engine";
 import {
+  challengeValues,
   everyoneDone,
+  goalsOf,
+  isCombo,
+  parseGoals,
+  totalsOf,
   hasEnded,
   metricStandings,
   settleDue,
   teamScores,
-  totalOf,
   voteOutcome,
   type ChallengeStatus,
   type Metric,
+  type MetricGoal,
   type Mode,
   type ParticipantStatus,
   type PointsDay,
   type ProofKind,
   type ProofStatus,
   type TeamDef,
+  type Totals,
 } from "./rules";
 
 export const PROOF_BUCKET = "proofs";
@@ -28,8 +34,12 @@ export interface ChallengeRow {
   created_by: string;
   group_id: string | null;
   kind: "metric" | "custom";
+  /** The first measure (several measures: see `metrics`). */
   metric: Metric | null;
+  /** Two or more measures at once («многоборье»), else null. */
+  metrics: MetricGoal[] | null;
   mode: Mode;
+  /** One measure: its goal. Several measures in "target" mode: 100 (every goal reached). */
   target: number | null;
   title: string;
   details: string | null;
@@ -38,7 +48,13 @@ export interface ChallengeRow {
   end_date: string;
   timezone: string;
   status: ChallengeStatus;
-  result: { winners?: string[]; reason?: string; winning_team?: 1 | 2 | null };
+  result: {
+    winners?: string[];
+    reason?: string;
+    winning_team?: 1 | 2 | null;
+    /** Several measures: each player's final totals by measure. */
+    totals?: Record<string, Totals>;
+  };
   /** Two teams (team challenges), else null. */
   teams: TeamDef[] | null;
   created_at: string;
@@ -84,6 +100,7 @@ function normalize(c: Record<string, unknown>): ChallengeRow {
     target: num(c.target),
     result: (c.result as ChallengeRow["result"]) ?? {},
     teams: Array.isArray(c.teams) && c.teams.length === 2 ? (c.teams as TeamDef[]) : null,
+    metrics: parseGoals(c.metrics),
   };
 }
 
@@ -129,13 +146,14 @@ export async function loadChallenges(db: SupabaseClient, userId: string, opts: {
 }
 
 /**
- * Totals of a standard challenge so far, for the people who accepted it. Reads other
- * people's daily points, so it needs the admin client: call it only for a challenge the
- * signed-in person is in.
+ * Totals of a standard challenge so far, by measure, for the people who accepted it. Reads
+ * other people's daily points, so it needs the admin client: call it only for a challenge
+ * the signed-in person is in.
  */
-export async function metricValues(admin: SupabaseClient, c: ChallengeRow, userIds: string[]): Promise<Map<string, number>> {
-  const values = new Map<string, number>(userIds.map((id) => [id, 0]));
-  if (!c.metric || !userIds.length) return values;
+export async function metricTotals(admin: SupabaseClient, c: ChallengeRow, userIds: string[]): Promise<Map<string, Totals>> {
+  const metrics = goalsOf(c).map((g) => g.metric);
+  const totals = new Map<string, Totals>(userIds.map((id) => [id, {}]));
+  if (!metrics.length || !userIds.length) return totals;
   const { data } = await admin
     .from("daily_points")
     .select("user_id, date, points, goal, facts")
@@ -148,8 +166,13 @@ export async function metricValues(admin: SupabaseClient, c: ChallengeRow, userI
     list.push({ date: r.date as string, points: Number(r.points), goal: Number(r.goal), facts: r.facts as PointsDay["facts"] });
     byUser.set(r.user_id as string, list);
   }
-  for (const id of userIds) values.set(id, totalOf(c.metric, byUser.get(id) ?? [], c.start_date, c.end_date));
-  return values;
+  for (const id of userIds) totals.set(id, totalsOf(metrics, byUser.get(id) ?? [], c.start_date, c.end_date));
+  return totals;
+}
+
+/** The number that ranks each player so far: the total, or the combined score of several measures. */
+export async function metricValues(admin: SupabaseClient, c: ChallengeRow, userIds: string[]): Promise<Map<string, number>> {
+  return challengeValues(c, await metricTotals(admin, c, userIds)).values;
 }
 
 /** Recounts one proof from its votes and saves the outcome. */
@@ -188,7 +211,11 @@ export async function settleOne(admin: SupabaseClient, c: Challenge, nowMs: numb
   const players = c.participants.filter((p) => p.status === "accepted");
   const due = settleDue(c.end_date, c.timezone, nowMs);
   let values = new Map<string, number>();
-  if (c.kind === "metric") values = await metricValues(admin, c, players.map((p) => p.user_id));
+  let totals = new Map<string, Totals>();
+  if (c.kind === "metric") {
+    totals = await metricTotals(admin, c, players.map((p) => p.user_id));
+    values = challengeValues(c, totals).values;
+  }
   const done = everyoneDone(
     c.kind,
     c.mode,
@@ -232,7 +259,12 @@ export async function settleOne(admin: SupabaseClient, c: Challenge, nowMs: numb
     .update({
       status: "finished",
       finished_at: now,
-      result: { winners: standings.filter((s) => s.won).map((s) => s.user_id), ...(c.teams ? { winning_team: winningTeam } : {}) },
+      result: {
+        winners: standings.filter((s) => s.won).map((s) => s.user_id),
+        ...(c.teams ? { winning_team: winningTeam } : {}),
+        // Several measures: keep each player's totals, so the final table can show them.
+        ...(isCombo(c) ? { totals: Object.fromEntries(totals) } : {}),
+      },
     })
     .eq("id", c.id)
     .eq("status", "active")
@@ -269,6 +301,7 @@ export async function settleOne(admin: SupabaseClient, c: Challenge, nowMs: numb
           title: c.title,
           kind: c.kind,
           metric: c.metric,
+          ...(c.metrics ? { metrics: c.metrics.map((g) => g.metric) } : {}),
           players: players.length,
           winners: winners.length,
           ...(c.teams && winningTeam ? { team: c.teams[winningTeam - 1].name, team_emoji: c.teams[winningTeam - 1].emoji } : {}),

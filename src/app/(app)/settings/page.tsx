@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { hasAiKey } from "@/lib/ai/client";
@@ -8,9 +8,10 @@ import { AI_MODELS, AI_TASKS, dailyBudget, modelFor, type AiTask } from "@/lib/a
 import { formatDayRu, formatTimeIn, nowMs } from "@/lib/utils/dates";
 import { signOut } from "@/app/actions/auth";
 import { Card, Notice, PageHeader, PageSkeleton } from "@/components/ui";
-import { SubmitButton, buttonClass } from "@/components/submit-button";
+import { SubmitButton } from "@/components/submit-button";
+import { buttonClass } from "@/components/button-class";
 import { AutoRefresh } from "../today-client";
-import { AiForm, DisconnectGarmin, GameSettingsForm, GarminForm, InviteForm, ProfileForm, RevokeInvite } from "./settings-client";
+import { AiForm, DisconnectGarmin, GameSettingsForm, GarminForm, HealthForm, InviteForm, ProfileForm, RevokeInvite } from "./settings-client";
 import { shareOf } from "@/lib/game/engine";
 import { Bubbles, GAME_GRADIENT } from "@/components/game";
 import { AppleCard, type ApplePush } from "./apple-card";
@@ -21,6 +22,8 @@ import { AndroidCard, type AndroidPush } from "./android-card";
 import { AvatarPhotoPicker } from "@/components/photo-picker";
 import { isPhotoAvatar } from "@/lib/photos";
 import { latestStoredAvatar } from "@/lib/photos-server";
+import { COMMON_TZ } from "@/lib/profile/timezones";
+import { DEVICE_ANCHOR, DEVICE_LABELS, healthOf, isDevice } from "@/lib/profile/about";
 
 export const metadata: Metadata = { title: "Настройки" };
 // Connecting Garmin starts a 90-day backfill in the background.
@@ -36,12 +39,6 @@ export default function SettingsPage({ searchParams }: PageProps<"/settings">) {
     </>
   );
 }
-
-const COMMON_TZ = [
-  "Asia/Kuala_Lumpur", "Asia/Singapore", "Asia/Bangkok", "Asia/Jakarta", "Asia/Dubai", "Asia/Tbilisi",
-  "Asia/Almaty", "Asia/Tokyo", "Europe/Moscow", "Europe/Kyiv", "Europe/Minsk", "Europe/Istanbul",
-  "Europe/Berlin", "Europe/London", "America/New_York", "America/Los_Angeles", "UTC",
-];
 
 const SYNC_STATUS: Record<string, string> = {
   running: "идёт",
@@ -68,7 +65,15 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
     supabase.from("source_connections").select("status, last_success_at, last_error").eq("user_id", userId).eq("source", "health_connect").maybeSingle(),
     supabase.from("sync_runs").select("stats").eq("user_id", userId).eq("source", "health_connect").eq("trigger", "push").order("started_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
-  const { data: cycleRow } = profile.sex !== "male" ? await supabase.from("cycle_settings").select("enabled").eq("user_id", userId).maybeSingle() : { data: null };
+  const [weightRes, targetRes, { data: cycleRow }] = await Promise.all([
+    supabase.from("body_measurements").select("weight_kg").eq("user_id", userId).not("weight_kg", "is", null).order("measured_at", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("goals").select("target_value").eq("user_id", userId).eq("kind", "weight").eq("active", true).maybeSingle(),
+    profile.sex !== "male" ? supabase.from("cycle_settings").select("enabled").eq("user_id", userId).maybeSingle() : Promise.resolve({ data: null }),
+  ]);
+  const weight = {
+    now: weightRes.data?.weight_kg != null ? Number(weightRes.data.weight_kg) : null,
+    target: targetRes.data ? Number(targetRes.data.target_value) : null,
+  };
   // Women's accounts track the cycle by default (until turned off).
   const cycleOn = cycleRow ? Boolean(cycleRow.enabled) : profile.sex === "female";
   const [pushKey, pushDevices] = await Promise.all([
@@ -111,6 +116,110 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
   const timezones = COMMON_TZ.includes(profile.timezone) ? COMMON_TZ : [profile.timezone, ...COMMON_TZ];
   const stats = (run?.stats ?? {}) as { days?: number; nights?: number; activities?: number; warnings?: string[] };
 
+  const garminCard = (
+        <Card title="Garmin" className="scroll-mt-4">
+          <div id="garmin" />
+          {connected ? (
+            <div className="mb-4 space-y-1 text-sm">
+              <p>
+                Статус:{" "}
+                <span className="font-medium">
+                  {conn!.status === "active" ? "подключено" : conn!.status === "expired" ? "ключ не действует" : "ошибка"}
+                </span>
+              </p>
+              {conn!.last_success_at && <p className="text-ink-2">Последняя загрузка: {formatDayRu(conn!.last_success_at.slice(0, 10))}, {formatTimeIn(profile.timezone, conn!.last_success_at)}</p>}
+              {conn!.key_expires_on && <p className="text-ink-2">Ключ действует до {formatDayRu(conn!.key_expires_on, { year: true })}</p>}
+              {run && (
+                <p className="text-ink-2">
+                  Синхронизация {formatTimeIn(profile.timezone, run.started_at)}: {SYNC_STATUS[run.status] ?? run.status}
+                  {run.status !== "running" && stats.days != null && <> · дней {stats.days}, ночей {stats.nights ?? 0}, тренировок {stats.activities ?? 0}</>}
+                </p>
+              )}
+              {syncing && <Notice tone="info">Загружаю историю… Страница обновится сама.</Notice>}
+              {conn!.last_error && !syncing && <Notice tone={conn!.status === "active" ? "warn" : "error"}>{conn!.last_error}</Notice>}
+            </div>
+          ) : appleConnected || androidConnected ? (
+            <p className="mb-3 text-sm text-ink-2">Если у вас ещё и часы Garmin, их можно подключить здесь же.</p>
+          ) : (
+            <div className="mb-4 space-y-2 text-sm">
+              <p>Как получить ключ (нужно один раз):</p>
+              <ol className="list-decimal space-y-1 pl-5">
+                <li>
+                  Откройте{" "}
+                  <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noreferrer" className="font-medium text-accent-ink underline">
+                    страницу ключей Garmin Connect
+                  </a>{" "}
+                  и войдите в свой аккаунт Garmin.
+                </li>
+                <li>Создайте новый ключ и выберите самый долгий срок (1 год).</li>
+                <li>Скопируйте ключ: Garmin показывает его только один раз.</li>
+                <li>Вставьте его в поле ниже и нажмите «Подключить Garmin».</li>
+              </ol>
+              <p className="text-ink-2">Ключ хранится зашифрованным, его видит только сервер приложения. После подключения загрузится история за 90 дней.</p>
+            </div>
+          )}
+          {(appleConnected || androidConnected) && !connected ? (
+            <details className="text-sm">
+              <summary className="cursor-pointer font-medium text-accent-ink">Подключить Garmin</summary>
+              <ol className="mb-3 mt-2 list-decimal space-y-1 pl-5">
+                <li>
+                  Откройте{" "}
+                  <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noreferrer" className="font-medium text-accent-ink underline">
+                    страницу ключей Garmin Connect
+                  </a>
+                  , создайте ключ на 1 год и скопируйте его.
+                </li>
+                <li>Вставьте ключ в поле ниже и нажмите «Подключить Garmin».</li>
+              </ol>
+              <GarminForm connected={false} />
+            </details>
+          ) : (
+            <GarminForm connected={connected} />
+          )}
+          {connected && (
+            <div className="mt-4 border-t border-line pt-4">
+              <DisconnectGarmin />
+            </div>
+          )}
+        </Card>
+  );
+  const appleCard = (
+    <AppleCard
+      userId={userId}
+      timezone={profile.timezone}
+      conn={apple}
+      lastPush={appleConnected || (!connected && !androidConnected) ? ((pushRes.data?.stats as ApplePush | null) ?? null) : null}
+    />
+  );
+  // Welcome after sign-up: the next step depends on the watch named in the questionnaire.
+  const device = isDevice(profile.device) ? profile.device : null;
+  const anchor = device ? DEVICE_ANCHOR[device] : null;
+  const welcomeText =
+    device && anchor
+      ? `Остался один шаг: подключите ${DEVICE_LABELS[device].title} — пошаговая инструкция в карточке ниже. А ещё добавьте своё фото, чтобы друзья видели вас в рейтинге.`
+      : device === "other"
+        ? "Остался один шаг: подключите часы. Если они пишут данные в «Здоровье» на iPhone, подойдёт карточка Apple Watch, если в Health Connect на Android — карточка «Android-часы». А ещё добавьте своё фото."
+        : device === "none"
+          ? "Без часов тоже можно: фотографируйте еду, отмечайте вес и самочувствие. Часы можно подключить здесь в любой момент. А ещё добавьте своё фото, чтобы друзья видели вас в рейтинге."
+          : "Остался один шаг: подключите часы ниже. Подойдут Apple Watch (есть бесплатный способ), Garmin или часы на Android. А ещё добавьте своё фото, чтобы друзья видели вас в рейтинге.";
+  const allLinks = [
+    { key: "apple", href: "#apple", label: "У меня Apple Watch" },
+    { key: "garmin", href: "#garmin", label: "У меня Garmin" },
+    { key: "android", href: "#android", label: "У меня часы на Android" },
+  ];
+  const welcomeLinks = [
+    ...(!profile.onboarded_at ? [{ href: "/settings/about?welcome=1", label: "📝 Анкета о себе" }] : []),
+    ...(anchor ? allLinks.filter((l) => l.key === anchor).map((l) => ({ ...l, label: `Подключить ${DEVICE_LABELS[device!].title}` })) : device === "none" ? [] : allLinks),
+    { href: "#photo", label: "📸 Моё фото" },
+  ];
+  // Connected watches first, then the one the person named in the questionnaire, then the rest.
+  const rank = (key: string, on: boolean) => (on ? 0 : key === profile.device ? 1 : 2);
+  const deviceCards = [
+    { key: "apple", on: appleConnected, el: appleCard },
+    { key: "garmin", on: connected, el: garminCard },
+    { key: "android", on: androidConnected, el: androidCard },
+  ].sort((a, b) => rank(a.key, a.on) - rank(b.key, b.on));
+
   return (
     // Laptops: cards flow into two balanced columns.
     <div className="space-y-4 lg:columns-2 lg:gap-5 lg:space-y-0 lg:[&>*]:mb-5 [&>*]:break-inside-avoid">
@@ -125,104 +234,50 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
                 Вы уже в группе {(groupsRes.data ?? [])[0].emoji} «{(groupsRes.data ?? [])[0].name}».
               </p>
             )}
-            <p className="mt-2 text-sm text-white/90">Остался один шаг: подключите часы ниже. Подойдут Apple Watch (есть бесплатный способ), Garmin или часы на Android. А ещё добавьте своё фото, чтобы друзья видели вас в рейтинге.</p>
+            <p className="mt-2 text-sm text-white/90">{welcomeText}</p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <a href="#apple" className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-[#3b4fd8]">
-                У меня Apple Watch
-              </a>
-              <a href="#garmin" className="rounded-full bg-white/20 px-3 py-1.5 text-sm font-semibold">
-                У меня Garmin
-              </a>
-              <a href="#android" className="rounded-full bg-white/20 px-3 py-1.5 text-sm font-semibold">
-                У меня часы на Android
-              </a>
-              <a href="#photo" className="rounded-full bg-white/20 px-3 py-1.5 text-sm font-semibold">
-                📸 Моё фото
-              </a>
+              {welcomeLinks.map((l, i) => (
+                <a key={l.href} href={l.href} className={i === 0 ? "rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-[#3b4fd8]" : "rounded-full bg-white/20 px-3 py-1.5 text-sm font-semibold"}>
+                  {l.label}
+                </a>
+              ))}
             </div>
           </div>
         </section>
       )}
-      {androidConnected && androidCard}
-      {(appleConnected || (!connected && !androidConnected)) && <AppleCard userId={userId} timezone={profile.timezone} conn={apple} lastPush={(pushRes.data?.stats as ApplePush | null) ?? null} />}
-      <Card title="Garmin" className="scroll-mt-4">
-        <div id="garmin" />
-        {connected ? (
-          <div className="mb-4 space-y-1 text-sm">
-            <p>
-              Статус:{" "}
-              <span className="font-medium">
-                {conn!.status === "active" ? "подключено" : conn!.status === "expired" ? "ключ не действует" : "ошибка"}
-              </span>
-            </p>
-            {conn!.last_success_at && <p className="text-ink-2">Последняя загрузка: {formatDayRu(conn!.last_success_at.slice(0, 10))}, {formatTimeIn(profile.timezone, conn!.last_success_at)}</p>}
-            {conn!.key_expires_on && <p className="text-ink-2">Ключ действует до {formatDayRu(conn!.key_expires_on, { year: true })}</p>}
-            {run && (
-              <p className="text-ink-2">
-                Синхронизация {formatTimeIn(profile.timezone, run.started_at)}: {SYNC_STATUS[run.status] ?? run.status}
-                {run.status !== "running" && stats.days != null && <> · дней {stats.days}, ночей {stats.nights ?? 0}, тренировок {stats.activities ?? 0}</>}
-              </p>
-            )}
-            {syncing && <Notice tone="info">Загружаю историю… Страница обновится сама.</Notice>}
-            {conn!.last_error && !syncing && <Notice tone={conn!.status === "active" ? "warn" : "error"}>{conn!.last_error}</Notice>}
-          </div>
-        ) : appleConnected || androidConnected ? (
-          <p className="mb-3 text-sm text-ink-2">Если у вас ещё и часы Garmin, их можно подключить здесь же.</p>
-        ) : (
-          <div className="mb-4 space-y-2 text-sm">
-            <p>Как получить ключ (нужно один раз):</p>
-            <ol className="list-decimal space-y-1 pl-5">
-              <li>
-                Откройте{" "}
-                <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noreferrer" className="font-medium text-accent-ink underline">
-                  страницу ключей Garmin Connect
-                </a>{" "}
-                и войдите в свой аккаунт Garmin.
-              </li>
-              <li>Создайте новый ключ и выберите самый долгий срок (1 год).</li>
-              <li>Скопируйте ключ: Garmin показывает его только один раз.</li>
-              <li>Вставьте его в поле ниже и нажмите «Подключить Garmin».</li>
-            </ol>
-            <p className="text-ink-2">Ключ хранится зашифрованным, его видит только сервер приложения. После подключения загрузится история за 90 дней.</p>
-          </div>
-        )}
-        {(appleConnected || androidConnected) && !connected ? (
-          <details className="text-sm">
-            <summary className="cursor-pointer font-medium text-accent-ink">Подключить Garmin</summary>
-            <ol className="mb-3 mt-2 list-decimal space-y-1 pl-5">
-              <li>
-                Откройте{" "}
-                <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noreferrer" className="font-medium text-accent-ink underline">
-                  страницу ключей Garmin Connect
-                </a>
-                , создайте ключ на 1 год и скопируйте его.
-              </li>
-              <li>Вставьте ключ в поле ниже и нажмите «Подключить Garmin».</li>
-            </ol>
-            <GarminForm connected={false} />
-          </details>
-        ) : (
-          <GarminForm connected={connected} />
-        )}
-        {connected && (
-          <div className="mt-4 border-t border-line pt-4">
-            <DisconnectGarmin />
-          </div>
-        )}
-      </Card>
-
-      {!appleConnected && (connected || androidConnected) && <AppleCard userId={userId} timezone={profile.timezone} conn={apple} lastPush={null} />}
-      {!androidConnected && androidCard}
+      {deviceCards.map((c) => (
+        <Fragment key={c.key}>{c.el}</Fragment>
+      ))}
 
       <Card title="Уведомления" className="scroll-mt-4">
         <div id="notify" />
         <NotifyCard publicKey={pushKey} prefs={notifyOf((profile as { notify?: unknown }).notify)} devices={pushDevices} />
       </Card>
 
-      <Card title="Профиль" className="scroll-mt-4">
+      <Card
+        title="Профиль"
+        className="scroll-mt-4"
+        action={
+          <Link href="/settings/about" className="shrink-0 pt-0.5 text-sm font-semibold text-accent-ink">
+            Анкета →
+          </Link>
+        }
+      >
         <div id="profile" />
-        <p className="mb-3 text-sm text-ink-2">Возраст, пол и рост нужны для пульсовых зон, расчёта калорий и возраста тела.</p>
-        <ProfileForm profile={profile} timezones={timezones} />
+        <p className="mb-3 text-sm text-ink-2">
+          Возраст, пол, рост, вес, цель и активность нужны для калорий, пульсовых зон, возраста тела и советов. Историю веса и фото «до и после» смотрите на странице{" "}
+          <Link href="/body" className="text-accent-ink underline">
+            «Вес»
+          </Link>
+          .
+        </p>
+        <ProfileForm profile={profile} weight={weight} timezones={timezones} />
+      </Card>
+
+      <Card title="Здоровье и особенности" className="scroll-mt-4">
+        <div id="health" />
+        <p className="mb-3 text-sm text-ink-2">Травмы, болезни, лекарства, аллергии и ограничения в еде. Советы, план и подсказки к еде будут их учитывать.</p>
+        <HealthForm health={healthOf(profile.health)} />
       </Card>
 
       {profile.sex !== "male" && (
