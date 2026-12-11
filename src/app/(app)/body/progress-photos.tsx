@@ -7,16 +7,12 @@ import type { FormState } from "@/app/actions/auth";
 import { addBodyPhoto, deleteBodyPhoto } from "@/app/actions/photos";
 import { Spinner, buttonClass } from "@/components/submit-button";
 import { GAME_GRADIENT } from "@/components/game";
+import { BeforeAfter, type ComparePhoto } from "@/components/before-after";
 import { Notice } from "@/components/ui";
 import { jpegFile, resizeImage } from "@/lib/image-client";
-import { daysBetween, formatDayRu, plural, shortDateRu } from "@/lib/utils/dates";
+import { daysBetween, formatDayRu, shortDateRu } from "@/lib/utils/dates";
 
-export interface ProgressPhoto {
-  id: string;
-  url: string;
-  taken_on: string;
-  weight_kg: number | null;
-}
+export type ProgressPhoto = ComparePhoto;
 
 const kg = (v: number) => `${(Math.round(v * 10) / 10).toString().replace(".", ",")} кг`;
 
@@ -49,25 +45,20 @@ export function ProgressPhotos({ photos, today }: { photos: ProgressPhoto[]; tod
         </div>
       )}
 
-      {after && (
+      {after && comparing && <BeforeAfter before={before!} after={after} overlay={(p) => <DeleteChip photo={p} />} />}
+      {after && !comparing && (
         <div>
-          <div className={clsx("grid gap-2", comparing ? "grid-cols-2" : "mx-auto max-w-[16rem] grid-cols-1")}>
-            {(comparing ? [before!, after] : [after]).map((p, i) => (
-              <figure key={p.id} className="relative overflow-hidden rounded-2xl bg-surface-2">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.url} alt={`Фото от ${formatDayRu(p.taken_on)}`} className="aspect-[3/4] w-full object-cover" />
-                <span className="absolute left-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-xs font-semibold text-white backdrop-blur-sm">
-                  {comparing ? (i === 0 ? "До" : "После") : "Первое фото"}
-                </span>
-                <DeleteChip photo={p} />
-                <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2.5 pb-2 pt-6 text-white">
-                  <span className="block text-sm font-semibold">{formatDayRu(p.taken_on)}</span>
-                  {p.weight_kg != null && <span className="block text-xs text-white/85">{kg(p.weight_kg)}</span>}
-                </figcaption>
-              </figure>
-            ))}
-          </div>
-          {comparing ? <Delta first={before!} second={after} /> : <p className="mt-2 text-center text-sm text-ink-2">Добавьте следующее фото через 2–4 недели, и здесь появится сравнение.</p>}
+          <figure className="relative mx-auto max-w-[16rem] overflow-hidden rounded-2xl bg-surface-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={after.url} alt={`Фото от ${formatDayRu(after.taken_on)}`} className="aspect-[3/4] w-full object-cover" />
+            <span className="absolute left-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-xs font-semibold text-white backdrop-blur-sm">Первое фото</span>
+            <DeleteChip photo={after} />
+            <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2.5 pb-2 pt-6 text-white">
+              <span className="block text-sm font-semibold">{formatDayRu(after.taken_on)}</span>
+              {after.weight_kg != null && <span className="block text-xs text-white/85">{kg(after.weight_kg)}</span>}
+            </figcaption>
+          </figure>
+          <p className="mt-2 text-center text-sm text-ink-2">Добавьте следующее фото через 2–4 недели, и здесь появится сравнение.</p>
         </div>
       )}
 
@@ -112,30 +103,12 @@ function DeleteChip({ photo }: { photo: ProgressPhoto }) {
       onBlur={() => setArmed(false)}
       aria-label={armed ? "Подтвердить удаление" : "Удалить фото"}
       className={clsx(
-        "absolute right-2 top-2 flex h-7 items-center justify-center gap-1 rounded-full text-white backdrop-blur-sm transition",
+        "absolute right-2 top-2 z-[3] flex h-7 items-center justify-center gap-1 rounded-full text-white backdrop-blur-sm transition",
         armed ? "bg-critical px-2.5 text-xs font-semibold" : "w-7 bg-black/45",
       )}
     >
       {pending ? <Spinner /> : armed ? "Удалить?" : <Trash2 className="size-3.5" />}
     </button>
-  );
-}
-
-function Delta({ first, second }: { first: ProgressPhoto; second: ProgressPhoto }) {
-  const days = daysBetween(first.taken_on, second.taken_on);
-  const diff = first.weight_kg != null && second.weight_kg != null ? second.weight_kg - first.weight_kg : null;
-  return (
-    <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-sm">
-      <span className="rounded-full bg-surface-2 px-3 py-1">
-        {days} {plural(days, ["день", "дня", "дней"])} между фото
-      </span>
-      {diff != null && Math.abs(diff) >= 0.05 && (
-        <span className="rounded-full px-3 py-1 font-semibold text-white" style={{ background: GAME_GRADIENT }}>
-          {diff < 0 ? "−" : "+"}
-          {kg(Math.abs(diff))}
-        </span>
-      )}
-    </div>
   );
 }
 

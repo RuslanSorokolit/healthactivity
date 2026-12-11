@@ -72,9 +72,15 @@ interface Frame {
   y: (v: number) => number;
 }
 
-function frame(values: number[], opts: { fromZero?: boolean; domain?: [number | null, number | null]; scale?: number }): Frame {
+function frame(values: number[], opts: { fromZero?: boolean; domain?: [number | null, number | null]; scale?: number; minSpan?: number }): Frame {
   let lo = values.length ? (opts.fromZero ? 0 : Math.min(...values)) : 0;
   let hi = values.length ? Math.max(...values) : 1;
+  if (opts.minSpan && !opts.fromZero && hi - lo < opts.minSpan) {
+    // Averages barely move: without this, a 1 bpm wobble would fill the whole chart and look alarming.
+    const mid = (hi + lo) / 2;
+    lo = mid - opts.minSpan / 2;
+    hi = mid + opts.minSpan / 2;
+  }
   if (!opts.fromZero && opts.domain?.[0] == null) {
     // A little air below and above the line.
     const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.05 || 1;
@@ -179,6 +185,7 @@ export function LineBandChart({
   referenceLabel,
   color = METRIC_COLORS.readiness,
   height = HEIGHT,
+  minSpan,
 }: {
   data: SeriesPoint[];
   kind?: ValueKind;
@@ -189,6 +196,8 @@ export function LineBandChart({
   color?: string;
   /** Fixed axis ends, e.g. [0, 100]; null = from the data. */
   domain?: [number | null, number | null];
+  /** The axis covers at least this much, so small wobbles stay small. */
+  minSpan?: number;
   bandLabel?: string;
   label: string;
   height?: number;
@@ -201,7 +210,7 @@ export function LineBandChart({
     if (d.high != null) values.push(d.high);
   }
   if (reference != null) values.push(reference);
-  const f = frame(values, { domain });
+  const f = frame(values, { domain, minSpan });
   const x = (i: number) => ((i + 0.5) / n) * 1000;
   const pts: Array<[number, number]> = [];
   data.forEach((d, i) => {

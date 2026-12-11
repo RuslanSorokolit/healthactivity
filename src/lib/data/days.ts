@@ -133,14 +133,35 @@ export function mergeDays(dailyRows: Row[], sleepRows: Row[]): DayRecord[] {
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
+const PAGE = 1000;
+
+/**
+ * Every row of a query, page by page: the database hands out at most 1000 rows per request,
+ * which a year of data from two trackers can pass. `build` must return an ordered query.
+ */
+export async function pageAll<T>(
+  what: string,
+  build: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; ; i += PAGE) {
+    const { data, error } = await build(i, i + PAGE - 1);
+    if (error) throw new Error(`${what}: ${error.message}`);
+    out.push(...(data ?? []));
+    if (!data || data.length < PAGE) return out;
+  }
+}
+
 export async function loadDays(db: SupabaseClient, userId: string, from: string, to: string): Promise<DayRecord[]> {
   const [daily, sleep] = await Promise.all([
-    db.from("daily_metrics").select("*").eq("user_id", userId).gte("date", from).lte("date", to),
-    db.from("sleep_sessions").select("*").eq("user_id", userId).gte("date", from).lte("date", to),
+    pageAll<Row>("daily_metrics", (a, b) =>
+      db.from("daily_metrics").select("*").eq("user_id", userId).gte("date", from).lte("date", to).order("date").order("source").range(a, b),
+    ),
+    pageAll<Row>("sleep_sessions", (a, b) =>
+      db.from("sleep_sessions").select("*").eq("user_id", userId).gte("date", from).lte("date", to).order("date").order("source").range(a, b),
+    ),
   ]);
-  if (daily.error) throw new Error(`daily_metrics: ${daily.error.message}`);
-  if (sleep.error) throw new Error(`sleep_sessions: ${sleep.error.message}`);
-  return mergeDays(daily.data ?? [], sleep.data ?? []);
+  return mergeDays(daily, sleep);
 }
 
 export interface ActivityRecord extends LoadActivity {
@@ -164,17 +185,20 @@ export async function loadActivities(
   from: string,
   to: string,
 ): Promise<ActivityRecord[]> {
-  const { data, error } = await db
-    .from("activities")
-    .select(
-      "id, source, type, source_type, name, start_at, local_date, duration_s, moving_s, distance_m, kcal, avg_hr, max_hr, hr_zones_s, training_load, aerobic_te, anaerobic_te, elevation_gain_m",
-    )
-    .eq("user_id", userId)
-    .gte("local_date", from)
-    .lte("local_date", to)
-    .order("start_at", { ascending: true });
-  if (error) throw new Error(`activities: ${error.message}`);
-  return (data ?? []).map((a) => ({
+  const data = await pageAll<Row>("activities", (a, b) =>
+    db
+      .from("activities")
+      .select(
+        "id, source, type, source_type, name, start_at, local_date, duration_s, moving_s, distance_m, kcal, avg_hr, max_hr, hr_zones_s, training_load, aerobic_te, anaerobic_te, elevation_gain_m",
+      )
+      .eq("user_id", userId)
+      .gte("local_date", from)
+      .lte("local_date", to)
+      .order("start_at", { ascending: true })
+      .order("id")
+      .range(a, b),
+  );
+  return data.map((a) => ({
     ...a,
     duration_s: toNum(a.duration_s),
     moving_s: toNum(a.moving_s),
@@ -201,16 +225,19 @@ export interface WeightPoint {
 }
 
 export async function loadWeights(db: SupabaseClient, userId: string, from: string, to: string): Promise<WeightPoint[]> {
-  const { data, error } = await db
-    .from("body_measurements")
-    .select("id, source, date, measured_at, weight_kg, body_fat_pct, waist_cm, note")
-    .eq("user_id", userId)
-    .gte("date", from)
-    .lte("date", to)
-    .not("weight_kg", "is", null)
-    .order("measured_at", { ascending: true });
-  if (error) throw new Error(`body_measurements: ${error.message}`);
-  return (data ?? []).map((w) => ({
+  const data = await pageAll<Row>("body_measurements", (a, b) =>
+    db
+      .from("body_measurements")
+      .select("id, source, date, measured_at, weight_kg, body_fat_pct, waist_cm, note")
+      .eq("user_id", userId)
+      .gte("date", from)
+      .lte("date", to)
+      .not("weight_kg", "is", null)
+      .order("measured_at", { ascending: true })
+      .order("id")
+      .range(a, b),
+  );
+  return data.map((w) => ({
     ...w,
     weight_kg: Number(w.weight_kg),
     body_fat_pct: toNum(w.body_fat_pct),
