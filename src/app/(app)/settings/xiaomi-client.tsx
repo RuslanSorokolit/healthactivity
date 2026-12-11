@@ -6,7 +6,8 @@ import { buttonClass, Spinner } from "@/components/submit-button";
 import { Notice } from "@/components/ui";
 import { chooseXiaomiMember, disconnectXiaomi, pollXiaomiLogin, startXiaomiLogin, syncXiaomiNow, type XiaomiQr } from "@/app/actions/xiaomi";
 
-type Qr = Extract<XiaomiQr, { lp: string }>;
+// expiresAt is set on this device's clock, so a laptop clock that is off does not end the code early.
+type Qr = Extract<XiaomiQr, { lp: string }> & { expiresAt: number };
 type Phase = { kind: "idle" } | { kind: "loading" } | { kind: "qr"; qr: Qr } | { kind: "expired" } | { kind: "done" } | { kind: "error"; message: string };
 
 function Q({ children }: { children: React.ReactNode }) {
@@ -63,8 +64,8 @@ export function XiaomiConnect({ connected }: { connected: boolean }) {
     setPhase({ kind: "loading" });
     const res = await startXiaomiLogin();
     if ("error" in res) return setPhase({ kind: "error", message: res.error });
-    setLeft(Math.round((res.expiresAt - Date.now()) / 1000));
-    setPhase({ kind: "qr", qr: res });
+    setLeft(res.ttlS);
+    setPhase({ kind: "qr", qr: { ...res, expiresAt: Date.now() + res.ttlS * 1000 } });
   };
 
   if (phase.kind === "done") {

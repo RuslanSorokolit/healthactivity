@@ -115,11 +115,17 @@ export async function startQrLogin(): Promise<QrStart> {
   };
 }
 
-/** Only Xiaomi's own long-polling address is ever fetched for the browser. */
+/**
+ * Only Xiaomi's own addresses are ever fetched for the browser (the long-polling link comes back
+ * from the page). Xiaomi serves it from hosts like lp.account.xiaomi.com with paths like /lp/s,
+ * so the path is not checked, only https and a Xiaomi domain.
+ */
 export function isXiaomiLongPoll(url: string): boolean {
   try {
     const u = new URL(url);
-    return u.protocol === "https:" && (u.hostname === "account.xiaomi.com" || u.hostname.endsWith(".account.xiaomi.com")) && u.pathname.startsWith("/longPolling/");
+    const host = u.hostname.toLowerCase();
+    const xiaomi = ["xiaomi.com", "mi.com"].some((d) => host === d || host.endsWith(`.${d}`));
+    return u.protocol === "https:" && xiaomi && !u.username && !u.password && (u.port === "" || u.port === "443");
   } catch {
     return false;
   }
@@ -130,9 +136,17 @@ export type QrPoll =
   | { status: "expired" }
   | { status: "ok"; session: XiaomiSession };
 
-/** Waits up to `waitMs` for the scan. Call again while it answers "pending". */
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Waits up to `waitMs` for the scan. Call again while it answers "pending".
+ * Xiaomi holds the request open until the code is scanned; any other answer (an empty reply,
+ * a non-200 status, a JSON without tokens) means "not yet", as in the reference tools. The page
+ * stops by itself when the code's time runs out.
+ */
 export async function pollQrLogin(lp: string, waitMs = 25_000): Promise<QrPoll> {
-  if (!isXiaomiLongPoll(lp)) return { status: "expired" };
+  if (!isXiaomiLongPoll(lp)) throw new Error("Xiaomi прислал неожиданную ссылку для входа. Нажмите «Показать новый код».");
+  const started = Date.now();
   let status: number;
   let text: string;
   try {
@@ -147,11 +161,14 @@ export async function pollQrLogin(lp: string, waitMs = 25_000): Promise<QrPoll> 
   const userId = json?.userId != null ? String(json.userId) : null;
   const location = typeof json?.location === "string" ? json.location : null;
   if (passToken && ssecurity && userId && location) {
-    const token: XiaomiToken = { userId, passToken, cUserId: typeof json?.cUserId === "string" ? json.cUserId : null };
+    const token: XiaomiToken = { userId, passToken, cUserId: json?.cUserId != null ? String(json.cUserId) : null };
     return { status: "ok", session: { token, ssecurity, cookies: await collectCookies(location) } };
   }
-  // 4xx or an explicit error code: the code timed out or was cancelled.
-  if (status >= 400 || (json && Number(json.code) !== 0 && json.code != null)) return { status: "expired" };
+  // Not scanned yet. Log what came back (no tokens in it) so a changed Xiaomi answer is visible.
+  console.warn("[xiaomi] QR long poll: not yet", { status, code: json?.code ?? null, desc: json?.desc ?? null, ms: Date.now() - started, body: text.slice(0, 160) });
+  // A quick answer would make the page ask again at once: wait a little first.
+  const spent = Date.now() - started;
+  if (spent < 3000) await sleep(3000 - spent);
   return { status: "pending" };
 }
 

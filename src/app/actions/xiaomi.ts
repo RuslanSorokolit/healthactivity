@@ -10,7 +10,7 @@ import { configOf, rebuildXiaomiRows, saveToken, syncXiaomi, type XiaomiConfig }
 import { refreshGame } from "@/lib/game/refresh";
 import { localDate } from "@/lib/utils/dates";
 
-export type XiaomiQr = { loginUrl: string; lp: string; qrSvg: string | null; qrImage: string | null; expiresAt: number } | { error: string };
+export type XiaomiQr = { loginUrl: string; lp: string; qrSvg: string | null; qrImage: string | null; /** Seconds the code stays valid (the page counts them on its own clock). */ ttlS: number } | { error: string };
 
 /** Starts the QR login: the person scans the code in Xiaomi Home (no password here). */
 export async function startXiaomiLogin(): Promise<XiaomiQr> {
@@ -19,7 +19,7 @@ export async function startXiaomiLogin(): Promise<XiaomiQr> {
   try {
     const qr = await startQrLogin();
     const qrSvg = await QRCode.toString(qr.loginUrl, { type: "svg", margin: 1, errorCorrectionLevel: "M" }).catch(() => null);
-    return { loginUrl: qr.loginUrl, lp: qr.lp, qrSvg, qrImage: qr.qrImage, expiresAt: Date.now() + qr.timeoutS * 1000 };
+    return { loginUrl: qr.loginUrl, lp: qr.lp, qrSvg, qrImage: qr.qrImage, ttlS: qr.timeoutS };
   } catch (err) {
     console.error("[xiaomi] QR start failed", err);
     return { error: `Xiaomi не дал QR-код: ${err instanceof Error ? err.message : String(err)}` };
