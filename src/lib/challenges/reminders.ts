@@ -27,8 +27,10 @@ export interface ReminderInput {
   endDate: string;
   authorName: string;
   me: { status: string; proof_status: ProofStatus; value: number | null; isAuthor: boolean };
-  /** Totals of everyone who accepted (metric challenges). */
+  /** Totals of everyone who accepted (metric challenges); several measures: combined scores. */
   values: number[];
+  /** Several measures with goals: where this person stands in each. */
+  goals?: Array<{ metric: Metric; target: number | null; value: number }>;
 }
 
 export function reminderFor(x: ReminderInput): ChallengeReminder | null {
@@ -49,6 +51,12 @@ export function reminderFor(x: ReminderInput): ChallengeReminder | null {
   }
   if (x.endDate !== x.today || x.teams || !x.metric || x.me.value == null) return null;
   if (x.mode === "target") {
+    if (x.goals && x.goals.length >= 2) {
+      // Several goals: name what is still missing in each one not reached yet.
+      const left = x.goals.filter((g) => g.target != null && g.value < g.target).map((g) => METRICS[g.metric].format(Math.ceil((g.target! - g.value) * 10) / 10));
+      if (!left.length) return null;
+      return { kind: "last_day_target", left: left.length === 1 ? left[0] : `${left.slice(0, -1).join(", ")} и ${left[left.length - 1]}` };
+    }
     if (x.target == null || x.me.value >= x.target) return null;
     return { kind: "last_day_target", left: METRICS[x.metric].format(Math.ceil((x.target - x.me.value) * 10) / 10) };
   }

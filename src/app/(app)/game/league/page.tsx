@@ -256,9 +256,15 @@ function BoardItem({ row: r, rank, elapsed, leader }: { row: BoardRow; rank: num
           <div className="truncate font-medium">{r.is_me ? `${r.display_name} (вы)` : r.display_name}</div>
           {/* The level sits on the second line, so on small phones the name is not cut to a letter. */}
           <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-ink-2">
-            <span className="rounded-full bg-xp/15 px-1.5 text-[11px] font-semibold text-xp">ур. {r.level}</span>
+            <span className="rounded-full bg-xp/15 px-1.5 text-[11px] font-semibold text-xp">уровень {r.level}</span>
             <span>
-              норма {r.days_at_norm} из {elapsed} · <Flame days={r.streak} active={r.streak_today} className="font-normal" />
+              норма выполнена {r.days_at_norm} из {elapsed} {plural(elapsed, ["дня", "дней", "дней"])}
+              {r.streak > 0 && (
+                <>
+                  {" "}
+                  · <Flame days={r.streak} active={r.streak_today} className="font-normal" /> подряд
+                </>
+              )}
             </span>
           </div>
         </div>
@@ -272,7 +278,7 @@ function BoardItem({ row: r, rank, elapsed, leader }: { row: BoardRow; rank: num
         {(extras.length > 0 || (rank > 1 && gap > 0)) && (
           <p className="mt-1.5 text-xs text-ink-2">
             {extras.join(" · ")}
-            {rank > 1 && gap > 0 && r.is_me && <span className="text-accent-ink">{extras.length ? " · " : ""}до 1-го места {fmt(gap)}</span>}
+            {rank > 1 && gap > 0 && r.is_me && <span className="text-accent-ink">{extras.length ? " · " : ""}до 1-го места не хватает {fmt(gap)} {pointsWord(gap)}</span>}
           </p>
         )}
       </div>

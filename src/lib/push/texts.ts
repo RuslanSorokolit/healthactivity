@@ -82,7 +82,7 @@ export function responseMessage(c: ChallengeRef, who: string, accepted: boolean)
 export function proofMessage(c: ChallengeRef, who: string): PushMessage {
   return {
     kind: "challenges",
-    title: `Новое доказательство от ${who}`,
+    title: `${who}: новое доказательство 📸`,
     body: `${quote(c.title)}. Посмотрите и решите: засчитать или нет.`,
     url: challengeUrl(c.id),
     tag: `ch-${c.id}-proof`,
@@ -165,7 +165,7 @@ export function reminderMessage(c: ChallengeRef, r: ChallengeReminder): PushMess
   const base = { kind: "challenges" as const, url: challengeUrl(c.id), tag: `ch-${c.id}-remind` };
   switch (r.kind) {
     case "invite":
-      return { ...base, title: `Вызов от ${r.from} ждёт ответа ⚔️`, body: `${quote(c.title)}. Примите или откажитесь, чтобы он начался.` };
+      return { ...base, title: `${r.from} ждёт ответа на вызов ⚔️`, body: `${quote(c.title)}. Примите вызов или откажитесь.` };
     case "last_day_lead":
       return { ...base, title: "Последний день вызова 🏁", body: `${quote(c.title)}: вы лидируете. Удержите позицию до конца дня!` };
     case "last_day_behind":

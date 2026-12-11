@@ -55,7 +55,7 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
   const from = addDays(today, -WINDOW_DAYS);
   const yesterday = addDays(today, -1);
 
-  const [days, activities, weightsRaw, checkinsRes, mealsRes, scoresRes, recsRes, fbRes, plan, insightsRes, testsRes, focusRes, alcoholRes] = await Promise.all([
+  const [days, activities, weightsRaw, checkinsRes, mealsRes, scoresRes, recsRes, fbRes, plan, insightsRes, testsRes, focusRes, alcoholRes, waterRes] = await Promise.all([
     loadDays(db, userId, from, today),
     loadActivities(db, userId, from, today),
     loadWeights(db, userId, addDays(today, -90), today),
@@ -69,6 +69,7 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
     db.from("brain_tests").select("date, taken_at, device, median_ms").eq("user_id", userId).gte("date", from),
     db.from("focus_sessions").select("date, status, actual_min, rating, local_hour").eq("user_id", userId).gte("date", from),
     db.from("alcohol_drinks").select("date, std_drinks, kcal").eq("user_id", userId).gte("date", from),
+    db.from("water_log").select("date, volume_ml").eq("user_id", userId).gte("date", addDays(today, -15)).lt("date", today),
   ]);
   const cycle = await loadCycle(db, userId, today).catch(() => null);
   // Women's accounts: her own pattern by phase (pulse, HRV, sleep, energy, symptoms) for
@@ -220,7 +221,13 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
     alcohol: (alcoholRes.data ?? []).map((a) => ({ date: a.date as string, std_drinks: Number(a.std_drinks) })),
     sleepDays: learnDays.map((d) => ({ date: d.date, sleep_min: d.sleep_min, bedtime_min: d.bedtime_min })),
   });
-  const numbers = weekNumbers(learnDays, week, (alcoholRes.data ?? []).length > 0 ? (alcoholRes.data ?? []).map((a) => ({ date: a.date as string, std_drinks: Number(a.std_drinks) })) : null, meals);
+  const numbers = weekNumbers(
+    learnDays,
+    week,
+    (alcoholRes.data ?? []).length > 0 ? (alcoholRes.data ?? []).map((a) => ({ date: a.date as string, std_drinks: Number(a.std_drinks) })) : null,
+    meals,
+    (waterRes.data ?? []).map((w) => ({ date: w.date as string, volume_ml: Number(w.volume_ml) })),
+  );
   const extras = { numbers, learned: learned.preferences.map((p) => p.text) };
 
   // 4. Plan: adherence and the review of the coming days.

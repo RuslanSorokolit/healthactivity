@@ -3,9 +3,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays } from "../../utils/dates";
 import { emptyBatch, type RawRecord } from "../types";
 import { persistBatch } from "../../sync/persist";
+import { importWater } from "../../water/server";
 import { HC_INTERVAL_KINDS, HC_KEEP_DAYS, mergeHeartDay, parseHealthConnect, rebuildDays, type StoredRecord } from "./map";
 
-const SOURCE = "health_connect";
+const SOURCE = "health_connect" as const;
 
 function chunks<T>(rows: T[], size: number): T[][] {
   const out: T[][] = [];
@@ -49,6 +50,8 @@ export interface HcIngestResult {
   unknown: string[];
   /** What the sanity check dropped or corrected (src/lib/sources/sanity.ts). */
   warnings: string[];
+  /** Water records saved. */
+  water: number;
 }
 
 /**
@@ -79,12 +82,21 @@ export async function ingestHealthConnect(db: SupabaseClient, userId: string, pa
     }
   }
   if (raw.length) await persistBatch(db, userId, SOURCE, { ...emptyBatch(), raw });
+  // Water goes straight to the drinks log (one row per phone record).
+  const water = parsed.water.length
+    ? await importWater(db, userId, parsed.water.map((w) => ({ date: w.date, volume_ml: w.ml, ext_key: w.key, logged_at: w.at })), SOURCE).catch((err) => {
+        console.error("[hc] water failed", err);
+        return 0;
+      })
+    : 0;
 
   // Records deleted on the phone: drop them, and the workout or weigh-in made from them.
   let deleted = 0;
   const sleepGone = new Set<string>();
   for (const ids of chunks(parsed.deletedIds, 100)) {
     const { data } = await db.from("raw_records").select("kind, record_key, record_date").eq("user_id", userId).eq("source", SOURCE).in("record_key", ids);
+    // Water records deleted on the phone.
+    await db.from("water_log").delete().eq("user_id", userId).eq("source", SOURCE).in("ext_key", ids);
     const rows = data ?? [];
     if (!rows.length) continue;
     deleted += rows.length;
@@ -129,5 +141,6 @@ export async function ingestHealthConnect(db: SupabaseClient, userId: string, pa
     skipped: parsed.skipped,
     unknown: parsed.unknownTypes.slice(0, 20),
     warnings: saved.warnings,
+    water,
   };
 }

@@ -21,6 +21,7 @@ import { brainForPrompt, loadBrain } from "../brain/context";
 import { loadAdviceContext } from "../learning/context";
 import { maybeRunWeekly } from "../learning/weekly";
 import { loadCycleShift } from "../cycle/server";
+import { waterSnapshot } from "../water/server";
 import { notifyEvening } from "../push/notify";
 import { notifyChallengeReminders } from "../challenges/remind-server";
 import { sendPush } from "../push/server";
@@ -422,6 +423,12 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
       return null;
     });
 
+  // Water and other drinks (never blocks the advice).
+  const water = await waterSnapshot(db, userId, profile, today).catch((err) => {
+    console.error("[advice] water context failed", err);
+    return null;
+  });
+
   const yContent = yRecRes.data?.content as { tasks?: Array<{ id: string; title: string }> } | undefined;
   const yState = (yRecRes.data?.task_state ?? {}) as Record<string, boolean>;
 
@@ -459,6 +466,7 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
     brain,
     alcohol,
     cycle: advice.cycle,
+    water,
   });
 
   const { content, model } = await generateDailyRecommendation({

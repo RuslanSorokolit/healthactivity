@@ -7,9 +7,9 @@ import { requireUser } from "@/lib/auth";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { loadChallenges, settleList, type Challenge } from "@/lib/challenges/server";
 import { buildViews, type ChallengeView } from "@/lib/challenges/view";
-import { METRICS } from "@/lib/challenges/rules";
+import { METRICS, listMetrics } from "@/lib/challenges/rules";
 import { loadBoard, loadGroups, type BoardRow, type GroupInfo } from "@/lib/game/queries";
-import { addDays, nowMs, weekStart } from "@/lib/utils/dates";
+import { addDays, nowMs, plural, weekStart } from "@/lib/utils/dates";
 import { Card, Notice, PageHeader, PageSkeleton, Split } from "@/components/ui";
 import { buttonClass } from "@/components/button-class";
 import { Avatar } from "@/components/game";
@@ -122,15 +122,15 @@ async function People() {
       <Card title="Здесь будут ваши близкие" eyebrow={<><Users aria-hidden className="size-3.5" /> Люди</>}>
         <ul className="mb-4 space-y-2 text-sm text-ink-2">
           <li>👨‍👩‍👧 Пригласите близких: здесь появится каждый, кто зарегистрируется в приложении.</li>
-          <li>📈 Будет видно, кто как идёт на этой неделе.</li>
-          <li>⚔️ Бросайте вызовы: «кто больше шагов за неделю» или своё задание вроде «научиться жонглировать» с фото или видео.</li>
+          <li>📈 Вы увидите, как идут дела у каждого на этой неделе.</li>
+          <li>⚔️ Бросайте вызовы: например, «Кто больше шагов за неделю» или своё задание вроде «Научиться жонглировать» с фото или видео.</li>
         </ul>
         <Link href={groups.length ? "/game/league" : "/game/league?new=1"} className={clsx(buttonClass("primary"), "w-full")}>
           {groups.length ? "Открыть ссылку-приглашение" : "Создать группу и пригласить"}
         </Link>
       </Card>
     ) : (
-      <Card title="Эта неделя" eyebrow={<><Users aria-hidden className="size-3.5" /> Все в приложении</>}>
+      <Card title="Рейтинг недели" eyebrow={<><Users aria-hidden className="size-3.5" /> Все участники</>}>
         <PeopleList people={people} myPoints={myPoints} />
         {people.length >= 2 && (
           <div className="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">
@@ -152,14 +152,15 @@ async function People() {
           </div>
         )}
         <p className="mt-3 text-xs text-ink-3">
-          Очки усилий считаются от личных целей каждого. Шаги и тренировки видны только участникам ваших групп, и только если человек разрешил это в настройках.
+          Очки начисляются за выполнение личных целей, поэтому соревноваться честно, даже если у вас разные часы и разная форма. Шаги и тренировки другого
+          человека видны, только если вы с ним в одной группе и он разрешил это в настройках.
           {groups.length === 0 && (
             <>
               {" "}
               <Link href="/game/league?new=1" className="text-accent-ink underline-offset-2 hover:underline">
                 Создайте группу
               </Link>
-              , чтобы видеть общую ленту и бросать вызов всей семье.
+              , чтобы видеть общую ленту и бросать вызовы всей семье.
             </>
           )}
         </p>
@@ -170,18 +171,18 @@ async function People() {
     <>
       <PageHeader
         title="Люди"
-        subtitle="Все, кто пользуется приложением, их неделя и ваши вызовы"
+        subtitle="Как идут дела у всех участников на этой неделе, и ваши вызовы"
         action={
           people.length > 0 ? (
-            <Link href="/people/new" className={clsx(buttonClass("primary"), "min-h-10 px-3.5 text-sm")}>
-              <Swords aria-hidden className="size-4" /> Вызов
+            <Link href="/people/new" className={clsx(buttonClass("primary"), "min-h-10 whitespace-nowrap px-3.5 text-sm")}>
+              <Swords aria-hidden className="size-4" /> Новый вызов
             </Link>
           ) : undefined
         }
       />
       {loaded === null && (
         <div className="mb-4">
-          <Notice tone="warn">Вызовы ещё включаются. Обновите страницу через пару минут.</Notice>
+          <Notice tone="warn">Вызовы скоро заработают. Обновите страницу через пару минут.</Notice>
         </div>
       )}
       {/* Phones: the people list first, unless someone is waiting for an answer. */}
@@ -196,16 +197,19 @@ async function People() {
                     <span className="min-w-0 flex-1">
                       <span className="block font-semibold leading-snug">{v.c.title}</span>
                       <span className="mt-0.5 block text-xs text-ink-2">
-                        От: {v.author} · {periodText(v)}
-                        {v.players.length + v.others.length > 2 && ` · ${v.players.length + v.others.length} участников`}
+                        Автор: {v.author} · {periodText(v)}
+                        {v.players.length + v.others.length > 2 &&
+                          ` · ${v.players.length + v.others.length} ${plural(v.players.length + v.others.length, ["участник", "участника", "участников"])}`}
                       </span>
                     </span>
                   </Link>
                   {v.c.details && <p className="mt-2 text-sm text-ink-2">{v.c.details}</p>}
                   <p className="mb-3 mt-2 text-xs text-ink-3">
-                    {v.c.kind === "metric" && v.c.metric
-                      ? `Участники увидят только ваш итог по показателю «${METRICS[v.c.metric].label}» за эти дни.`
-                      : "Нужно будет прислать фото или видео, остальные участники его засчитают."}
+                    {v.c.kind === "metric" && v.combo
+                      ? `Участники увидят только ваши итоги за эти дни по показателям: ${listMetrics(v.goals.map((g) => g.metric))}.`
+                      : v.c.kind === "metric" && v.c.metric
+                        ? `Участники увидят только ваш итог за эти дни по показателю «${METRICS[v.c.metric].label}».`
+                        : "Нужно будет прислать фото или видео, а остальные участники решат, засчитать ли его."}
                   </p>
                   <RespondButtons id={v.c.id} />
                 </li>
@@ -245,8 +249,11 @@ async function People() {
           invites.length === 0 && (
             <Card title="Бросьте вызов" eyebrow={<><Trophy aria-hidden className="size-3.5" /> Вызовы</>}>
               <ul className="mb-4 space-y-2 text-sm text-ink-2">
-                <li>📊 По данным часов: кто больше шагов, активных минут, тренировок или ночей с хорошим сном. Работает одинаково для Garmin, Apple Watch и Android.</li>
-                <li>🎯 Своё задание: «научиться жонглировать», «простоять в планке 3 минуты». Каждый присылает фото или видео, остальные засчитывают.</li>
+                <li>
+                  📊 По данным часов: кто больше пройдёт шагов, сделает тренировок или чаще будет спать 7 часов. Можно выбрать сразу несколько показателей. Всё
+                  считается одинаково для Garmin, Apple Watch и Android.
+                </li>
+                <li>🎯 Своё задание: «Научиться жонглировать», «Простоять в планке 3 минуты». Каждый присылает фото или видео, остальные решают, засчитать ли его.</li>
                 <li>👥 Один на один, с несколькими людьми или со всей группой.</li>
               </ul>
               <Link href="/people/new" className={clsx(buttonClass("primary"), "w-full")}>
