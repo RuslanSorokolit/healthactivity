@@ -2,19 +2,25 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { callStructured, describeAiError, hasAiKey } from "../ai/client";
 import { modelFor } from "../ai/models";
-import { WEEKLY_SYSTEM } from "../ai/prompts";
+import { WEEKLY_DIGEST_SYSTEM, WEEKLY_SYSTEM } from "../ai/prompts";
 import { dailyWeights, loadActivities, loadDays, loadWeights } from "../data/days";
 import { loadActivePlan, loadSessions } from "../plan/load";
 import { KCAL_FLOOR } from "../plan/nutrition";
 import { daySlots, repeatWeek, sessionForPrompt, sessionRows } from "../plan/rows";
-import { WeeklyReviewSchema } from "../plan/schema";
+import { WeeklyDigestSchema, WeeklyReviewSchema } from "../plan/schema";
 import { adherence, sessionOutcome } from "../plan/sessions";
 import { GOAL_LABELS } from "../plan/types";
 import type { Profile } from "../sync/run";
 import { addDays, dateRange, daysBetween, weekStart, weekdayShortRu } from "../utils/dates";
 import { mean, round } from "../utils/num";
 import { bestFocusHours, hoursLabel } from "../brain/focus";
-import { buildLearnDays, findPatterns, learnDataDays } from "./patterns";
+import { buildLearnDays, findPatterns, learnDataDays, minutesToClock, type LearnDay } from "./patterns";
+import { learnedAboutPerson } from "./preferences";
+import { cycleWeekNote, weekNumbers, type WeekNumbers } from "./week-numbers";
+import { loadCycle } from "../cycle/server";
+import { waterRetentionLikely } from "../cycle/rules";
+import { sendPush } from "../push/server";
+import { weeklyMessage } from "../push/texts";
 import { feedbackSummary, taskStats } from "./stats";
 import { adaptStepGoal, adaptiveTdee, nudgeKcalByTrend, weightTrendKgWeek, type TargetChange, type Targets } from "./targets";
 
@@ -25,7 +31,13 @@ const WINDOW_DAYS = 63;
  * adherence and — with an active plan — Claude's review that adjusts the coming days.
  * Returns a short status for the sync log. Never throws.
  */
-export async function maybeRunWeekly(db: SupabaseClient, profile: Profile, today: string, opts: { allowAi: boolean }): Promise<string> {
+export interface WeeklyOpts {
+  allowAi: boolean;
+  /** Scheduled runs tell the phone that the weekly review is ready. */
+  notify?: boolean;
+}
+
+export async function maybeRunWeekly(db: SupabaseClient, profile: Profile, today: string, opts: WeeklyOpts): Promise<string> {
   try {
     const week = weekStart(today);
     const { data: row } = await db.from("learning").select("week_of, targets").eq("user_id", profile.id).maybeSingle();
@@ -37,7 +49,7 @@ export async function maybeRunWeekly(db: SupabaseClient, profile: Profile, today
   }
 }
 
-export async function runWeekly(db: SupabaseClient, profile: Profile, today: string, prev: Targets, opts: { allowAi: boolean }): Promise<string> {
+export async function runWeekly(db: SupabaseClient, profile: Profile, today: string, prev: Targets, opts: WeeklyOpts): Promise<string> {
   const userId = profile.id;
   const week = weekStart(today);
   const from = addDays(today, -WINDOW_DAYS);
@@ -56,8 +68,9 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
     db.from("insights").select("key, status").eq("user_id", userId),
     db.from("brain_tests").select("date, taken_at, device, median_ms").eq("user_id", userId).gte("date", from),
     db.from("focus_sessions").select("date, status, actual_min, rating, local_hour").eq("user_id", userId).gte("date", from),
-    db.from("alcohol_drinks").select("date, std_drinks").eq("user_id", userId).gte("date", from),
+    db.from("alcohol_drinks").select("date, std_drinks, kcal").eq("user_id", userId).gte("date", from),
   ]);
+  const cycle = await loadCycle(db, userId, today).catch(() => null);
   const tests = testsRes.data ?? [];
   const focus = (focusRes.data ?? []).map((f) => ({ ...f, local_hour: Number(f.local_hour) }));
   const weights = dailyWeights(weightsRaw);
@@ -107,6 +120,11 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
       d.meals += 1;
       intakeBy.set(m.local_date, d);
     }
+    // Drinks count as eaten energy on days with food logged.
+    for (const a of alcoholRes.data ?? []) {
+      const d = intakeBy.get(a.date as string);
+      if (d) d.kcal += Number(a.kcal ?? 0);
+    }
     const adaptive = adaptiveTdee({ intake: [...intakeBy.values()], weights, today, prior: prev.kcal?.tdee ?? nutrition.tdee });
     let next: { kcal: number; reason: string; tdee?: number; method?: string } | null = null;
     if (adaptive) {
@@ -119,7 +137,8 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
           reason: `Расход энергии уточнён по дневнику питания и весу за 3 недели: около ${adaptive.tdee} ккал в день. Цель по калориям ${kcal}.`,
         };
       }
-    } else if (plan.goal === "lose_weight" && daysBetween(plan.starts_on, today) >= 14) {
+    } else if (plan.goal === "lose_weight" && daysBetween(plan.starts_on, today) >= 14 && !waterRetentionLikely(cycle?.today ?? null)) {
+      // (Before and early in a period the scale shows water, not fat: no trend-based change then.)
       const trend = weightTrendKgWeek(weights.filter((w) => w.date >= addDays(today, -21)));
       const nudge = nudgeKcalByTrend({ kcal: current, floor, rateTarget: nutrition.rate_kg_week ?? 0, trend, weightKg: plan.params.weight_kg });
       if (nudge) next = { kcal: nudge.kcal, reason: nudge.reason, method: "trend" };
@@ -179,6 +198,20 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
   const gone = [...known.entries()].filter(([k, s]) => s === "active" && !found.some((f) => f.key === k)).map(([k]) => k);
   if (gone.length) await db.from("insights").update({ status: "stale" }).eq("user_id", userId).in("key", gone);
 
+  // What the app has understood about the person, and last week's numbers for the review card.
+  const learned = learnedAboutPerson({
+    today,
+    feedback: fbRes.data ?? [],
+    tasks: (() => {
+      const t = taskStats(recsRes.data ?? [], today);
+      return t.days ? t : null;
+    })(),
+    alcohol: (alcoholRes.data ?? []).map((a) => ({ date: a.date as string, std_drinks: Number(a.std_drinks) })),
+    sleepDays: learnDays.map((d) => ({ date: d.date, sleep_min: d.sleep_min, bedtime_min: d.bedtime_min })),
+  });
+  const numbers = weekNumbers(learnDays, week, (alcoholRes.data ?? []).length > 0 ? (alcoholRes.data ?? []).map((a) => ({ date: a.date as string, std_drinks: Number(a.std_drinks) })) : null, meals);
+  const extras = { numbers, learned: learned.preferences.map((p) => p.text) };
+
   // 4. Plan: adherence and the review of the coming days.
   let review = "no_plan";
   let adherenceLastWeek = null;
@@ -202,6 +235,8 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
           insights: found.slice(0, 6).map((f) => f.body),
           changes,
           brain,
+          extras,
+          cycleNote: cycle?.today ? cycleWeekNote(cycle.today) : null,
         });
       } catch (err) {
         review = `error: ${describeAiError(err)}`;
@@ -214,6 +249,29 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
       const rows = repeatWeek(sessions, missing, { planId: plan.id, userId, startsOn: plan.starts_on });
       await db.from("plan_sessions").upsert(rows, { onConflict: "plan_id,date" });
     }
+  } else if (opts.allowAi && hasAiKey() && numbers.days_with_data >= 3) {
+    // Without a plan: a clear review of the week anyway.
+    try {
+      review = await digestWeek(db, profile, {
+        today,
+        week,
+        learnDays,
+        numbers,
+        learned: learned.preferences.map((p) => p.text),
+        insights: found.slice(0, 6).map((f) => f.body),
+        feedback: feedbackSummary(fbRes.data ?? []).recent,
+        tasks: taskStats(recsRes.data ?? [], today),
+        changes,
+        brain,
+        cycleNote: cycle?.today ? cycleWeekNote(cycle.today) : null,
+        weightTrend: weightTrendKgWeek(weights.filter((w) => w.date >= addDays(today, -28))),
+      });
+    } catch (err) {
+      review = `error: ${describeAiError(err)}`;
+    }
+  }
+  if (review === "created" && opts.notify) {
+    await sendPush(db, userId, weeklyMessage()).catch(() => undefined);
   }
 
   // 5. Save.
@@ -256,6 +314,8 @@ async function reviewWeek(
     insights: string[];
     changes: TargetChange[];
     brain: Record<string, unknown>;
+    extras: { numbers: WeekNumbers; learned: string[] };
+    cycleNote: string | null;
   },
 ): Promise<string> {
   const { plan, sessions, activities, today, week, remaining } = ctx;
@@ -305,8 +365,11 @@ async function reviewWeek(
       feedback: ctx.learnStats.feedback.recent,
       insights: ctx.insights,
       target_changes: ctx.changes.map((c) => c.reason),
+      app_understood: ctx.extras.learned,
     },
+    numbers_vs_previous_week: ctx.extras.numbers,
     brain: ctx.brain,
+    cycle: ctx.cycleNote,
     days_to_plan: upcoming,
   };
 
@@ -340,7 +403,96 @@ async function reviewWeek(
       date: week,
       kind: "weekly",
       model,
-      content: { headline: data.headline, summary: data.summary, wins: data.wins, focus: data.focus, changes: data.changes, adherence: input.adherence_last_week },
+      content: { headline: data.headline, summary: data.summary, wins: data.wins, focus: data.focus, changes: data.changes, adherence: input.adherence_last_week, ...ctx.extras },
+      task_state: {},
+      created_at: new Date().toISOString(),
+    },
+    { onConflict: "user_id,date,kind" },
+  );
+  if (error) throw new Error(`recommendations: ${error.message}`);
+  return "created";
+}
+
+/** The weekly review for people without a plan: what went well, what to focus on next. */
+async function digestWeek(
+  db: SupabaseClient,
+  profile: Profile,
+  ctx: {
+    today: string;
+    week: string;
+    learnDays: LearnDay[];
+    numbers: WeekNumbers;
+    learned: string[];
+    insights: string[];
+    feedback: ReturnType<typeof feedbackSummary>["recent"];
+    tasks: ReturnType<typeof taskStats>;
+    changes: TargetChange[];
+    brain: Record<string, unknown>;
+    cycleNote: string | null;
+    weightTrend: number | null;
+  },
+): Promise<string> {
+  const lastWeek = dateRange(addDays(ctx.week, -7), addDays(ctx.week, -1));
+  const byDate = new Map(ctx.learnDays.map((d) => [d.date, d]));
+  const input = {
+    today: ctx.today,
+    week: { from: lastWeek[0], to: lastWeek[6] },
+    days: lastWeek.map((date) => {
+      const d = byDate.get(date);
+      return {
+        date,
+        wd: weekdayShortRu(date),
+        sleep_min: d?.sleep_min ?? null,
+        bedtime: d?.bedtime_min != null ? minutesToClock(d.bedtime_min) : null,
+        hrv: d?.hrv != null ? round(d.hrv, 0) : null,
+        resting_hr: d?.rhr ?? null,
+        readiness: d?.readiness ?? null,
+        steps: d?.steps ?? null,
+        workout_min: d?.workout_min ?? 0,
+        energy: d?.energy ?? null,
+        mood: d?.mood ?? null,
+        alcohol_portions: d?.alcohol ?? null,
+      };
+    }),
+    numbers_vs_previous_week: ctx.numbers,
+    weight_trend_kg_week: ctx.weightTrend,
+    learning: {
+      tasks: ctx.tasks.days ? { rate: ctx.tasks.rate, by_category: ctx.tasks.by_category, skipped: ctx.tasks.skipped_examples, done: ctx.tasks.done_examples } : null,
+      feedback: ctx.feedback,
+      app_understood: ctx.learned,
+      insights: ctx.insights,
+      target_changes: ctx.changes.map((c) => c.reason),
+    },
+    brain: ctx.brain,
+    cycle: ctx.cycleNote,
+  };
+  const { data, model } = await callStructured({
+    userId: profile.id,
+    task: "weekly",
+    model: modelFor(profile.ai_settings, "weekly"),
+    settings: profile.ai_settings,
+    system: WEEKLY_DIGEST_SYSTEM,
+    effort: "medium",
+    maxTokens: 8000,
+    schema: WeeklyDigestSchema,
+    content: [{ type: "text", text: `Данные за неделю (JSON):\n${JSON.stringify(input)}\n\nПодведи итоги недели.` }],
+  });
+  const { error } = await db.from("recommendations").upsert(
+    {
+      user_id: profile.id,
+      date: ctx.week,
+      kind: "weekly",
+      model,
+      content: {
+        headline: data.headline,
+        summary: data.summary,
+        wins: data.wins,
+        focus: data.focus,
+        observations: data.observations,
+        changes: ctx.changes.map((c) => c.reason),
+        numbers: ctx.numbers,
+        learned: ctx.learned,
+      },
       task_state: {},
       created_at: new Date().toISOString(),
     },

@@ -72,3 +72,13 @@ export const WeeklyReviewSchema = z.object({
   sessions: z.array(SessionSchema),
 });
 export type WeeklyReview = z.infer<typeof WeeklyReviewSchema>;
+
+/** The weekly review for people without a plan (nothing to reschedule). */
+export const WeeklyDigestSchema = z.object({
+  headline: z.string(),
+  summary: z.string(),
+  wins: z.array(z.string()),
+  /** What the numbers of the week show about this person (with the numbers). */
+  observations: z.array(z.string()),
+  focus: z.array(z.string()),
+});

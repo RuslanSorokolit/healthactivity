@@ -8,6 +8,7 @@
  */
 import type { ActivityRow, ActivityType, BodyRow, DailyMetricRow, RawRecord, SleepRow, SourceBatch } from "../types";
 import { emptyBatch, mergeDaily } from "../types";
+import { cycleDaysFrom, type AppleCycleDay } from "./cycle";
 
 type Json = Record<string, unknown>;
 
@@ -295,6 +296,8 @@ export interface AppleSummary {
   from: string | null;
   to: string | null;
   unknownMetrics: string[];
+  /** Menstrual flow by day, if Health Auto Export sent it (private). */
+  cycle: AppleCycleDay[];
 }
 
 /** Health Auto Export sends `{ data: { metrics, workouts } }` (or the same without `data`). */
@@ -314,11 +317,19 @@ export function mapHealthAutoExport(payload: unknown): AppleSummary {
   const sleepByDate = new Map<string, SleepRow>();
   const unknown: string[] = [];
   const raw: RawRecord[] = [];
+  const cycleSamples: Array<{ date: string; value: unknown }> = [];
 
   for (const m of metrics) {
     const key = metricKey(m.name);
     const units = typeof m.units === "string" ? m.units.toLowerCase() : "";
     const entries = Array.isArray(m.data) ? m.data.filter(isObj) : [];
+    if (/menstrua/.test(key)) {
+      for (const e of entries) {
+        const date = localDay(e.date ?? e.startDate ?? e.start);
+        if (date) cycleSamples.push({ date, value: e.value ?? e.qty });
+      }
+      continue;
+    }
     if (!MAPPED_METRICS.has(key)) {
       if (key && entries.length) unknown.push(key);
       continue;
@@ -435,5 +446,5 @@ export function mapHealthAutoExport(payload: unknown): AppleSummary {
   batch.raw = raw;
 
   const dates = [...batch.daily.map((d) => d.date), ...batch.sleep.map((s) => s.date), ...activities.map((a) => a.local_date), ...bodyRows.map((b) => b.date)].sort();
-  return { batch, from: dates[0] ?? null, to: dates.at(-1) ?? null, unknownMetrics: [...new Set(unknown)] };
+  return { batch, from: dates[0] ?? null, to: dates.at(-1) ?? null, unknownMetrics: [...new Set(unknown)], cycle: cycleDaysFrom(cycleSamples) };
 }

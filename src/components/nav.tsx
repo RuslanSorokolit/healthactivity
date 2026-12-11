@@ -4,22 +4,24 @@ import clsx from "clsx";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
-import { Brain, ChartLine, ClipboardList, HeartPulse, Scale, Settings, Trophy, Users, Utensils } from "lucide-react";
+import { Brain, ChartLine, ClipboardList, HeartPulse, Scale, Settings, Sparkles, Trophy, Users, Utensils } from "lucide-react";
 
-const ITEMS = [
-  // On phones "Фокус" opens from the focus section of "Сегодня", so that tab lights up there.
-  { href: "/", label: "Сегодня", icon: HeartPulse, tab: true, also: "/focus" },
+const ITEMS: Array<{ href: string; label: string; icon: typeof HeartPulse; tab: boolean; also?: string[] }> = [
+  // On phones "Фокус" and "Цикл" open from "Сегодня", so that tab lights up there.
+  { href: "/", label: "Сегодня", icon: HeartPulse, tab: true, also: ["/focus", "/cycle"] },
   // On phones "Вес" opens from the plan (the weight goal card), so "План" lights up there too.
-  { href: "/plan", label: "План", icon: ClipboardList, tab: true, also: "/body" },
+  { href: "/plan", label: "План", icon: ClipboardList, tab: true, also: ["/body"] },
   { href: "/focus", label: "Фокус", icon: Brain, tab: false },
   { href: "/food", label: "Еда", icon: Utensils, tab: true },
-  { href: "/trends", label: "Тренды", icon: ChartLine, tab: true },
+  // "Итоги" opens from the advice and from «Тренды» on phones.
+  { href: "/trends", label: "Тренды", icon: ChartLine, tab: true, also: ["/insights"] },
+  { href: "/insights", label: "Итоги", icon: Sparkles, tab: false },
   { href: "/body", label: "Вес", icon: Scale, tab: false },
   { href: "/game", label: "Прогресс", icon: Trophy, tab: true },
   { href: "/people", label: "Люди", icon: Users, tab: true },
   // On phones settings open from the gear on "Сегодня".
   { href: "/settings", label: "Настройки", icon: Settings, tab: false },
-] as const;
+];
 
 const badge = { value: 0, at: 0, loading: false, listeners: new Set<() => void>() };
 
@@ -83,7 +85,7 @@ export function TabBar() {
       <ul className="mx-auto grid max-w-lg grid-cols-6">
         {ITEMS.filter((i) => i.tab).map((item) => {
           const { href, label, icon: Icon } = item;
-          const active = isActive(href) || ("also" in item && isActive(item.also));
+          const active = isActive(href) || Boolean(item.also?.some(isActive));
           return (
             <li key={href}>
               <Link
@@ -121,8 +123,9 @@ export function SideNav({ footer }: { footer?: ReactNode }) {
         <span className="text-[17px] font-bold tracking-tight">Health</span>
       </Link>
       <div className="flex flex-col gap-0.5">
-        {ITEMS.map(({ href, label, icon: Icon }) => {
-          const active = isActive(href);
+        {ITEMS.map(({ href, label, icon: Icon, also }) => {
+          // A page without its own item lights up the section it opens from.
+          const active = isActive(href) || (!ITEMS.some((i) => isActive(i.href)) && Boolean(also?.some(isActive)));
           return (
             <Link
               key={href}

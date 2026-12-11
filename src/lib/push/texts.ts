@@ -42,6 +42,17 @@ export function eveningMessage(content: { sleep?: { bedtime?: string; advice?: s
   };
 }
 
+/** Monday: the weekly review is ready. A fixed text: Claude's headline may mention weight or alcohol. */
+export function weeklyMessage(): PushMessage {
+  return {
+    kind: "morning",
+    title: "Итоги недели готовы 📊",
+    body: "Посмотрите, как прошла неделя и на чём сосредоточиться дальше.",
+    url: "/insights",
+    tag: "weekly",
+  };
+}
+
 export interface ChallengeRef {
   id: string;
   title: string;

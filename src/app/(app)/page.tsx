@@ -8,7 +8,7 @@ import { hasAiKey } from "@/lib/ai/client";
 import { AI_MODELS, isAiModel } from "@/lib/ai/models";
 import type { Recommendation } from "@/lib/ai/recommendation";
 import type { ReadinessComponent } from "@/lib/metrics/readiness";
-import { addDays, formatDayRu, formatMinutes, formatTimeIn, localHour, nowMs, plural } from "@/lib/utils/dates";
+import { addDays, formatDayRu, formatMinutes, formatTimeIn, localHour, nowMs, plural, weekStart, weekdayIndex } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/num";
 import { Card, IconChip, Notice, PageHeader, PageSkeleton, Split, Stat } from "@/components/ui";
 import { buttonClass } from "@/components/button-class";
@@ -28,6 +28,9 @@ import { AdviceFeedback } from "@/components/feedback";
 import type { FeedbackSection } from "@/lib/learning/stats";
 import type { Targets } from "@/lib/learning/targets";
 import { KIND_LABELS, type SessionKind } from "@/lib/plan/types";
+import { loadCycle } from "@/lib/cycle/server";
+import { PHASES } from "@/lib/cycle/rules";
+import { CycleEnableButton, PeriodButtons, SymptomChips } from "./cycle/cycle-client";
 
 export const metadata: Metadata = { title: "Сегодня" };
 // Server actions on this page sync the tracker and call Claude.
@@ -69,6 +72,17 @@ async function Today() {
     pendingActions(supabase, userId).catch(() => ({ invites: 0, reviews: 0 })),
     supabase.from("alcohol_drinks").select("std_drinks, kcal, created_at").eq("user_id", userId).eq("date", addDays(today, -1)),
   ]);
+  const [cycle, weeklyRes] = await Promise.all([
+    loadCycle(supabase, userId, today, { includeDisabled: true }).catch(() => null),
+    weekdayIndex(today) <= 2
+      ? supabase.from("recommendations").select("content").eq("user_id", userId).eq("kind", "weekly").eq("date", weekStart(today)).maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+  const weekly = (weeklyRes.data?.content ?? null) as { headline?: string; summary?: string } | null;
+  // Cycle: a card for people who track it; a one-time offer for women who have not decided yet.
+  const cycleCard = cycle?.settings.enabled ? cycle : null;
+  const cycleOffer = !cycle && profile.sex === "female";
+  const cycleToday = cycleCard?.days.find((d) => d.date === today) ?? null;
   // The morning after: practical recovery tips (private; shown from 06:00).
   const lastNight = (drinksRes.data ?? []).reduce(
     (acc, d) => ({ std: acc.std + Number(d.std_drinks), kcal: acc.kcal + Number(d.kcal), at: d.created_at > acc.at ? d.created_at : acc.at }),
@@ -238,6 +252,52 @@ async function Today() {
               </Card>
             )}
 
+            {cycleCard && (
+              <Card
+                title={cycleCard.today ? `${PHASES[cycleCard.today.phase].emoji} День ${cycleCard.today.day} · ${PHASES[cycleCard.today.phase].label.toLowerCase()}` : "Цикл"}
+                action={
+                  <Link href="/cycle" className="shrink-0 pt-0.5 text-sm font-semibold text-accent-ink">
+                    Календарь →
+                  </Link>
+                }
+              >
+                {cycleCard.today ? (
+                  <>
+                    <p className="text-sm text-ink-2">{PHASES[cycleCard.today.phase].short}</p>
+                    {!cycleCard.today.in_period && (
+                      <p className="mt-1.5 text-sm">
+                        {cycleCard.today.days_to_next < 0
+                          ? `Задержка ${-cycleCard.today.days_to_next} ${plural(-cycleCard.today.days_to_next, ["день", "дня", "дней"])}`
+                          : cycleCard.today.days_to_next === 0
+                            ? "Месячные ожидаются примерно сегодня"
+                            : `Месячные примерно через ${cycleCard.today.days_to_next} ${plural(cycleCard.today.days_to_next, ["день", "дня", "дней"])}`}
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-sm text-ink-2">Отметьте, когда начнутся месячные: с этого дня советы будут учитывать фазу цикла.</p>
+                )}
+                <div className="mt-3">
+                  <PeriodButtons inPeriod={Boolean(cycleCard.today?.in_period)} compact />
+                </div>
+                <p className="mb-1.5 mt-3 text-xs font-semibold text-ink-2">Как вы сегодня?</p>
+                <SymptomChips date={today} selected={cycleToday?.symptoms ?? []} only={["cramps", "headache", "fatigue", "bloating", "mood", "high_energy"]} />
+              </Card>
+            )}
+            {cycleOffer && (
+              <Card title="Учитывать женский цикл?">
+                <p className="text-sm text-ink-2">
+                  Советы станут точнее: тяжёлые тренировки на дни, когда сил больше, мягче перед месячными, и прибавка веса из-за воды не будет принята за жир. Видно только вам.
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Link href="/cycle" className={`${buttonClass("primary")} min-h-10 px-4 text-sm`}>
+                    Настроить
+                  </Link>
+                  <CycleEnableButton enabled={false} label="Не нужно" />
+                </div>
+              </Card>
+            )}
+
             <Card
               title="Еда сегодня"
               action={
@@ -299,6 +359,21 @@ async function Today() {
           </>
         }
       >
+        {weekly?.headline && (
+          <Link href="/insights" className="block rounded-3xl transition active:scale-[0.99]">
+            <section className="flex items-center gap-3.5 rounded-3xl border border-accent/25 bg-accent-wash p-4 sm:p-5">
+              <IconChip color="var(--accent)" size="lg">
+                <Sparkles />
+              </IconChip>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold uppercase tracking-[0.08em] text-accent-ink">Итоги недели</p>
+                <p className="mt-0.5 text-[15px] font-bold leading-snug">{weekly.headline}</p>
+              </div>
+              <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
+            </section>
+          </Link>
+        )}
+
         {hangoverTips.length > 0 && (
           <Card
             title="После вчерашнего вечера"
@@ -411,7 +486,10 @@ async function Today() {
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
               <p className="text-xs text-ink-3">
-                {rec?.model && isAiModel(rec.model) ? AI_MODELS[rec.model].label : rec?.model} · {formatTimeIn(profile.timezone, rec!.created_at)} · не медицинская консультация
+                {rec?.model && isAiModel(rec.model) ? AI_MODELS[rec.model].label : rec?.model} · {formatTimeIn(profile.timezone, rec!.created_at)} · не медицинская консультация ·{" "}
+                <Link href="/insights" className="font-semibold text-accent-ink">
+                  как советы учатся
+                </Link>
               </p>
               <AdviceFeedback date={today} section="overall" initial={fb.get("overall") ?? null} label="Совет полезен?" />
             </div>

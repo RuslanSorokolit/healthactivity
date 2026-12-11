@@ -55,6 +55,8 @@ export interface SnapshotInput {
   brain?: unknown;
   /** Private alcohol log: last evening and the week (null when nothing logged lately). */
   alcohol?: unknown;
+  /** Menstrual cycle: day, phase, symptoms (only when the person turned cycle tracking on). */
+  cycle?: unknown;
 }
 
 const r0 = (v: number | null | undefined) => (v == null ? null : Math.round(v));
@@ -221,5 +223,6 @@ export function buildSnapshot(input: SnapshotInput) {
     learning: input.learning ?? null,
     brain: input.brain ?? null,
     alcohol: input.alcohol ?? null,
+    cycle: input.cycle ?? null,
   };
 }

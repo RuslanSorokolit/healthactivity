@@ -162,7 +162,7 @@ async function syncUser(userId: string, trigger: SyncTrigger): Promise<SyncOutco
     stats.scored = scored;
 
     // Once a week: personal patterns, adapted targets and the plan review (before the advice uses them).
-    if (trigger !== "cron_refresh") stats.weekly = await maybeRunWeekly(db, profile, today, { allowAi: true });
+    if (trigger !== "cron_refresh") stats.weekly = await maybeRunWeekly(db, profile, today, { allowAi: true, notify: trigger === "cron" || trigger === "cron_retry" });
 
     // The morning recommendation.
     const rec = trigger === "cron_refresh" ? "skipped" : await maybeRecommend(db, profile, today, trigger);
@@ -241,7 +241,7 @@ export async function afterNewData(
   const stats: Record<string, unknown> = {};
   if (lo <= hi) stats.scored = await recomputeScores(db, profile.id, lo, hi);
   if (recommendTrigger && !(recommendTrigger === "push" && localHour(profile.timezone) < profile.sync_hour)) {
-    stats.weekly = await maybeRunWeekly(db, profile, today, { allowAi: true });
+    stats.weekly = await maybeRunWeekly(db, profile, today, { allowAi: true, notify: recommendTrigger !== "manual" });
   }
   if (recommendTrigger) stats.recommendation = await maybeRecommend(db, profile, today, recommendTrigger);
   try {
@@ -383,7 +383,7 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
   }
 
   // The personal plan and what the app has learned from past advice.
-  const advice = await loadAdviceContext(db, userId, today, activities180);
+  const advice = await loadAdviceContext(db, userId, today, activities180, days);
   // Private alcohol log: last evening and the week (never blocks the advice).
   const alcohol = await db
     .from("alcohol_drinks")
@@ -431,6 +431,7 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
     learning: advice.learning,
     brain,
     alcohol,
+    cycle: advice.cycle,
   });
 
   const { content, model } = await generateDailyRecommendation({

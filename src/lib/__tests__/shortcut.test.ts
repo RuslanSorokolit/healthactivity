@@ -238,3 +238,35 @@ describe("Health Sync shortcut: the ready-made one (scripts/shortcut), iPhone in
     expect(readStamp("3 квіт. 2026 р., 23:05", TZ)).toMatchObject({ date: "2026-04-03", time: "23:05:00" });
   });
 });
+
+describe("menstrual flow from Apple", () => {
+  it("reads HealthKit codes and words in three languages", async () => {
+    const { flowFromApple, cycleDaysFrom } = await import("../sources/apple/cycle");
+    expect(flowFromApple(2)).toBe("light");
+    expect(flowFromApple("4")).toBe("heavy");
+    expect(flowFromApple(5)).toBe("none");
+    expect(flowFromApple("Medium")).toBe("medium");
+    expect(flowFromApple("Умеренные")).toBe("medium");
+    expect(flowFromApple("Обильные")).toBe("heavy");
+    expect(flowFromApple("Слабкі")).toBe("light");
+    expect(flowFromApple("Рясні")).toBe("heavy");
+    expect(flowFromApple("Не указано")).toBe("medium");
+    expect(flowFromApple("Нет")).toBe("none");
+    expect(flowFromApple("что-то")).toBeNull();
+    expect(cycleDaysFrom([{ date: "2026-12-01", value: "Light" }, { date: "2026-12-01", value: "Heavy" }, { date: "2026-12-02", value: 5 }])).toEqual([
+      { date: "2026-12-01", flow: "heavy" },
+      { date: "2026-12-02", flow: null },
+    ]);
+  });
+
+  it("parses an optional #cycle section of the shortcut", () => {
+    const text = ["#steps", "2026-12-08", "2026-12-09", "5000", "6000", "#cycle", "2026-12-07T08:00:00+08:00", "2026-12-08T08:00:00+08:00", "Medium", "Light"].join("\n");
+    const r = parseShortcut(text, "Asia/Kuala_Lumpur", "2026-12-10");
+    expect(r.cycle).toEqual([
+      { date: "2026-12-07", flow: "medium" },
+      { date: "2026-12-08", flow: "light" },
+    ]);
+    expect(r.counts.cycle).toBe(2);
+    expect(r.batch.daily.length).toBe(1);
+  });
+});
