@@ -49,6 +49,11 @@ describe("Health Sync shortcut: lines", () => {
     expect(stageOf("Awake")).toBe("awake");
     expect(stageOf("In Bed")).toBe("inbed");
     expect(stageOf("Asleep")).toBe("asleep");
+    // Ukrainian iPhone (seen on a real phone): Повільний / Глибокий / Швидкий / Без сну
+    expect(stageOf("Повільний")).toBe("core");
+    expect(stageOf("Глибокий")).toBe("deep");
+    expect(stageOf("Швидкий")).toBe("rem");
+    expect(stageOf("Без сну")).toBe("awake");
   });
 
   it("turns JSON fields into sections", () => {
