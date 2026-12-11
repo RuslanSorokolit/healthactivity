@@ -4,34 +4,33 @@ import type { NutritionTargets } from "@/lib/plan/types";
 import type { Targets } from "@/lib/learning/targets";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ChevronLeft, ChevronRight, Wine } from "lucide-react";
+import { ChevronLeft, ChevronRight, Lightbulb, Wine } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import type { Recommendation } from "@/lib/ai/recommendation";
-import { addDays, formatDayRu, formatTimeIn, isIsoDate } from "@/lib/utils/dates";
+import { addDays, formatDayRu, formatTimeIn, isIsoDate, nowMs } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/num";
 import { Card, Split, Notice, PageHeader, PageSkeleton } from "@/components/ui";
 import { Spinner } from "@/components/submit-button";
 import { AutoRefresh } from "../today-client";
-import { AddItemForm, AddMealForm, DeleteItemButton, GramsInput, MealActions } from "./food-client";
+import { DeleteItemButton, GramsInput, MealCapture, MealTools, MealTypeSelect, RepeatChips } from "./food-client";
+import { effectiveStatus, repeatCandidates } from "@/lib/food/rules";
 import { AlcoholLog, type DrinkItem } from "./alcohol-client";
 import { eveningOf, type DrinkKind } from "@/lib/alcohol/rules";
 
 export const metadata: Metadata = { title: "Еда" };
-// Claude analyses the photo inside the server action.
-export const maxDuration = 120;
+// Claude analyses the photo right after the server action answers (after()).
+export const maxDuration = 300;
 
 export default function FoodPage({ searchParams }: PageProps<"/food">) {
   return (
     <>
-      <PageHeader title="Еда" subtitle="Фото тарелки → калории и БЖУ. Граммовку можно поправить." />
+      <PageHeader title="Еда" subtitle="Сфотографируйте тарелку: Claude посчитает калории и БЖУ. Всё можно поправить." />
       <Suspense fallback={<PageSkeleton />}>
         <Food searchParams={searchParams} />
       </Suspense>
     </>
   );
 }
-
-const MEAL_LABEL: Record<string, string> = { breakfast: "Завтрак", lunch: "Обед", dinner: "Ужин", snack: "Перекус" };
 
 interface MealRow {
   id: string;
@@ -43,13 +42,15 @@ interface MealRow {
   status: string;
   ai_comment: string | null;
   ai_confidence: number | null;
+  tip: string | null;
   error: string | null;
+  updated_at: string;
   kcal: number;
   protein_g: number;
   fat_g: number;
   carbs_g: number;
   fiber_g: number;
-  meal_items: Array<{ id: string; name: string; grams: number; kcal_per_100g: number; protein_per_100g: number; confidence: number | null; edited: boolean; position: number }>;
+  meal_items: Array<{ id: string; name: string; grams: number; kcal_per_100g: number; protein_per_100g: number; fat_per_100g: number; carbs_per_100g: number; confidence: number | null; edited: boolean; position: number }>;
 }
 
 async function Food({ searchParams }: { searchParams: PageProps<"/food">["searchParams"] }) {
@@ -61,10 +62,10 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
 
   // Drinks after midnight still belong to last night, so today's list may show yesterday's evening.
   const evening = isToday ? eveningOf(profile.timezone, new Date()) : date;
-  const [mealsRes, recRes, planRes, learnRes, drinksRes] = await Promise.all([
+  const [mealsRes, recRes, planRes, learnRes, drinksRes, recentRes] = await Promise.all([
     supabase
       .from("meals")
-      .select("id, eaten_at, meal_type, title, note, photo_path, status, ai_comment, ai_confidence, error, kcal, protein_g, fat_g, carbs_g, fiber_g, meal_items(id, name, grams, kcal_per_100g, protein_per_100g, confidence, edited, position)")
+      .select("id, eaten_at, meal_type, title, note, photo_path, status, ai_comment, ai_confidence, tip, error, updated_at, kcal, protein_g, fat_g, carbs_g, fiber_g, meal_items(id, name, grams, kcal_per_100g, protein_per_100g, fat_per_100g, carbs_per_100g, confidence, edited, position)")
       .eq("user_id", userId)
       .eq("local_date", date)
       .order("eaten_at", { ascending: true }),
@@ -77,6 +78,14 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
       .eq("user_id", userId)
       .in("date", [...new Set([evening, date])])
       .order("drank_at", { ascending: true }),
+    supabase
+      .from("meals")
+      .select("id, title, kcal, local_date, eaten_at")
+      .eq("user_id", userId)
+      .eq("status", "ready")
+      .gte("local_date", addDays(today, -30))
+      .order("eaten_at", { ascending: false })
+      .limit(80),
   ]);
   const drinkRows = (drinksRes.data ?? []) as Array<{ id: string; date: string; drank_at: string; kind: DrinkKind; volume_ml: number; abv: number; count: number; std_drinks: number; kcal: number }>;
   const drinks: DrinkItem[] = drinkRows
@@ -92,7 +101,12 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
       time: formatTimeIn(profile.timezone, d.drank_at),
     }));
   const alcoholKcal = drinkRows.filter((d) => d.date === date).reduce((s, d) => s + Number(d.kcal), 0);
-  const meals = (mealsRes.data ?? []) as unknown as MealRow[];
+  const now = nowMs();
+  const meals = ((mealsRes.data ?? []) as unknown as MealRow[]).map((m) => ({ ...m, status: effectiveStatus(m.status, m.updated_at, now) }));
+  const repeats = repeatCandidates(
+    (recentRes.data ?? []).map((m) => ({ ...m, kcal: Number(m.kcal) })),
+    date,
+  ).map((m) => ({ id: m.id, title: m.title!, kcal: m.kcal }));
   // The day's advice sets the target; without it, the plan's numbers.
   const planNutrition = effectiveNutrition(
     (planRes.data?.targets as { nutrition?: NutritionTargets } | undefined)?.nutrition,
@@ -160,27 +174,27 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
         </Card>
         }
       >
-      <Card title="Добавить еду">
-        <AddMealForm date={date} isToday={isToday} />
+      <Card title={isToday ? "Что вы съели?" : `Добавить еду за ${formatDayRu(date)}`}>
+        <MealCapture date={date} />
+        {repeats.length > 0 && (
+          <div className="mt-4 border-t border-line pt-4">
+            <RepeatChips items={repeats} date={date} />
+          </div>
+        )}
       </Card>
 
       {meals.map((m) => (
         <Card key={m.id}>
           <div className="flex gap-3">
             {m.photo_path && urls.get(m.photo_path) && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={urls.get(m.photo_path)} alt={m.title ?? "Фото еды"} className="size-20 shrink-0 rounded-2xl object-cover" />
+              <a href={urls.get(m.photo_path)} target="_blank" rel="noreferrer" className="shrink-0" aria-label="Открыть фото">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={urls.get(m.photo_path)} alt={m.title ?? "Фото еды"} className="size-20 rounded-2xl object-cover sm:size-24" />
+              </a>
             )}
             <div className="min-w-0 flex-1">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-xs text-ink-2">
-                    {m.meal_type ? MEAL_LABEL[m.meal_type] : "Приём пищи"} · {formatTimeIn(profile.timezone, m.eaten_at)}
-                  </div>
-                  <div className="truncate text-[17px] font-bold tracking-tight">{m.title ?? m.note ?? "Без названия"}</div>
-                </div>
-                <MealActions mealId={m.id} canRetry={m.status !== "analyzing" && Boolean(m.photo_path || m.note)} />
-              </div>
+              <MealTypeSelect mealId={m.id} value={m.meal_type} time={formatTimeIn(profile.timezone, m.eaten_at)} />
+              <div className="text-[17px] font-bold leading-snug tracking-tight">{m.title ?? (m.status === "analyzing" ? "Новый приём пищи" : m.note) ?? "Без названия"}</div>
               {m.status === "ready" && (
                 <div className="tabular mt-1 text-sm">
                   <span className="font-semibold">{fmt(m.kcal)} ккал</span>
@@ -192,39 +206,53 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
               )}
               {m.status === "analyzing" && (
                 <p className="mt-1 flex items-center gap-2 text-sm text-ink-2">
-                  <Spinner /> Claude считает…
+                  <Spinner /> Claude считает калории…
                 </p>
               )}
             </div>
           </div>
           {m.status === "failed" && m.error && (
-            <div className="mt-2">
+            <div className="mt-3">
               <Notice tone="warn">{m.error}</Notice>
             </div>
           )}
-          {m.meal_items.length > 0 && (
+          {m.status === "stale" && (
+            <div className="mt-3">
+              <Notice tone="warn">Ответ от Claude не пришёл. Нажмите «Пересчитать».</Notice>
+            </div>
+          )}
+          {m.meal_items.length > 0 && m.status !== "analyzing" && (
             <ul className="mt-3 divide-y divide-line">
               {[...m.meal_items]
                 .sort((a, b) => a.position - b.position)
-                .map((i) => (
-                  <li key={i.id} className="flex items-center gap-2 py-1.5">
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm">
-                        {i.name}
-                        {i.confidence != null && i.confidence < 0.5 && !i.edited && <span className="ml-1 text-xs text-ink-2">(проверьте)</span>}
+                .map((i) => {
+                  const g = Number(i.grams) / 100;
+                  return (
+                    <li key={i.id} className="flex items-center gap-2 py-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm leading-snug">
+                          {i.name}
+                          {i.confidence != null && i.confidence < 0.5 && !i.edited && <span className="ml-1 text-xs text-warning">· проверьте</span>}
+                        </div>
+                        <div className="tabular text-xs text-ink-2">
+                          {fmt(g * Number(i.kcal_per_100g))} ккал · Б {fmt(g * Number(i.protein_per_100g))} · Ж {fmt(g * Number(i.fat_per_100g))} · У {fmt(g * Number(i.carbs_per_100g))}
+                        </div>
                       </div>
-                      <div className="tabular text-xs text-ink-2">
-                        {fmt((Number(i.grams) * Number(i.kcal_per_100g)) / 100)} ккал · белок {fmt((Number(i.grams) * Number(i.protein_per_100g)) / 100)} г
-                      </div>
-                    </div>
-                    <GramsInput itemId={i.id} grams={Number(i.grams)} />
-                    <DeleteItemButton itemId={i.id} />
-                  </li>
-                ))}
+                      <GramsInput itemId={i.id} grams={Number(i.grams)} />
+                      <DeleteItemButton itemId={i.id} />
+                    </li>
+                  );
+                })}
             </ul>
           )}
-          {m.ai_comment && m.status === "ready" && <p className="mt-2 text-xs text-ink-2">{m.ai_comment}</p>}
-          {m.status !== "analyzing" && <AddItemForm mealId={m.id} />}
+          {m.status === "ready" && m.tip && (
+            <p className="mt-3 flex gap-2 rounded-2xl bg-accent-wash px-3 py-2.5 text-sm leading-relaxed">
+              <Lightbulb aria-hidden className="mt-0.5 size-4 shrink-0 text-accent-ink" />
+              <span>{m.tip}</span>
+            </p>
+          )}
+          {m.ai_comment && m.status === "ready" && <p className="mt-2 text-xs leading-relaxed text-ink-2">{m.ai_comment}</p>}
+          {m.status !== "analyzing" && <MealTools mealId={m.id} ready={m.status === "ready" && m.meal_items.length > 0} canRetry={Boolean(m.photo_path || m.note)} />}
         </Card>
       ))}
 

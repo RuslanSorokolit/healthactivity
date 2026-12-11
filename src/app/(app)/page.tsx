@@ -12,6 +12,7 @@ import { addDays, formatDayRu, formatMinutes, formatTimeIn, localHour, nowMs, pl
 import { fmt } from "@/lib/utils/num";
 import { Card, IconChip, Notice, PageHeader, PageSkeleton, Split, Stat } from "@/components/ui";
 import { buttonClass } from "@/components/button-class";
+import { Spinner } from "@/components/submit-button";
 import { SHORTCUT_RUN_URL } from "@/lib/sources/apple/shortcut";
 import { pendingActions } from "@/lib/challenges/server";
 import { portions, portionsWord, recoveryTips } from "@/lib/alcohol/rules";
@@ -21,6 +22,8 @@ import { PART_MAX } from "@/lib/game/points";
 import { levelFor } from "@/lib/game/levels";
 import { GameBootstrap } from "./game/game-client";
 import { AutoRefresh, CheckinForm, RecommendButton, SyncButton, TaskList } from "./today-client";
+import { MealCapture } from "./food/food-client";
+import { effectiveStatus } from "@/lib/food/rules";
 import { AdviceFeedback } from "@/components/feedback";
 import type { FeedbackSection } from "@/lib/learning/stats";
 import type { Targets } from "@/lib/learning/targets";
@@ -53,7 +56,7 @@ async function Today() {
     supabase.from("daily_scores").select("readiness, calibrating, components, load").eq("user_id", userId).eq("date", today).maybeSingle(),
     supabase.from("recommendations").select("content, task_state, model, created_at").eq("user_id", userId).eq("date", today).eq("kind", "daily").maybeSingle(),
     loadDays(supabase, userId, addDays(today, -1), today),
-    supabase.from("meals").select("kcal, protein_g, status").eq("user_id", userId).eq("local_date", today),
+    supabase.from("meals").select("id, title, kcal, protein_g, status, updated_at, eaten_at").eq("user_id", userId).eq("local_date", today).order("eaten_at"),
     supabase.from("checkins").select("energy, mood, focus, note").eq("user_id", userId).eq("date", today).maybeSingle(),
     supabase.from("player_stats").select("xp, level, streak_current, streak_today").eq("user_id", userId).maybeSingle(),
     supabase.from("daily_points").select("points, goal").eq("user_id", userId).eq("date", today).maybeSingle(),
@@ -86,7 +89,9 @@ async function Today() {
   const t = days.find((d) => d.date === today);
   const y = days.find((d) => d.date === addDays(today, -1));
   const components = ((score?.components as { list?: ReadinessComponent[] } | null)?.list ?? []) as ReadinessComponent[];
-  const meals = (mealsRes.data ?? []).filter((m) => m.status === "ready");
+  const nowTs = nowMs();
+  const mealsToday = (mealsRes.data ?? []).map((m) => ({ ...m, status: effectiveStatus(m.status, m.updated_at, nowTs) }));
+  const meals = mealsToday.filter((m) => m.status === "ready");
   const eaten = { kcal: meals.reduce((s, m) => s + Number(m.kcal), 0), protein: meals.reduce((s, m) => s + Number(m.protein_g), 0) };
   const aiReady = hasAiKey();
   const connected = Boolean(conn || apple || android);
@@ -138,7 +143,7 @@ async function Today() {
 
   return (
     <div className="space-y-4 lg:space-y-5">
-      {syncing && <AutoRefresh />}
+      {(syncing || mealsToday.some((m) => m.status === "analyzing")) && <AutoRefresh seconds={syncing ? 8 : 5} />}
       <PageHeader
         eyebrow={
           <>
@@ -232,6 +237,44 @@ async function Today() {
                 <TaskList date={today} tasks={content.tasks} state={(rec?.task_state as Record<string, boolean>) ?? {}} />
               </Card>
             )}
+
+            <Card
+              title="Еда сегодня"
+              action={
+                <Link href="/food" className="pt-0.5 text-sm font-semibold text-accent-ink">
+                  Дневник →
+                </Link>
+              }
+            >
+              <p className="tabular mb-3 text-sm text-ink-2">
+                <span className="text-[17px] font-bold text-ink">{fmt(eaten.kcal)}</span>
+                {content?.nutrition.kcal_target ? <> из {fmt(content.nutrition.kcal_target)} ккал</> : " ккал"} · белок {fmt(eaten.protein)}
+                {content?.nutrition.protein_g ? <> из {content.nutrition.protein_g}</> : null} г
+              </p>
+              {mealsToday.length > 0 && (
+                <ul className="mb-3 space-y-1.5 text-sm">
+                  {mealsToday.map((m) => (
+                    <li key={m.id} className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 truncate">{m.title ?? (m.status === "analyzing" ? "Новый приём пищи" : "Без названия")}</span>
+                      <span className="tabular flex shrink-0 items-center gap-1.5 text-ink-2">
+                        {m.status === "analyzing" ? (
+                          <>
+                            <Spinner /> считаю
+                          </>
+                        ) : m.status === "ready" ? (
+                          `${fmt(m.kcal)} ккал`
+                        ) : (
+                          <Link href="/food" className="text-warning">
+                            проверить
+                          </Link>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <MealCapture date={today} compact />
+            </Card>
 
             {t && (
               <Card

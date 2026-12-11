@@ -58,7 +58,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
   const [connRes, runRes, usageRes, appleRes, pushRes, groupsRes, statsRes, storedPhoto, androidRes, androidPushRes] = await Promise.all([
     supabase.from("source_connections").select("status, last_success_at, last_error, key_expires_on, backfilled_from").eq("user_id", userId).eq("source", "garmin").maybeSingle(),
     supabase.from("sync_runs").select("status, trigger, started_at, finished_at, error, stats").eq("user_id", userId).eq("source", "garmin").order("started_at", { ascending: false }).limit(1).maybeSingle(),
-    supabase.from("ai_usage").select("cost_usd, created_at").eq("user_id", userId).gte("created_at", since30),
+    supabase.from("ai_usage").select("task, cost_usd, created_at").eq("user_id", userId).gte("created_at", since30),
     supabase.from("source_connections").select("status, last_success_at, last_error").eq("user_id", userId).eq("source", "apple_health").maybeSingle(),
     supabase.from("sync_runs").select("stats").eq("user_id", userId).eq("source", "apple_health").eq("trigger", "push").order("started_at", { ascending: false }).limit(1).maybeSingle(),
     sp.welcome ? supabase.from("groups").select("name, emoji").limit(1) : Promise.resolve({ data: [] as Array<{ name: string; emoji: string }> }),
@@ -86,6 +86,13 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
   const usage = usageRes.data ?? [];
   const spent30 = usage.reduce((s, u) => s + Number(u.cost_usd), 0);
   const spent24 = usage.filter((u) => Date.parse(u.created_at) >= since24).reduce((s, u) => s + Number(u.cost_usd), 0);
+  // What one call of each task costs on average (actual numbers from the last 30 days).
+  const perTask = (task: string) => {
+    const rows = usage.filter((u) => u.task === task);
+    if (!rows.length) return null;
+    const avg = rows.reduce((s, u) => s + Number(u.cost_usd), 0) / rows.length;
+    return `в среднем ${avg < 0.01 ? "меньше 1 ¢" : `${(avg * 100).toFixed(1).replace(".", ",")} ¢`} за раз · ${rows.length} за 30 дней`;
+  };
 
   let invites: Array<{ code: string; note: string | null; email: string | null; used_at: string | null; expires_at: string | null }> = [];
   if (profile.is_admin && hasAdminKey()) {
@@ -232,8 +239,8 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
         </p>
         <AiForm
           models={Object.entries(AI_MODELS).map(([id, m]) => ({ id, label: m.label, price: `$${m.input} / $${m.output}` }))}
-          tasks={(Object.keys(AI_TASKS) as AiTask[]).filter((t) => t !== "chat").map((t) => ({ id: t, label: AI_TASKS[t] }))}
-          current={{ daily: modelFor(profile.ai_settings, "daily"), food: modelFor(profile.ai_settings, "food") }}
+          tasks={(Object.keys(AI_TASKS) as AiTask[]).filter((t) => t !== "chat").map((t) => ({ id: t, label: AI_TASKS[t], hint: perTask(t) }))}
+          current={Object.fromEntries((Object.keys(AI_TASKS) as AiTask[]).map((t) => [t, modelFor(profile.ai_settings, t)]))}
           budget={dailyBudget(profile.ai_settings)}
         />
       </Card>
