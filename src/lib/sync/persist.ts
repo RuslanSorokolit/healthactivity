@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DailyMetricRow, SourceBatch, SourceId } from "../sources/types";
+import { sanitizeBatch } from "../sources/sanity";
 
 const DAILY_COLUMNS = [
   "steps", "step_goal", "distance_m", "active_kcal", "total_kcal", "intensity_moderate_min",
@@ -29,12 +30,32 @@ async function check<T extends { error: { message: string } | null }>(p: Promise
   return res;
 }
 
+/** The person's latest stored weight before `beforeDate`, from any source. */
+async function lastWeightKg(db: SupabaseClient, userId: string, beforeDate: string): Promise<number | null> {
+  const { data } = await db
+    .from("body_measurements")
+    .select("weight_kg")
+    .eq("user_id", userId)
+    .lt("date", beforeDate)
+    .not("weight_kg", "is", null)
+    .order("measured_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return typeof data?.weight_kg === "number" ? data.weight_kg : null;
+}
+
 /**
  * Saves one adapter batch. Daily rows are merged with what is already stored, so a
  * section that failed today (e.g. HRV) never wipes yesterday's good value.
+ * Every batch first goes through the sanity check (src/lib/sources/sanity.ts); the codes of
+ * what it dropped or corrected are returned for the sync log and the settings card.
  */
-export async function persistBatch(db: SupabaseClient, userId: string, source: SourceId, batch: SourceBatch) {
+export async function persistBatch(db: SupabaseClient, userId: string, source: SourceId, input: SourceBatch): Promise<{ warnings: string[] }> {
   const now = new Date().toISOString();
+  const firstWeighDay = input.body.map((b) => b.date).sort()[0];
+  const checked = sanitizeBatch(input, { lastWeightKg: firstWeighDay ? await lastWeightKg(db, userId, firstWeighDay) : null });
+  const batch = checked.batch;
+  if (checked.warnings.length) console.warn(`[persist] ${source} ${userId}: ${checked.warnings.join(", ")}`);
 
   // Raw payloads (deduplicated by record).
   const rawByKey = new Map<string, SourceBatch["raw"][number]>();
@@ -158,4 +179,5 @@ export async function persistBatch(db: SupabaseClient, userId: string, source: S
       );
     }
   }
+  return { warnings: checked.warnings };
 }

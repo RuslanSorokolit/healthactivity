@@ -79,6 +79,7 @@ export async function POST(request: Request) {
     ({ batch, from, to } = parsed);
     extra.sections = parsed.counts;
     if (parsed.problems.length) extra.problems = parsed.problems;
+    if (parsed.unknownStages.length) extra.unknown_stages = parsed.unknownStages.slice(0, 10);
     // The last text as sent, to see what a hand-built shortcut really produces.
     batch.raw.push({ kind: "shortcut_payload", record_key: "last", record_date: localDate(profile.timezone), payload: { text: body.slice(0, 30_000), length: body.length } });
   }
@@ -86,7 +87,8 @@ export async function POST(request: Request) {
   const now = new Date().toISOString();
 
   try {
-    await persistBatch(db, userId, "apple_health", batch);
+    const saved = await persistBatch(db, userId, "apple_health", batch);
+    if (saved.warnings.length) extra.problems = [...new Set([...((extra.problems as string[] | undefined) ?? []), ...saved.warnings])];
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await db.from("source_connections").update({ status: "error", last_sync_at: now, last_error: message.slice(0, 500) }).eq("id", conn.id);

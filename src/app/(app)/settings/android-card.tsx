@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { formatDayRu, formatTimeIn, localDate } from "@/lib/utils/dates";
+import { sanityText } from "@/lib/sources/sanity";
 import { Card, Notice } from "@/components/ui";
 import { AndroidConnectButton, CopyField, DisconnectAndroid } from "./settings-client";
 
@@ -14,6 +15,8 @@ export interface AndroidPush {
   days?: number;
   nights?: number;
   workouts?: number;
+  /** Codes from the sanity check (src/lib/sources/sanity.ts). */
+  problems?: string[];
 }
 
 const RELEASES = "https://github.com/mcnaveen/health-connect-webhook/releases/latest";
@@ -109,6 +112,14 @@ export async function AndroidCard({ userId, timezone, conn, lastPush }: { userId
             <Notice tone="info">Ссылка готова, данных пока не было. Выполните шаги ниже, в конце нажмите «Sync Now» в HC Webhook.</Notice>
           )}
           {conn?.last_error && <Notice tone="error">{conn.last_error}</Notice>}
+          {(lastPush?.problems ?? []).map((p) => {
+            const text = sanityText(p);
+            return text ? (
+              <Notice key={p} tone="warn">
+                {text}
+              </Notice>
+            ) : null;
+          })}
 
           <div>
             <p className="mb-1.5 font-medium">Ваша личная ссылка</p>

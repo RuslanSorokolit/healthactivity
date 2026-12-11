@@ -77,7 +77,7 @@ export async function POST(request: Request) {
     .eq("id", conn.id);
 
   const counts = { days: result.days, nights: result.nights, workouts: result.workouts, weights: result.weights };
-  const info = { records: result.records, deleted: result.deleted, skipped: result.skipped, unknown: result.unknown, app: (payload as { app_version?: unknown } | null)?.app_version ?? null };
+  const info = { records: result.records, deleted: result.deleted, skipped: result.skipped, unknown: result.unknown, problems: result.warnings, app: (payload as { app_version?: unknown } | null)?.app_version ?? null };
   const run = await db
     .from("sync_runs")
     .insert({ user_id: userId, source: "health_connect", trigger: "push", status: "ok", finished_at: now, stats: { ...counts, range: [result.from, result.to], ...info } })

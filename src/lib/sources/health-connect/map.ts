@@ -331,7 +331,8 @@ export function parseHealthConnect(payload: unknown, timeZone: string, today: st
         deep: sum("deep"),
         light: sum("light"),
         rem: sum("rem"),
-        asleep: sum("asleep"),
+        // A stage the app could not name is still sleep inside the session.
+        asleep: sum("asleep") + sum("unknown"),
         awake: sum("awake"),
         wakes: stageRows.filter((s, i) => s.k === "awake" && i > 0 && i < stageRows.length - 1).length,
       };
