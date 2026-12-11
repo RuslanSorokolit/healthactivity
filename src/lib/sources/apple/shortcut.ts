@@ -171,8 +171,9 @@ export function stageOf(text: string): Stage {
   const s = text.toLowerCase();
   if (/deep|глубок|глибок/.test(s)) return "deep";
   if (/\brem\b|быстр|швидк/.test(s)) return "rem";
-  if (/core|light|основн|легк|лёгк|ядр/.test(s)) return "core";
-  if (/awake|бодр|бадьор|просып|прокид|пробужд|неспан|не спит|не спить/.test(s)) return "awake";
+  // Ukrainian iOS: «Повільний» = Core, «Без сну» = Awake.
+  if (/core|light|основн|легк|лёгк|ядр|повільн|медлен/.test(s)) return "core";
+  if (/awake|бодр|бадьор|просып|прокид|пробужд|неспан|не спит|не спить|без сн/.test(s)) return "awake";
   if (/in ?bed|кроват|постел|ліжк/.test(s)) return "inbed";
   return "asleep";
 }

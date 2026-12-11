@@ -121,6 +121,11 @@ const LABELS = {
     askBefore: "Спрашивать до запуска",
     next: "Далее",
     open: "Открыть",
+    skipSetup: "Пропустить настройку",
+    edit: "Редактировать",
+    settings: "Настройки",
+    apps: "Приложения",
+    advanced: "Дополнительно",
     getShortcut: "Получить быструю команду",
     setUp: "Настроить быструю команду",
     addShortcut: "Добавить быструю команду",
@@ -170,6 +175,11 @@ const LABELS = {
     askBefore: "Запитувати перед запуском",
     next: "Далі",
     open: "Відкрити",
+    skipSetup: "Пропустити налаштування",
+    edit: "Редагувати",
+    settings: "Параметри",
+    apps: "Програми",
+    advanced: "Експертні",
     getShortcut: "Отримати швидку команду",
     setUp: "Налаштувати швидку команду",
     addShortcut: "Додати швидку команду",
@@ -215,6 +225,10 @@ function ReadyShortcutSteps({ t, link }: { t: Labels; link: string }) {
               Появится поле для ссылки. Нажмите на него, затем <Q>{t.paste}</Q>
               <En>Paste</En>: вставится ваша ссылка. Нажмите <Q>{t.addShortcut}</Q>
               <En>Add Shortcut</En> внизу.
+              <span className="mt-2 block text-xs text-ink-2">
+                Если кнопка ничего не делает: нажмите <Q>{t.skipSetup}</Q>. Потом в <Q>{t.app}</Q> подержите палец на плитке <Code>{SHORTCUT_NAME}</Code> → <Q>{t.edit}</Q>, нажмите на
+                пустое поле в блоке <Q>{t.text}</Q> → <Q>{t.paste}</Q> и <Q>{t.done}</Q>.
+              </span>
             </li>
           </>
         ) : (
@@ -234,6 +248,11 @@ function ReadyShortcutSteps({ t, link }: { t: Labels; link: string }) {
       <p className="mt-4 font-medium">Часть 2. Первый запуск</p>
       <ol start={PART2} className="mt-2 list-decimal space-y-2.5 pl-5">
         <li>
+          Разрешите командам отправлять много данных (иначе iPhone остановит отправку со словами «это можно разрешить в настройках»): откройте <Q>{t.settings}</Q> →{" "}
+          <Q>{t.apps}</Q> → <Q>{t.app}</Q> → <Q>{t.advanced}</Q> и включите переключатель про большие объёмы данных
+          <En>Allow Sharing Large Amounts of Data</En>.
+        </li>
+        <li>
           Вернитесь на эту страницу и нажмите:
           <a href={SHORTCUT_RUN_URL} className={`${buttonClass("secondary")} mt-2 flex w-full sm:w-auto`}>
             ▶︎ Отправить данные сейчас
@@ -248,7 +267,7 @@ function ReadyShortcutSteps({ t, link }: { t: Labels; link: string }) {
       </ol>
 
       <p className="mt-4 font-medium">Часть 3. Чтобы данные отправлялись сами</p>
-      <ol start={PART2 + 3} className="mt-2 list-decimal space-y-2.5 pl-5">
+      <ol start={PART2 + 4} className="mt-2 list-decimal space-y-2.5 pl-5">
         <li>
           Откройте <Q>{t.app}</Q>, внизу нажмите <Q>{t.automation}</Q>, потом <Q>+</Q> (или <Q>{t.newAutomation}</Q>) и выберите <Q>{t.timeOfDay}</Q>. Поставьте 9:00 и <Q>{t.daily}</Q>,
           выберите <Q>{t.runNow}</Q> (на старых iOS выключите <Q>{t.askBefore}</Q>). Нажмите <Q>{t.next}</Q> и выберите <Code>{SHORTCUT_NAME}</Code>.
