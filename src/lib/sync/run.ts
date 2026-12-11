@@ -18,6 +18,9 @@ import { updateGame } from "../game/engine";
 import { brainForPrompt, loadBrain } from "../brain/context";
 import { loadAdviceContext } from "../learning/context";
 import { maybeRunWeekly } from "../learning/weekly";
+import { notifyEvening } from "../push/notify";
+import { sendPush } from "../push/server";
+import { morningMessage } from "../push/texts";
 
 export type SyncTrigger = "cron" | "cron_retry" | "cron_refresh" | "manual" | "connect" | "push";
 
@@ -55,6 +58,13 @@ export async function getProfile(db: SupabaseClient, userId: string): Promise<Pr
  * and write the day's recommendation when it is due.
  */
 export async function runUserSync(userId: string, trigger: SyncTrigger): Promise<SyncOutcome> {
+  const outcome = await syncUser(userId, trigger);
+  // The 21:00 refresh also reminds about tonight's bedtime (for those who turned it on).
+  if (trigger === "cron_refresh") await notifyEvening(createAdminClient(), userId);
+  return outcome;
+}
+
+async function syncUser(userId: string, trigger: SyncTrigger): Promise<SyncOutcome> {
   const db = createAdminClient();
   const profile = await getProfile(db, userId);
   if (!profile) return { status: "skipped", message: "Профиль не найден" };
@@ -323,7 +333,9 @@ async function maybeRecommend(db: SupabaseClient, profile: Profile, today: strin
   if ((trigger === "cron" || trigger === "push") && !(await hasSleepToday())) return "waiting_for_sleep";
 
   try {
-    await writeRecommendation(db, profile, today);
+    const content = await writeRecommendation(db, profile, today);
+    // Scheduled runs tell the phone the plan is ready; after a tap in the app the person is already looking.
+    if (trigger === "cron" || trigger === "cron_retry" || trigger === "push") await sendPush(db, profile.id, morningMessage(content));
     return "created";
   } catch (err) {
     return `error: ${describeAiError(err)}`;

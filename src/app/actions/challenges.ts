@@ -2,12 +2,14 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { addDays, nowMs } from "@/lib/utils/dates";
 import { METRIC_KEYS, autoTitle, defaultTarget, hasEnded, isMetric } from "@/lib/challenges/rules";
 import { PROOF_BUCKET, loadChallenges, recountProof, settleOne } from "@/lib/challenges/server";
+import { notifyInvited, notifyProof, notifyResponse, notifyVerdict } from "@/lib/push/notify";
 import type { FormState } from "./auth";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -96,6 +98,8 @@ export async function createChallenge(_prev: FormState, formData: FormData): Pro
     await admin.from("challenges").delete().eq("id", created.id);
     return { error: pErr.message };
   }
+  const ref = { id: created.id as string, title: row.title as string };
+  after(() => notifyInvited(admin, ref, userId, invited));
   revalidatePath("/people", "layout");
   redirect(`/people/challenge?id=${created.id}&created=1`);
 }
@@ -133,6 +137,7 @@ export async function respondChallenge(id: string, accept: boolean): Promise<For
       await admin.from("challenges").update({ status: "cancelled", finished_at: new Date().toISOString(), result: { reason: "declined" } }).eq("id", id);
     }
   }
+  after(() => notifyResponse(admin, c, userId, accept));
   revalidatePath("/people", "layout");
   revalidatePath("/");
   return { ok: accept ? "Вызов принят! Удачи 💪" : "Вы отказались от вызова." };
@@ -193,6 +198,8 @@ export async function submitProof(id: string, input: { path: string; type: "phot
     .update({ proof_path: path, proof_type: type, proof_note: note || null, proof_at: new Date().toISOString(), proof_status: "pending" })
     .eq("challenge_id", id)
     .eq("user_id", userId);
+  const judges = c.participants.filter((p) => p.status === "accepted").map((p) => p.user_id);
+  after(() => notifyProof(admin, c, userId, judges));
   revalidatePath("/people", "layout");
   return { ok: "Доказательство отправлено. Теперь его посмотрят остальные." };
 }
@@ -214,8 +221,13 @@ export async function voteProof(id: string, subjectId: string, approve: boolean,
     .upsert({ challenge_id: id, subject_id: subjectId, voter_id: userId, approve, comment: text, created_at: new Date().toISOString() }, { onConflict: "challenge_id,subject_id,voter_id" });
   const fresh = (await loadChallenges(admin, userId, { id }))[0];
   if (fresh) {
-    await recountProof(admin, fresh, subjectId);
-    await settleOne(admin, fresh, nowMs());
+    const before = fresh.participants.find((p) => p.user_id === subjectId)?.proof_status;
+    const outcome = await recountProof(admin, fresh, subjectId);
+    const settled = await settleOne(admin, fresh, nowMs());
+    // When this vote ended the challenge, the result notification already says it all.
+    if (settled !== "finished" && outcome !== before && (outcome === "approved" || outcome === "rejected")) {
+      after(() => notifyVerdict(admin, fresh, subjectId, outcome === "approved"));
+    }
   }
   revalidatePath("/people", "layout");
   revalidatePath("/");

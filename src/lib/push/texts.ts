@@ -1,0 +1,136 @@
+// Notification texts. Pure: no database, safe to test. Short enough for a lock screen,
+// and never anything private (alcohol, weight, food) in them.
+
+import { clip, type PushMessage } from "./prefs";
+
+type DayType = "hard" | "moderate" | "easy" | "rest";
+
+const DAY_TYPE: Record<DayType, string> = {
+  hard: "Тяжёлый день",
+  moderate: "Умеренный день",
+  easy: "Лёгкий день",
+  rest: "День отдыха",
+};
+
+const quote = (title: string) => `«${clip(title, 60)}»`;
+const challengeUrl = (id: string) => `/people/challenge?id=${id}`;
+
+/** The morning plan is ready. */
+export function morningMessage(content: { day_type?: string; headline?: string } | null | undefined): PushMessage {
+  const type = DAY_TYPE[content?.day_type as DayType];
+  return {
+    kind: "morning",
+    title: type ? `${type}: план готов ☀️` : "План на сегодня готов ☀️",
+    body: clip(content?.headline || "Откройте приложение, чтобы посмотреть советы на день."),
+    url: "/",
+    tag: "morning",
+  };
+}
+
+/** 21:00: when to go to bed tonight, from today's plan. Null when there is nothing useful to say. */
+export function eveningMessage(content: { sleep?: { bedtime?: string; advice?: string } } | null | undefined): PushMessage | null {
+  const bedtime = content?.sleep?.bedtime?.trim();
+  if (!bedtime) return null;
+  const advice = content?.sleep?.advice?.trim();
+  const time = /^\d{1,2}:\d{2}$/.test(bedtime) ? `в ${bedtime}` : bedtime;
+  return {
+    kind: "evening",
+    title: "Скоро пора спать 🌙",
+    body: clip(advice ? `Сегодня лечь ${time}. ${advice}` : `Сегодня лечь ${time}.`),
+    url: "/",
+    tag: "evening",
+  };
+}
+
+export interface ChallengeRef {
+  id: string;
+  title: string;
+}
+
+export function inviteMessage(c: ChallengeRef, from: string): PushMessage {
+  return {
+    kind: "challenges",
+    title: `${from} бросает вам вызов ⚔️`,
+    body: `${quote(c.title)}. Откройте, чтобы принять или отказаться.`,
+    url: challengeUrl(c.id),
+    tag: `ch-${c.id}`,
+  };
+}
+
+export function responseMessage(c: ChallengeRef, who: string, accepted: boolean): PushMessage {
+  return {
+    kind: "challenges",
+    title: accepted ? `${who}: вызов принят 💪` : `${who}: отказ от вызова`,
+    body: accepted ? `${quote(c.title)}. Соревнование началось!` : quote(c.title),
+    url: challengeUrl(c.id),
+    tag: `ch-${c.id}`,
+  };
+}
+
+export function proofMessage(c: ChallengeRef, who: string): PushMessage {
+  return {
+    kind: "challenges",
+    title: `Новое доказательство от ${who}`,
+    body: `${quote(c.title)}. Посмотрите и решите: засчитать или нет.`,
+    url: challengeUrl(c.id),
+    tag: `ch-${c.id}-proof`,
+  };
+}
+
+export function verdictMessage(c: ChallengeRef, approved: boolean): PushMessage {
+  return {
+    kind: "challenges",
+    title: approved ? "Ваше доказательство засчитали ✅" : "Доказательство не засчитали",
+    body: approved ? quote(c.title) : `${quote(c.title)}. Можно прислать новое.`,
+    url: challengeUrl(c.id),
+    tag: `ch-${c.id}`,
+  };
+}
+
+/** Nobody answered the invitation in time: only the author hears about it. */
+export function noAnswerMessage(c: ChallengeRef): PushMessage {
+  return {
+    kind: "challenges",
+    title: "Вызов не состоялся",
+    body: `${quote(c.title)}: никто не ответил вовремя.`,
+    url: challengeUrl(c.id),
+    tag: `ch-${c.id}`,
+  };
+}
+
+function names(list: string[]): string {
+  if (list.length <= 2) return list.join(" и ");
+  return `${list.slice(0, 2).join(", ")} и ещё ${list.length - 2}`;
+}
+
+/**
+ * The result of a finished challenge for one player.
+ * `winners` are the other winners' names (without this player).
+ */
+export function resultMessage(
+  c: ChallengeRef & { kind: "metric" | "custom"; mode: "most" | "target" },
+  me: { won: boolean },
+  otherWinners: string[],
+): PushMessage {
+  let body: string;
+  if (c.kind === "custom") {
+    if (me.won) body = otherWinners.length ? `🏆 Вы справились! Вместе с вами: ${names(otherWinners)}.` : "🏆 Вы справились!";
+    else body = otherWinners.length ? `Справились: ${names(otherWinners)}. В следующий раз получится!` : "Никто не справился. Может, ещё раз?";
+  } else if (c.mode === "target") {
+    if (me.won) body = "🎯 Вы дошли до цели!";
+    else body = otherWinners.length ? `Цели достигли: ${names(otherWinners)}. В следующий раз получится!` : "До цели никто не дошёл.";
+  } else if (me.won) {
+    body = otherWinners.length ? "🏆 Ничья, вы среди победителей!" : "🏆 Вы победили!";
+  } else {
+    body = otherWinners.length
+      ? `🏆 ${otherWinners.length > 1 ? "Победители" : "Победитель"}: ${names(otherWinners)}. Реванш?`
+      : "Данных за эти дни не пришло.";
+  }
+  return {
+    kind: "challenges",
+    title: `Итоги: ${quote(c.title)}`,
+    body,
+    url: challengeUrl(c.id),
+    tag: `ch-${c.id}`,
+  };
+}

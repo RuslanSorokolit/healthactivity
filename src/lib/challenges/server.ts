@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { localDate } from "../utils/dates";
+import { notifyNoAnswer, notifyResults } from "../push/notify";
 import {
   everyoneDone,
   hasEnded,
@@ -166,7 +167,9 @@ export async function settleOne(admin: SupabaseClient, c: Challenge, nowMs: numb
       .eq("id", c.id)
       .eq("status", "pending")
       .select("id");
-    return data?.length ? "cancelled" : null;
+    if (!data?.length) return null;
+    await notifyNoAnswer(admin, c);
+    return "cancelled";
   }
   if (c.status !== "active") return null;
 
@@ -234,6 +237,7 @@ export async function settleOne(admin: SupabaseClient, c: Challenge, nowMs: numb
       { onConflict: "user_id,dedupe_key", ignoreDuplicates: true },
     );
   }
+  await notifyResults(admin, c, standings);
   return "finished";
 }
 

@@ -13,6 +13,9 @@ import { AiForm, DisconnectGarmin, GameSettingsForm, GarminForm, InviteForm, Pro
 import { shareOf } from "@/lib/game/engine";
 import { Bubbles, GAME_GRADIENT } from "@/components/game";
 import { AppleCard, type ApplePush } from "./apple-card";
+import { NotifyCard } from "./notify-client";
+import { notifyOf } from "@/lib/push/prefs";
+import { vapidKeys } from "@/lib/push/server";
 import { AndroidCard, type AndroidPush } from "./android-card";
 import { AvatarPhotoPicker } from "@/components/photo-picker";
 import { isPhotoAvatar } from "@/lib/photos";
@@ -63,6 +66,10 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
     isPhotoAvatar(profile.avatar) ? Promise.resolve(profile.avatar ?? null) : latestStoredAvatar(supabase, userId),
     supabase.from("source_connections").select("status, last_success_at, last_error").eq("user_id", userId).eq("source", "health_connect").maybeSingle(),
     supabase.from("sync_runs").select("stats").eq("user_id", userId).eq("source", "health_connect").eq("trigger", "push").order("started_at", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  const [pushKey, pushDevices] = await Promise.all([
+    hasAdminKey() ? vapidKeys(createAdminClient()).then((k) => k?.publicKey ?? null, () => null) : Promise.resolve(null),
+    supabase.from("push_subscriptions").select("id", { count: "exact", head: true }).eq("user_id", userId).then((r) => r.count ?? 0, () => 0),
   ]);
   const level = Number(statsRes.data?.level ?? 1);
   const conn = connRes.data;
@@ -195,6 +202,11 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
 
       {!appleConnected && (connected || androidConnected) && <AppleCard userId={userId} timezone={profile.timezone} conn={apple} lastPush={null} />}
       {!androidConnected && androidCard}
+
+      <Card title="Уведомления" className="scroll-mt-4">
+        <div id="notify" />
+        <NotifyCard publicKey={pushKey} prefs={notifyOf((profile as { notify?: unknown }).notify)} devices={pushDevices} />
+      </Card>
 
       <Card title="Профиль">
         <p className="mb-3 text-sm text-ink-2">Возраст, пол и рост нужны для пульсовых зон и расчёта калорий.</p>
