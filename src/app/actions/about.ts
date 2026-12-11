@@ -4,8 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
-import { ACTIVITY_LEVELS, DEVICES, DEVICE_ANCHOR, DEVICE_SOURCE, TRAINING_FREQS, healthOf } from "@/lib/profile/about";
-import { PLAN_GOALS } from "@/lib/plan/types";
+import { ACTIVITY_LEVELS, DEVICES, DEVICE_ANCHOR, DEVICE_SOURCE, TRAINING_FREQS, goalsOf, healthOf, primaryGoal } from "@/lib/profile/about";
 import { applyCycleSetup, rescoreCycle } from "@/lib/cycle/write";
 import { saveWeightAndTarget } from "@/lib/profile/save";
 import { isIsoDate, isValidTimeZone } from "@/lib/utils/dates";
@@ -22,7 +21,6 @@ const AboutSchema = z.object({
   birth_year: num(1920, new Date().getFullYear() - 10, "Проверьте год рождения"),
   height_cm: num(100, 250, "Рост: от 100 до 250 см"),
   weight_kg: num(30, 300, "Вес: от 30 до 300 кг"),
-  goal: oneOf(PLAN_GOALS),
   target_weight_kg: num(30, 300, "Целевой вес: от 30 до 300 кг"),
   activity_level: oneOf(ACTIVITY_LEVELS),
   training_freq: oneOf(TRAINING_FREQS),
@@ -45,10 +43,12 @@ export async function saveAbout(_prev: FormState, formData: FormData): Promise<F
   const parsed = AboutSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Проверьте ответы." };
   const f = parsed.data;
-  const weightGoal = f.goal === "lose_weight" || f.goal === "gain_muscle";
+  const goals = goalsOf(formData.getAll("goals"));
+  const losing = goals.includes("lose_weight");
+  const weightGoal = losing || goals.includes("gain_muscle");
   if (weightGoal && f.target_weight_kg != null && f.weight_kg != null) {
-    if (f.goal === "lose_weight" && f.target_weight_kg >= f.weight_kg) return { error: "Целевой вес должен быть меньше текущего." };
-    if (f.goal === "gain_muscle" && f.target_weight_kg <= f.weight_kg) return { error: "Для набора целевой вес должен быть больше текущего." };
+    if (losing && f.target_weight_kg >= f.weight_kg) return { error: "Целевой вес должен быть меньше текущего." };
+    if (!losing && f.target_weight_kg <= f.weight_kg) return { error: "Для набора целевой вес должен быть больше текущего." };
   }
 
   const { error } = await supabase
@@ -58,7 +58,8 @@ export async function saveAbout(_prev: FormState, formData: FormData): Promise<F
       sex: f.sex,
       birth_year: f.birth_year,
       height_cm: f.height_cm,
-      goal: f.goal,
+      goal: primaryGoal(goals),
+      goals,
       activity_level: f.activity_level,
       training_freq: f.training_freq,
       device: f.device,

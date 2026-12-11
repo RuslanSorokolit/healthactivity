@@ -9,7 +9,7 @@ import { loadActivities, loadDays, loadWeights, dailyWeights } from "../data/day
 import { scoreDays, scoreRow } from "../metrics/scores";
 import { addDays, formatTimeIn, localDate, localHour } from "../utils/dates";
 import { buildSnapshot } from "../ai/snapshot";
-import { healthForPrompt, healthOf } from "../profile/about";
+import { healthForPrompt, healthOf, profileGoals } from "../profile/about";
 import { generateDailyRecommendation } from "../ai/recommendation";
 import { describeAiError, hasAiKey } from "../ai/client";
 import type { AiSettings } from "../ai/models";
@@ -50,6 +50,8 @@ export interface Profile {
   created_at?: string;
   /** From the questionnaire («Анкета»); see lib/profile/about.ts. */
   goal?: string | null;
+  /** All chosen goals (up to 3); goal is the main one. Read with profileGoals(). */
+  goals?: unknown;
   activity_level?: string | null;
   training_freq?: string | null;
   device?: string | null;
@@ -452,6 +454,7 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
       height_cm: profile.height_cm != null ? Number(profile.height_cm) : null,
       timezone: profile.timezone,
       goal: profile.goal ?? null,
+      goals: profileGoals(profile),
       activity_level: profile.activity_level ?? null,
       training_freq: profile.training_freq ?? null,
       health: healthForPrompt(healthOf(profile.health)),

@@ -8,7 +8,8 @@ import type { FormState } from "@/app/actions/auth";
 import { buttonClass } from "@/components/button-class";
 import { Spinner, SubmitButton } from "@/components/submit-button";
 import { Notice } from "@/components/ui";
-import { GOAL_LABELS, PLAN_GOALS, type PlanGoal } from "@/lib/plan/types";
+import type { PlanGoal } from "@/lib/plan/types";
+import { GoalPicker } from "@/components/goal-picker";
 import {
   ACTIVITY_LABELS,
   ACTIVITY_LEVELS,
@@ -29,7 +30,7 @@ export interface AboutDefaults {
   birth_year: number | null;
   height_cm: number | null;
   weight_kg: number | null;
-  goal: PlanGoal | null;
+  goals: PlanGoal[];
   target_weight_kg: number | null;
   activity_level: ActivityLevel | null;
   training_freq: TrainingFreq | null;
@@ -45,7 +46,7 @@ export interface AboutDefaults {
 type StepKey = "you" | "goal" | "move" | "health" | "watch" | "cycle";
 const STEP_TITLES: Record<StepKey, string> = {
   you: "О вас",
-  goal: "Главная цель",
+  goal: "Ваши цели",
   move: "Движение",
   health: "Здоровье и особенности",
   watch: "Часы",
@@ -128,7 +129,7 @@ export function AboutForm({
 }) {
   const [state, action] = useActionState<FormState, FormData>(saveAbout, {});
   const [sex, setSex] = useState(defaults.sex);
-  const [goal, setGoal] = useState(defaults.goal);
+  const [goals, setGoals] = useState(defaults.goals);
   const [activity, setActivity] = useState(defaults.activity_level);
   const [training, setTraining] = useState(defaults.training_freq);
   const [device, setDevice] = useState(defaults.device);
@@ -147,7 +148,8 @@ export function AboutForm({
   const steps: StepKey[] = ["you", "goal", "move", "health", "watch", ...(sex === "female" ? (["cycle"] as const) : [])];
   const current = steps[Math.min(step, steps.length - 1)];
   const last = step >= steps.length - 1;
-  const weightGoal = goal === "lose_weight" || goal === "gain_muscle";
+  const losing = goals.includes("lose_weight");
+  const weightGoal = losing || goals.includes("gain_muscle");
 
   const go = (to: number) => {
     if (to > step && current === "you" && !nameRef.current?.value.trim()) {
@@ -224,18 +226,14 @@ export function AboutForm({
         </div>
 
         <div className={show("goal")}>
-          <p className="text-sm text-ink-2">Что для вас сейчас важнее всего? Под это подстроятся советы, калории и план.</p>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {PLAN_GOALS.map((g) => (
-              <ChoiceCard key={g} name="goal" value={g} checked={goal === g} onChange={() => setGoal(g)} emoji={GOAL_LABELS[g].emoji} title={GOAL_LABELS[g].title} hint={GOAL_LABELS[g].hint} />
-            ))}
-          </div>
+          <p className="text-sm text-ink-2">Чего хотите достичь? Можно выбрать до трёх целей: под них подстроятся советы, калории и план.</p>
+          <GoalPicker initial={defaults.goals} onChange={setGoals} />
           {weightGoal && (
             <label className="block">
               <Label>Целевой вес, кг (можно пропустить)</Label>
-              <input className="field max-w-40" name="target_weight_kg" inputMode="decimal" defaultValue={defaults.target_weight_kg ?? ""} placeholder={goal === "lose_weight" ? "например, 65" : "например, 75"} />
+              <input className="field max-w-40" name="target_weight_kg" inputMode="decimal" defaultValue={defaults.target_weight_kg ?? ""} placeholder={losing ? "например, 65" : "например, 75"} />
               <span className="mt-1.5 block text-xs text-ink-3">
-                {goal === "lose_weight" ? "Безопасный темп — около 0,5% веса в неделю, приложение быстрее не поведёт." : "Мышцы растут медленно: 0,25–0,5% веса в месяц."}
+                {losing ? "Безопасный темп — около 0,5% веса в неделю, приложение быстрее не поведёт." : "Мышцы растут медленно: 0,25–0,5% веса в месяц."}
               </span>
             </label>
           )}

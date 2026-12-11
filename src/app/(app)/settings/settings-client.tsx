@@ -8,8 +8,8 @@ import { connectAndroid, connectApple, connectGarmin, createInvite, disconnectAn
 import { AVATAR_CHOICES } from "@/lib/game/labels";
 import { SubmitButton, buttonClass } from "@/components/submit-button";
 import { Notice } from "@/components/ui";
-import { GOAL_LABELS, PLAN_GOALS } from "@/lib/plan/types";
-import { ACTIVITY_LABELS, ACTIVITY_LEVELS, DEVICES, DEVICE_LABELS, TRAINING_FREQS, TRAINING_LABELS, type HealthNotes } from "@/lib/profile/about";
+import { ACTIVITY_LABELS, ACTIVITY_LEVELS, DEVICES, DEVICE_LABELS, TRAINING_FREQS, TRAINING_LABELS, profileGoals, type HealthNotes } from "@/lib/profile/about";
+import { GoalPicker } from "@/components/goal-picker";
 import { saveHealth } from "@/app/actions/about";
 import { HealthFields } from "@/components/health-fields";
 
@@ -218,6 +218,7 @@ export function ProfileForm({
     height_cm: number | null;
     sync_hour: number;
     goal?: string | null;
+    goals?: unknown;
     activity_level?: string | null;
     training_freq?: string | null;
     device?: string | null;
@@ -257,17 +258,10 @@ export function ProfileForm({
         <span className="mb-1 block text-sm text-ink-2">Целевой вес, кг</span>
         <input className="field" name="target_weight_kg" inputMode="decimal" defaultValue={weight.target ?? ""} placeholder="можно пусто" />
       </label>
-      <label className="block">
-        <span className="mb-1 block text-sm text-ink-2">Главная цель</span>
-        <select className="field" name="goal" defaultValue={profile.goal ?? ""}>
-          <option value="">Не указана</option>
-          {PLAN_GOALS.map((g) => (
-            <option key={g} value={g}>
-              {GOAL_LABELS[g].emoji} {GOAL_LABELS[g].title}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="sm:col-span-2">
+        <span className="mb-1.5 block text-sm text-ink-2">Цели (до трёх)</span>
+        <GoalPicker initial={profileGoals(profile)} variant="pills" />
+      </div>
       <label className="block">
         <span className="mb-1 block text-sm text-ink-2">Обычный день</span>
         <select className="field" name="activity_level" defaultValue={profile.activity_level ?? ""}>

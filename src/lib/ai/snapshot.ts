@@ -15,6 +15,7 @@ export interface SnapshotProfile {
   timezone: string;
   /** From the questionnaire: main goal, everyday movement, workouts per week. */
   goal?: string | null;
+  goals?: string[];
   activity_level?: string | null;
   training_freq?: string | null;
   /** Private health notes (healthForPrompt): injuries, conditions, medications, food. */
@@ -112,6 +113,7 @@ export function buildSnapshot(input: SnapshotInput) {
       age,
       height_cm: profile.height_cm ?? null,
       main_goal: profile.goal ?? null,
+      all_goals: profile.goals?.length ? profile.goals : null,
       everyday_activity: profile.activity_level ?? null,
       workouts_per_week: profile.training_freq ?? null,
       health: profile.health ?? null,

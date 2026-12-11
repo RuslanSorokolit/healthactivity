@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aboutGaps, gapsText, healthFoodLines, healthForPrompt, healthOf, shouldAskAbout } from "../profile/about";
+import { aboutGaps, gapsText, goalsOf, healthFoodLines, healthForPrompt, healthOf, isRecomposition, primaryGoal, profileGoals, shouldAskAbout, toggleGoal, withGoal } from "../profile/about";
 import { computeTargets, lifestyleFactor } from "../plan/nutrition";
 
 describe("questionnaire gaps", () => {
@@ -64,5 +64,37 @@ describe("health notes", () => {
   it("gives the food prompt allergies, food rules and conditions, not injuries", () => {
     const lines = healthFoodLines(healthOf({ limitations: "колено", allergies: "орехи", diets: ["halal"], conditions: "диабет" }));
     expect(lines).toEqual(["Аллергии и непереносимость: орехи.", "Ограничения в питании: халяль.", "Болезни и состояния: диабет."]);
+  });
+});
+
+describe("several goals", () => {
+  it("toggles, drops conflicts with «Держать форму», stops at three", () => {
+    expect(toggleGoal([], "lose_weight")).toEqual(["lose_weight"]);
+    expect(toggleGoal(["lose_weight"], "lose_weight")).toEqual([]);
+    expect(toggleGoal(["lose_weight", "endurance"], "maintain")).toEqual(["endurance", "maintain"]);
+    expect(toggleGoal(["maintain"], "gain_muscle")).toEqual(["gain_muscle"]);
+    expect(toggleGoal(["lose_weight", "endurance", "health"], "gain_muscle")).toEqual(["lose_weight", "endurance", "health"]);
+    // Replacing a conflicting goal works even at the limit.
+    expect(toggleGoal(["maintain", "endurance", "health"], "lose_weight")).toEqual(["endurance", "health", "lose_weight"]);
+  });
+
+  it("cleans stored or posted lists", () => {
+    expect(goalsOf(["health", "bogus", "health", "maintain", "lose_weight", "endurance"])).toEqual(["health", "maintain", "endurance"]);
+    expect(goalsOf("endurance")).toEqual(["endurance"]);
+    expect(profileGoals({ goals: [], goal: "health" })).toEqual(["health"]);
+    expect(profileGoals({ goals: ["endurance", "lose_weight"], goal: "lose_weight" })).toEqual(["endurance", "lose_weight"]);
+  });
+
+  it("picks the goal that sets the calories", () => {
+    expect(primaryGoal(["endurance", "lose_weight"])).toBe("lose_weight");
+    expect(primaryGoal(["health", "gain_muscle"])).toBe("gain_muscle");
+    expect(primaryGoal(["health", "endurance"])).toBe("endurance");
+    expect(primaryGoal([])).toBeNull();
+    expect(isRecomposition(["lose_weight", "gain_muscle"])).toBe(true);
+  });
+
+  it("a plan's goal leads and pushes out what conflicts with it", () => {
+    expect(withGoal(["lose_weight", "endurance"], "maintain")).toEqual(["maintain", "endurance"]);
+    expect(withGoal(["health", "endurance", "gain_muscle"], "lose_weight")).toEqual(["lose_weight", "health", "endurance"]);
   });
 });
