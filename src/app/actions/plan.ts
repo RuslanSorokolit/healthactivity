@@ -10,7 +10,7 @@ import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { buildPlan, GENERATING_STALE_MS, planTargets } from "@/lib/plan/generate";
 import { COOKING, CUISINES, DIETS, LEVELS, LIKES, PLACES, PLAN_GOALS, type PlanParams } from "@/lib/plan/types";
 import { refreshGame } from "@/lib/game/refresh";
-import { isActivityLevel } from "@/lib/profile/about";
+import { healthOf, isActivityLevel } from "@/lib/profile/about";
 import { addDays, isIsoDate, localHour } from "@/lib/utils/dates";
 import type { FormState } from "./auth";
 
@@ -105,7 +105,9 @@ export async function createPlan(_prev: FormState, formData: FormData): Promise<
   const { data: busy } = await admin.from("plans").select("id").eq("user_id", userId).eq("status", "generating").maybeSingle();
   if (busy) return { error: "План уже составляется: подождите минуту-две." };
 
-  await supabase.from("profiles").update({ sex: params.sex, birth_year: params.birth_year, height_cm: params.height_cm, goal: params.goal }).eq("id", userId);
+  // The plan form edits the same injuries and food rules as Settings → «Здоровье и особенности».
+  const health = healthOf({ ...healthOf(profile.health), limitations: params.limitations, diets: params.diets });
+  await supabase.from("profiles").update({ sex: params.sex, birth_year: params.birth_year, height_cm: params.height_cm, goal: params.goal, health }).eq("id", userId);
 
   // Record the weight if it differs from the last one.
   const { data: last } = await supabase

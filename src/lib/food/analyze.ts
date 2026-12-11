@@ -10,6 +10,7 @@ import type { Targets } from "../learning/targets";
 import { refreshGame } from "../game/refresh";
 import { formatTimeIn } from "../utils/dates";
 import { dayContextLines, isMealType } from "./rules";
+import { healthFoodLines, healthOf } from "../profile/about";
 
 export const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 export type ImageType = (typeof IMAGE_TYPES)[number];
@@ -75,19 +76,24 @@ export async function analyzeMealNow(
     const image = opts.image ?? (meal.photo_path ? await loadImage(db, meal.photo_path) : null);
     if (!image && !meal.note) throw new Error("Нет ни фото, ни описания для анализа.");
 
-    const [targets, othersRes, corrections] = await Promise.all([
+    const [targets, othersRes, corrections, healthRes] = await Promise.all([
       dayTargets(db, user.id, meal.local_date),
       db.from("meals").select("id, kcal, protein_g, eaten_at").eq("user_id", user.id).eq("local_date", meal.local_date).eq("status", "ready").neq("id", meal.id),
       recentCorrections(db, user.id),
+      // Allergies, food rules and conditions from Settings → «Здоровье и особенности».
+      db.from("profiles").select("health").eq("id", user.id).maybeSingle(),
     ]);
     const before = (othersRes.data ?? []).filter((m) => m.eaten_at <= meal.eaten_at);
-    const day = dayContextLines({
-      kcal_target: targets.kcal,
-      protein_target: targets.protein,
-      eaten_kcal: before.reduce((s, m) => s + Number(m.kcal), 0),
-      eaten_protein: before.reduce((s, m) => s + Number(m.protein_g), 0),
-      meals_before: before.length,
-    });
+    const day = [
+      ...dayContextLines({
+        kcal_target: targets.kcal,
+        protein_target: targets.protein,
+        eaten_kcal: before.reduce((s, m) => s + Number(m.kcal), 0),
+        eaten_protein: before.reduce((s, m) => s + Number(m.protein_g), 0),
+        meals_before: before.length,
+      }),
+      ...healthFoodLines(healthOf(healthRes.data?.health)),
+    ];
     const previous: PreviousItem[] = opts.clarification
       ? [...((meal.meal_items ?? []) as Array<PreviousItem & { position: number }>)]
           .sort((a, b) => a.position - b.position)

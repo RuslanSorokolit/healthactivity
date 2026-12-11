@@ -9,7 +9,9 @@ import { AVATAR_CHOICES } from "@/lib/game/labels";
 import { SubmitButton, buttonClass } from "@/components/submit-button";
 import { Notice } from "@/components/ui";
 import { GOAL_LABELS, PLAN_GOALS } from "@/lib/plan/types";
-import { ACTIVITY_LABELS, ACTIVITY_LEVELS, DEVICES, DEVICE_LABELS, TRAINING_FREQS, TRAINING_LABELS } from "@/lib/profile/about";
+import { ACTIVITY_LABELS, ACTIVITY_LEVELS, DEVICES, DEVICE_LABELS, TRAINING_FREQS, TRAINING_LABELS, type HealthNotes } from "@/lib/profile/about";
+import { saveHealth } from "@/app/actions/about";
+import { HealthFields } from "@/components/health-fields";
 
 function Result({ state }: { state: FormState }) {
   if (state.error) return <Notice tone="error">{state.error}</Notice>;
@@ -205,6 +207,7 @@ export function CopyField({ value, label }: { value: string; label: string }) {
 
 export function ProfileForm({
   profile,
+  weight,
   timezones,
 }: {
   profile: {
@@ -219,6 +222,8 @@ export function ProfileForm({
     training_freq?: string | null;
     device?: string | null;
   };
+  /** Latest weight and the active weight goal. */
+  weight: { now: number | null; target: number | null };
   timezones: string[];
 }) {
   const [state, action] = useActionState<FormState, FormData>(updateProfile, {});
@@ -243,6 +248,14 @@ export function ProfileForm({
       <label className="block">
         <span className="mb-1 block text-sm text-ink-2">Рост, см</span>
         <input className="field" name="height_cm" type="number" inputMode="decimal" min={100} max={250} step="0.5" defaultValue={profile.height_cm ?? ""} />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-sm text-ink-2">Вес сейчас, кг</span>
+        <input className="field" name="weight_kg" inputMode="decimal" defaultValue={weight.now ?? ""} placeholder="70" />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-sm text-ink-2">Целевой вес, кг</span>
+        <input className="field" name="target_weight_kg" inputMode="decimal" defaultValue={weight.target ?? ""} placeholder="можно пусто" />
       </label>
       <label className="block">
         <span className="mb-1 block text-sm text-ink-2">Главная цель</span>
@@ -476,6 +489,18 @@ export function GameSettingsForm({
         ))}
         <p className="text-xs text-ink-2">Вес, еда, пульс, HRV и готовность никогда не показываются другим.</p>
       </fieldset>
+      <Result state={state} />
+      <SubmitButton pendingText="Сохраняю…">Сохранить</SubmitButton>
+    </form>
+  );
+}
+
+/** Settings → «Здоровье и особенности»: private notes the advice, plan and food tips use. */
+export function HealthForm({ health }: { health: HealthNotes }) {
+  const [state, action] = useActionState<FormState, FormData>(saveHealth, {});
+  return (
+    <form action={action} className="space-y-3">
+      <HealthFields health={health} />
       <Result state={state} />
       <SubmitButton pendingText="Сохраняю…">Сохранить</SubmitButton>
     </form>

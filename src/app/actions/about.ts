@@ -4,9 +4,10 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
-import { ACTIVITY_LEVELS, DEVICES, DEVICE_ANCHOR, DEVICE_SOURCE, TRAINING_FREQS } from "@/lib/profile/about";
+import { ACTIVITY_LEVELS, DEVICES, DEVICE_ANCHOR, DEVICE_SOURCE, TRAINING_FREQS, healthOf } from "@/lib/profile/about";
 import { PLAN_GOALS } from "@/lib/plan/types";
 import { applyCycleSetup, rescoreCycle } from "@/lib/cycle/write";
+import { saveWeightAndTarget } from "@/lib/profile/save";
 import { isIsoDate, isValidTimeZone } from "@/lib/utils/dates";
 import type { FormState } from "./auth";
 
@@ -62,33 +63,14 @@ export async function saveAbout(_prev: FormState, formData: FormData): Promise<F
       training_freq: f.training_freq,
       device: f.device,
       timezone: f.timezone,
+      health: healthFromForm(formData),
       onboarded_at: new Date().toISOString(),
     })
     .eq("id", userId);
   if (error) return { error: `Не получилось сохранить: ${error.message}` };
 
-  // Today's weight, if it differs from the last one.
-  const { data: last } = await supabase
-    .from("body_measurements")
-    .select("weight_kg")
-    .eq("user_id", userId)
-    .not("weight_kg", "is", null)
-    .order("measured_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  const weightNow = f.weight_kg ?? (last?.weight_kg != null ? Number(last.weight_kg) : null);
-  if (f.weight_kg != null && (last?.weight_kg == null || Math.abs(Number(last.weight_kg) - f.weight_kg) >= 0.1)) {
-    await supabase.from("body_measurements").insert({ user_id: userId, source: "manual", date: today, weight_kg: f.weight_kg });
-  }
-
-  // The weight goal (used by «Вес», the plan and the morning advice), when it changed.
-  if (weightGoal && f.target_weight_kg != null) {
-    const { data: current } = await supabase.from("goals").select("target_value").eq("user_id", userId).eq("kind", "weight").eq("active", true).maybeSingle();
-    if (!current || Math.abs(Number(current.target_value) - f.target_weight_kg) >= 0.1) {
-      await supabase.from("goals").update({ active: false }).eq("user_id", userId).eq("kind", "weight").eq("active", true);
-      await supabase.from("goals").insert({ user_id: userId, kind: "weight", target_value: f.target_weight_kg, start_value: weightNow, start_date: today });
-    }
-  }
+  // Today's weight and the weight goal (used by «Вес», the plan and the morning advice).
+  await saveWeightAndTarget(supabase, userId, today, { weight_kg: f.weight_kg, target_weight_kg: weightGoal ? f.target_weight_kg : null });
 
   // Cycle basics. Nothing answered = on by default with typical numbers until she logs a period.
   if (f.sex === "female") {
@@ -116,6 +98,25 @@ export async function saveAbout(_prev: FormState, formData: FormData): Promise<F
     : { data: null };
   if (formData.get("welcome") === "1" || (anchor && !conn)) redirect(`/settings?welcome=1${anchor && !conn ? `#${anchor}` : ""}`);
   redirect("/?about=saved");
+}
+
+function healthFromForm(formData: FormData) {
+  return healthOf({
+    limitations: formData.get("limitations"),
+    conditions: formData.get("conditions"),
+    medications: formData.get("medications"),
+    allergies: formData.get("allergies"),
+    diets: formData.getAll("diets"),
+  });
+}
+
+/** Settings → «Здоровье и особенности». */
+export async function saveHealth(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase, userId } = await requireUser();
+  const { error } = await supabase.from("profiles").update({ health: healthFromForm(formData) }).eq("id", userId);
+  if (error) return { error: `Не получилось сохранить: ${error.message}` };
+  revalidatePath("/", "layout");
+  return { ok: "Сохранено. Советы, план и подсказки к еде будут это учитывать." };
 }
 
 /** «Не сейчас» on «Сегодня»: stop asking (everything stays editable in Settings). */

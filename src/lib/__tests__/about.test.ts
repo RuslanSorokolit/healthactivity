@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aboutGaps, gapsText, shouldAskAbout } from "../profile/about";
+import { aboutGaps, gapsText, healthFoodLines, healthForPrompt, healthOf, shouldAskAbout } from "../profile/about";
 import { computeTargets, lifestyleFactor } from "../plan/nutrition";
 
 describe("questionnaire gaps", () => {
@@ -37,5 +37,32 @@ describe("energy without step data", () => {
     const sitting = computeTargets({ ...base, activity_level: "sedentary" });
     const active = computeTargets({ ...base, activity_level: "active" });
     expect(active.kcal).toBeGreaterThan(sitting.kcal);
+  });
+});
+
+describe("health notes", () => {
+  it("keeps only known fields, trims text and drops junk", () => {
+    const h = healthOf({ limitations: "  болит   колено ", conditions: 5, diets: ["halal", "nope", "halal"], extra: "x", allergies: "а".repeat(400) });
+    expect(h.limitations).toBe("болит колено");
+    expect(h.conditions).toBe("");
+    expect(h.diets).toEqual(["halal"]);
+    expect(h.allergies.length).toBe(300);
+    expect(healthOf(null)).toEqual({ limitations: "", conditions: "", medications: "", allergies: "", diets: [] });
+  });
+
+  it("sends Claude only what was filled in", () => {
+    expect(healthForPrompt(healthOf({}))).toBeNull();
+    expect(healthForPrompt(healthOf({ medications: "бета-блокатор", diets: ["no_lactose"] }))).toEqual({
+      injuries_and_limitations: null,
+      conditions: null,
+      regular_medications: "бета-блокатор",
+      food_allergies: null,
+      food_restrictions: ["Без лактозы"],
+    });
+  });
+
+  it("gives the food prompt allergies, food rules and conditions, not injuries", () => {
+    const lines = healthFoodLines(healthOf({ limitations: "колено", allergies: "орехи", diets: ["halal"], conditions: "диабет" }));
+    expect(lines).toEqual(["Аллергии и непереносимость: орехи.", "Ограничения в питании: халяль.", "Болезни и состояния: диабет."]);
   });
 });

@@ -5,7 +5,7 @@ import { ChevronLeft } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { PageHeader, PageSkeleton } from "@/components/ui";
 import { addDays } from "@/lib/utils/dates";
-import { isActivityLevel, isDevice, isGoal, isTrainingFreq } from "@/lib/profile/about";
+import { healthOf, isActivityLevel, isDevice, isGoal, isTrainingFreq } from "@/lib/profile/about";
 import { COMMON_TZ } from "@/lib/profile/timezones";
 import { AboutForm, type AboutDefaults } from "./about-form";
 
@@ -47,6 +47,7 @@ async function About({ searchParams }: { searchParams: PageProps<"/settings/abou
     period_len: cycle?.period_len != null ? Number(cycle.period_len) : null,
     contraception: cycle ? (cycle.hormonal ? "hormonal" : "none") : null,
     cycle_off: cycle ? cycle.enabled === false : false,
+    health: healthOf(p.health),
   };
   return (
     <>

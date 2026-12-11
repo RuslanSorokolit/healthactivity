@@ -3,7 +3,7 @@
  * existing account still has. Pure: the labels and checks are shared by the page, the
  * settings form, «Сегодня» and the server actions.
  */
-import { PLAN_GOALS, type PlanGoal } from "../plan/types";
+import { DIETS, DIET_LABELS, PLAN_GOALS, type Diet, type PlanGoal } from "../plan/types";
 
 export const ACTIVITY_LEVELS = ["sedentary", "light", "moderate", "active", "very_active"] as const;
 export type ActivityLevel = (typeof ACTIVITY_LEVELS)[number];
@@ -105,4 +105,69 @@ export function gapsText(gaps: AboutGap[]): string {
   const words = gaps.map((g) => GAP_LABELS[g]);
   if (words.length <= 1) return words.join("");
   return `${words.slice(0, -1).join(", ")} и ${words.at(-1)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Health notes («Здоровье и особенности»): private, only for the person's own advice.
+// ---------------------------------------------------------------------------
+
+export const HEALTH_TEXT_MAX = 300;
+export const HEALTH_FIELDS = ["limitations", "conditions", "medications", "allergies"] as const;
+export type HealthField = (typeof HEALTH_FIELDS)[number];
+
+export const HEALTH_LABELS: Record<HealthField, { label: string; placeholder: string }> = {
+  limitations: { label: "Травмы, боли, ограничения в движении", placeholder: "Например: болит колено при приседе, грыжа в пояснице" },
+  conditions: { label: "Болезни и состояния, о которых важно знать", placeholder: "Например: повышенное давление, астма, диабет, беременность" },
+  medications: { label: "Лекарства, которые принимаете постоянно", placeholder: "Например: таблетки от давления (бета-блокатор)" },
+  allergies: { label: "Аллергии и непереносимость продуктов", placeholder: "Например: орехи, лактоза, креветки" },
+};
+
+export interface HealthNotes {
+  limitations: string;
+  conditions: string;
+  medications: string;
+  allergies: string;
+  diets: Diet[];
+}
+
+export const EMPTY_HEALTH: HealthNotes = { limitations: "", conditions: "", medications: "", allergies: "", diets: [] };
+
+const cleanText = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, HEALTH_TEXT_MAX) : "");
+
+/** Reads the stored json (or form values) safely: unknown keys and junk are dropped. */
+export function healthOf(raw: unknown): HealthNotes {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const diets = Array.isArray(r.diets) ? r.diets.filter((d): d is Diet => typeof d === "string" && (DIETS as readonly string[]).includes(d)) : [];
+  return {
+    limitations: cleanText(r.limitations),
+    conditions: cleanText(r.conditions),
+    medications: cleanText(r.medications),
+    allergies: cleanText(r.allergies),
+    diets: [...new Set(diets)],
+  };
+}
+
+export function hasHealthNotes(h: HealthNotes): boolean {
+  return HEALTH_FIELDS.some((f) => h[f]) || h.diets.length > 0;
+}
+
+/** Only what the person filled in, in words Claude reads; null when nothing. */
+export function healthForPrompt(h: HealthNotes) {
+  if (!hasHealthNotes(h)) return null;
+  return {
+    injuries_and_limitations: h.limitations || null,
+    conditions: h.conditions || null,
+    regular_medications: h.medications || null,
+    food_allergies: h.allergies || null,
+    food_restrictions: h.diets.length ? h.diets.map((d) => DIET_LABELS[d]) : null,
+  };
+}
+
+/** Lines for the food-photo prompt: only what matters for food. */
+export function healthFoodLines(h: HealthNotes): string[] {
+  const lines: string[] = [];
+  if (h.allergies) lines.push(`Аллергии и непереносимость: ${h.allergies}.`);
+  if (h.diets.length) lines.push(`Ограничения в питании: ${h.diets.map((d) => DIET_LABELS[d].toLowerCase()).join(", ")}.`);
+  if (h.conditions) lines.push(`Болезни и состояния: ${h.conditions}.`);
+  return lines;
 }

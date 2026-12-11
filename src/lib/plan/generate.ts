@@ -9,7 +9,7 @@ import { refreshGame } from "../game/refresh";
 import { addDays, localDate, weekdayShortRu } from "../utils/dates";
 import { clamp, mean, round } from "../utils/num";
 import { computeTargets, trackerTdee } from "./nutrition";
-import type { ActivityLevel } from "../profile/about";
+import { healthOf, type ActivityLevel } from "../profile/about";
 import { cycleExtrasFor, loadCycle, storedProfileOf } from "../cycle/server";
 import { PHASES } from "../cycle/rules";
 import { daySlots, sessionRows } from "./rows";
@@ -27,6 +27,13 @@ import {
 } from "./types";
 
 export const PLAN_DAYS = 28;
+
+/** Conditions, medications and allergies from the profile (injuries and food rules come in the form). */
+function healthPlanInput(raw: unknown) {
+  const h = healthOf(raw);
+  if (!h.conditions && !h.medications && !h.allergies) return null;
+  return { conditions: h.conditions || null, regular_medications: h.medications || null, food_allergies: h.allergies || null };
+}
 /** A plan still "generating" after this long was cut off (the function timed out). */
 export const GENERATING_STALE_MS = 6 * 60_000;
 
@@ -133,6 +140,7 @@ export async function buildPlan(db: SupabaseClient, userId: string, planId: stri
         preferred_days: params.preferred_days.map((d) => WEEKDAYS_RU[d]),
         limitations: params.limitations || "нет",
       },
+      health: healthPlanInput(profile.health),
       food: {
         meals_per_day: params.meals_per_day,
         restrictions: params.diets.map((d) => DIET_LABELS[d]),

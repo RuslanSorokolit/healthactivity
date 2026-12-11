@@ -17,6 +17,8 @@ export interface SnapshotProfile {
   goal?: string | null;
   activity_level?: string | null;
   training_freq?: string | null;
+  /** Private health notes (healthForPrompt): injuries, conditions, medications, food. */
+  health?: unknown;
 }
 
 export interface SnapshotGoal {
@@ -108,6 +110,7 @@ export function buildSnapshot(input: SnapshotInput) {
       main_goal: profile.goal ?? null,
       everyday_activity: profile.activity_level ?? null,
       workouts_per_week: profile.training_freq ?? null,
+      health: profile.health ?? null,
       hr_max_observed: input.hrMaxObserved,
       hr_max_formula: hrMaxFormula,
       resting_hr_today: restingHr,

@@ -11,7 +11,7 @@ import { Card, Notice, PageHeader, PageSkeleton } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
 import { buttonClass } from "@/components/button-class";
 import { AutoRefresh } from "../today-client";
-import { AiForm, DisconnectGarmin, GameSettingsForm, GarminForm, InviteForm, ProfileForm, RevokeInvite } from "./settings-client";
+import { AiForm, DisconnectGarmin, GameSettingsForm, GarminForm, HealthForm, InviteForm, ProfileForm, RevokeInvite } from "./settings-client";
 import { shareOf } from "@/lib/game/engine";
 import { Bubbles, GAME_GRADIENT } from "@/components/game";
 import { AppleCard, type ApplePush } from "./apple-card";
@@ -23,7 +23,7 @@ import { AvatarPhotoPicker } from "@/components/photo-picker";
 import { isPhotoAvatar } from "@/lib/photos";
 import { latestStoredAvatar } from "@/lib/photos-server";
 import { COMMON_TZ } from "@/lib/profile/timezones";
-import { DEVICE_ANCHOR, DEVICE_LABELS, isDevice } from "@/lib/profile/about";
+import { DEVICE_ANCHOR, DEVICE_LABELS, healthOf, isDevice } from "@/lib/profile/about";
 
 export const metadata: Metadata = { title: "Настройки" };
 // Connecting Garmin starts a 90-day backfill in the background.
@@ -65,7 +65,15 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
     supabase.from("source_connections").select("status, last_success_at, last_error").eq("user_id", userId).eq("source", "health_connect").maybeSingle(),
     supabase.from("sync_runs").select("stats").eq("user_id", userId).eq("source", "health_connect").eq("trigger", "push").order("started_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
-  const { data: cycleRow } = profile.sex !== "male" ? await supabase.from("cycle_settings").select("enabled").eq("user_id", userId).maybeSingle() : { data: null };
+  const [weightRes, targetRes, { data: cycleRow }] = await Promise.all([
+    supabase.from("body_measurements").select("weight_kg").eq("user_id", userId).not("weight_kg", "is", null).order("measured_at", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("goals").select("target_value").eq("user_id", userId).eq("kind", "weight").eq("active", true).maybeSingle(),
+    profile.sex !== "male" ? supabase.from("cycle_settings").select("enabled").eq("user_id", userId).maybeSingle() : Promise.resolve({ data: null }),
+  ]);
+  const weight = {
+    now: weightRes.data?.weight_kg != null ? Number(weightRes.data.weight_kg) : null,
+    target: targetRes.data ? Number(targetRes.data.target_value) : null,
+  };
   // Women's accounts track the cycle by default (until turned off).
   const cycleOn = cycleRow ? Boolean(cycleRow.enabled) : profile.sex === "female";
   const [pushKey, pushDevices] = await Promise.all([
@@ -257,13 +265,19 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
       >
         <div id="profile" />
         <p className="mb-3 text-sm text-ink-2">
-          Возраст, пол, рост, цель и активность нужны для калорий, пульсовых зон и советов. Вес отмечается на странице{" "}
+          Возраст, пол, рост, вес, цель и активность нужны для калорий, пульсовых зон и советов. Историю веса и фото «до и после» смотрите на странице{" "}
           <Link href="/body" className="text-accent-ink underline">
             «Вес»
           </Link>
           .
         </p>
-        <ProfileForm profile={profile} timezones={timezones} />
+        <ProfileForm profile={profile} weight={weight} timezones={timezones} />
+      </Card>
+
+      <Card title="Здоровье и особенности" className="scroll-mt-4">
+        <div id="health" />
+        <p className="mb-3 text-sm text-ink-2">Травмы, болезни, лекарства, аллергии и ограничения в еде. Советы, план и подсказки к еде будут их учитывать.</p>
+        <HealthForm health={healthOf(profile.health)} />
       </Card>
 
       {profile.sex !== "male" && (

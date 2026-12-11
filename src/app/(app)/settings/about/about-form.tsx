@@ -18,8 +18,10 @@ import {
   TRAINING_LABELS,
   type ActivityLevel,
   type Device,
+  type HealthNotes,
   type TrainingFreq,
 } from "@/lib/profile/about";
+import { HealthFields } from "@/components/health-fields";
 
 export interface AboutDefaults {
   display_name: string;
@@ -37,13 +39,15 @@ export interface AboutDefaults {
   period_len: number | null;
   contraception: "none" | "hormonal" | null;
   cycle_off: boolean;
+  health: HealthNotes;
 }
 
-type StepKey = "you" | "goal" | "move" | "watch" | "cycle";
+type StepKey = "you" | "goal" | "move" | "health" | "watch" | "cycle";
 const STEP_TITLES: Record<StepKey, string> = {
   you: "О вас",
   goal: "Главная цель",
   move: "Движение",
+  health: "Здоровье и особенности",
   watch: "Часы",
   cycle: "Женское здоровье",
 };
@@ -140,7 +144,7 @@ export function AboutForm({
   const nameRef = useRef<HTMLInputElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
 
-  const steps: StepKey[] = ["you", "goal", "move", "watch", ...(sex === "female" ? (["cycle"] as const) : [])];
+  const steps: StepKey[] = ["you", "goal", "move", "health", "watch", ...(sex === "female" ? (["cycle"] as const) : [])];
   const current = steps[Math.min(step, steps.length - 1)];
   const last = step >= steps.length - 1;
   const weightGoal = goal === "lose_weight" || goal === "gain_muscle";
@@ -250,6 +254,11 @@ export function AboutForm({
             <Label>Тренировки сейчас</Label>
             <Pills name="training_freq" value={training} onChange={setTraining} options={TRAINING_FREQS.map((t) => ({ value: t, label: TRAINING_LABELS[t] }))} />
           </div>
+        </div>
+
+        <div className={show("health")}>
+          <p className="text-sm text-ink-2">Если есть травмы, болезни, постоянные лекарства или аллергии, напишите коротко: советы, план и подсказки к еде будут их учитывать. Если ничего нет, просто нажмите «Далее».</p>
+          <HealthFields health={defaults.health} />
         </div>
 
         <div className={show("watch")}>
