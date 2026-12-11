@@ -4,6 +4,7 @@ import { SideProfile } from "@/components/side-profile";
 import { CelebrationLoader } from "@/components/celebration-loader";
 import { ResumeRefresh } from "@/components/app-recovery";
 import { Ambient } from "@/components/ambient";
+import { PullToRefresh } from "@/components/pull-to-refresh";
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
@@ -23,6 +24,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
       </main>
       <TabBar />
       <ResumeRefresh />
+      <PullToRefresh />
       <Suspense fallback={null}>
         <CelebrationLoader />
       </Suspense>
