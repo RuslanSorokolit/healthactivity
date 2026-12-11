@@ -140,7 +140,7 @@ export async function ingestHealthConnect(db: SupabaseClient, userId: string, pa
     weights: batch.body.length,
     skipped: parsed.skipped,
     unknown: parsed.unknownTypes.slice(0, 20),
-    warnings: saved.warnings,
+    warnings: [...new Set([...parsed.problems, ...saved.warnings])],
     water,
   };
 }

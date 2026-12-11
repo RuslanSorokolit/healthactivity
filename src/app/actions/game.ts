@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { redirect } from "next/navigation";
 import { refresh, revalidatePath } from "next/cache";
 import { z } from "zod";
+import { PLAIN_NAME_ERROR, isPlainText } from "@/lib/profile/name";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { refreshGame } from "@/lib/game/refresh";
@@ -30,7 +31,7 @@ export async function recalcGame(): Promise<FormState> {
 }
 
 const GroupSchema = z.object({
-  name: z.string().trim().min(1, "Назовите группу").max(40, "Название до 40 символов"),
+  name: z.string().trim().min(1, "Назовите группу").max(40, "Название до 40 символов").refine(isPlainText, PLAIN_NAME_ERROR),
   emoji: z.string().refine((v) => GROUP_EMOJI.includes(v)).catch("🏆"),
 });
 

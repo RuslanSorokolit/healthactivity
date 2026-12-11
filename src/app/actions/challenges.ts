@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
+import { PLAIN_NAME_ERROR, isPlainText } from "@/lib/profile/name";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { addDays, nowMs } from "@/lib/utils/dates";
@@ -35,8 +36,8 @@ const CreateSchema = z.object({
   teams: z.literal("1").optional(),
   team_a: z.string().optional(),
   team_b: z.string().optional(),
-  team_a_name: z.string().trim().max(30).optional(),
-  team_b_name: z.string().trim().max(30).optional(),
+  team_a_name: z.string().trim().max(30).refine(isPlainText, PLAIN_NAME_ERROR).optional(),
+  team_b_name: z.string().trim().max(30).refine(isPlainText, PLAIN_NAME_ERROR).optional(),
   team_a_emoji: z.string().trim().max(8).optional(),
   team_b_emoji: z.string().trim().max(8).optional(),
 });

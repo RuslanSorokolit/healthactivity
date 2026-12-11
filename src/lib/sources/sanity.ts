@@ -110,6 +110,7 @@ export function sanityText(code: string): string | null {
   if (code === "sleep_stages_incomplete") return "В одной из ночей не хватало части стадий сна, поэтому сон посчитан по времени от засыпания до пробуждения.";
   if (code === "sleep_longer_than_night") return "Сна пришло больше, чем длилась ночь: сон ограничен временем от засыпания до пробуждения.";
   if (code === "weight_in_pounds") return "Вес пришёл в фунтах, мы перевели его в килограммы.";
+  if (code.endsWith("_too_fast")) return "Часть данных пришла с невозможной скоростью (например, тысячи шагов за минуту), её не сохранили.";
   if (code.endsWith("_implausible")) return "Одно из значений было невозможным (например, слишком много шагов за день), его не сохранили.";
   return null;
 }
