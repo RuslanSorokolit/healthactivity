@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import clsx from "clsx";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Sparkles } from "lucide-react";
+import { buttonClass } from "@/components/button-class";
 import { requireUser } from "@/lib/auth";
 import { dailyWeights, loadActivities, loadDays, loadWeights, pageAll, type DayRecord } from "@/lib/data/days";
 import { activityLoad } from "@/lib/metrics/load";
@@ -24,7 +25,16 @@ export const metadata: Metadata = { title: "Тренды" };
 export default function TrendsPage({ searchParams }: PageProps<"/trends">) {
   return (
     <>
-      <PageHeader title="Тренды" subtitle="Как меняются вес, сон, пульс и активность" />
+      <PageHeader
+        title="Тренды"
+        subtitle="Как меняются вес, сон, пульс и активность"
+        action={
+          <Link href="/insights" className={`${buttonClass("secondary")} min-h-10 shrink-0 px-3 text-sm`}>
+            <Sparkles aria-hidden className="size-4" />
+            Итоги недели
+          </Link>
+        }
+      />
       <Suspense fallback={<PageSkeleton />}>
         <Trends searchParams={searchParams} />
       </Suspense>

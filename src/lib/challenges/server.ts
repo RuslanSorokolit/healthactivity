@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { localDate } from "../utils/dates";
 import { notifyNoAnswer, notifyResults } from "../push/notify";
+import { updateGame } from "../game/engine";
 import {
   everyoneDone,
   hasEnded,
@@ -277,6 +278,8 @@ export async function settleOne(admin: SupabaseClient, c: Challenge, nowMs: numb
     );
   }
   await notifyResults(admin, c, standings, c.teams ? { teams: c.teams, winner: winningTeam, teamOf: new Map(c.participants.map((p) => [p.user_id, p.team])) } : undefined);
+  // Bonus XP and challenge awards right away (a failure only delays them to the next sync).
+  await Promise.all(standings.map((s) => updateGame(admin, s.user_id).catch((err) => console.error("[challenges] game update", err))));
   return "finished";
 }
 

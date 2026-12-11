@@ -10,14 +10,17 @@ import { levelFor } from "./levels";
 import { PERFECT_DAY, stepGoalOf } from "./points";
 import { runLengths } from "./streaks";
 import { hasAnyData, type DayFacts, type PointsRow } from "./types";
+import { challengeDays, type ChallengeOutcome, type ChallengeTotals } from "./challenge-rewards";
 
-export type AwardCategory = "general" | "steps" | "workouts" | "sleep" | "food" | "body" | "brain";
+export type AwardCategory = "general" | "steps" | "workouts" | "sleep" | "food" | "body" | "brain" | "challenges";
 
 export interface AwardContext {
   rows: PointsRow[];
   streakRun: Map<string, number>;
   /** Active weight goal pointing down: start and target, kg. */
   weightGoal: { start: number | null; target: number } | null;
+  /** Finished challenges the person played (wins, team wins, completed tasks, bonus XP). */
+  challenges?: ChallengeOutcome[];
 }
 
 interface Derived {
@@ -30,6 +33,11 @@ interface Derived {
   weekendBoth: number[];
   levelByDay: number[];
   weightLost: number[];
+  /** Per day: challenges summed up, wins (1v1/group), team wins, completed custom tasks. */
+  chPlayed: number[];
+  chWins: number[];
+  chTeam: number[];
+  chCustom: number[];
 }
 
 export interface AwardDef {
@@ -259,6 +267,46 @@ export const AWARDS: AwardDef[] = [
     what: (n) => `${n} ${plural(n, ["день", "дня", "дней"])} с тестом реакции`,
     value: (f) => (f.brain_test ? 1 : 0),
   },
+  {
+    code: "challenges_played",
+    emoji: "🤝",
+    title: "Азарт",
+    category: "challenges",
+    tiers: [3, 10, 30],
+    mode: "sum",
+    what: (n) => `${n} ${plural(n, ["вызов", "вызова", "вызовов"])} до конца`,
+    value: (_f, i, d) => d.chPlayed[i],
+  },
+  {
+    code: "challenge_wins",
+    emoji: "⚔️",
+    title: "Победитель",
+    category: "challenges",
+    tiers: [1, 5, 15],
+    mode: "sum",
+    what: (n) => `${n} ${plural(n, ["победа", "победы", "побед"])} в вызовах`,
+    value: (_f, i, d) => d.chWins[i],
+  },
+  {
+    code: "team_wins",
+    emoji: "🛡️",
+    title: "Командный дух",
+    category: "challenges",
+    tiers: [1, 3, 10],
+    mode: "sum",
+    what: (n) => `${n} ${plural(n, ["победа", "победы", "побед"])} команды`,
+    value: (_f, i, d) => d.chTeam[i],
+  },
+  {
+    code: "custom_done",
+    emoji: "📸",
+    title: "Слово держу",
+    category: "challenges",
+    tiers: [1, 5, 15],
+    mode: "sum",
+    what: (n) => `${n} ${plural(n, ["задание", "задания", "заданий"])} выполнено с доказательством`,
+    value: (_f, i, d) => d.chCustom[i],
+  },
 ];
 
 export const AWARD_BY_CODE = new Map(AWARDS.map((a) => [a.code, a]));
@@ -287,9 +335,25 @@ function derive(ctx: AwardContext): Derived {
     weekdayIndex(r.date) === 6 && i > 0 && r.facts.workouts > 0 && rows[i - 1].facts.workouts > 0 && weekdayIndex(rows[i - 1].date) === 5 ? 1 : 0,
   );
 
+  // Challenges by row: one summed up before the first day with data counts on that day.
+  const byDay = challengeDays(ctx.challenges ?? []);
+  const zero: ChallengeTotals = { xp: 0, played: 0, wins: 0, teamWins: 0, customDone: 0 };
+  const ch = rows.map(() => ({ ...zero }));
+  if (rows.length) {
+    for (const [date, t] of byDay) {
+      let i = dates.indexOf(date);
+      if (i < 0) i = date < dates[0] ? 0 : rows.length - 1;
+      ch[i].xp += t.xp;
+      ch[i].played += t.played;
+      ch[i].wins += t.wins;
+      ch[i].teamWins += t.teamWins;
+      ch[i].customDone += t.customDone;
+    }
+  }
+
   let xp = 0;
-  const levelByDay = rows.map((r) => {
-    xp += r.points;
+  const levelByDay = rows.map((r, i) => {
+    xp += r.points + ch[i].xp;
     return levelFor(xp).level;
   });
 
@@ -318,6 +382,10 @@ function derive(ctx: AwardContext): Derived {
     weekendBoth,
     levelByDay,
     weightLost,
+    chPlayed: ch.map((c) => c.played),
+    chWins: ch.map((c) => c.wins),
+    chTeam: ch.map((c) => c.teamWins),
+    chCustom: ch.map((c) => c.customDone),
   };
 }
 

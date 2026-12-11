@@ -4,6 +4,8 @@ import { loadDays } from "../data/days";
 import { addDays, localDate } from "../utils/dates";
 import { round } from "../utils/num";
 import { AWARD_BY_CODE, evaluateAwards, type AwardCategory } from "./awards";
+import { challengeTotals } from "./challenge-rewards";
+import { loadChallengeOutcomes } from "../challenges/outcomes";
 import { buildFacts } from "./facts";
 import { levelFor } from "./levels";
 import { dayPoints, DAY_NORM } from "./points";
@@ -36,6 +38,7 @@ export function visibilityFor(category: AwardCategory | "health", share: ShareSe
   switch (category) {
     case "general":
     case "food":
+    case "challenges":
       return "groups";
     case "steps":
       return share.steps ? "groups" : "private";
@@ -155,7 +158,7 @@ export async function updateGame(db: Db, userId: string, opts: { from?: string }
   );
 
   // 2. The whole history.
-  const [history, existingAwards, stats, goal] = await Promise.all([
+  const [history, existingAwards, stats, goal, challenges] = await Promise.all([
     must(db.from("daily_points").select("date, points, goal, facts").eq("user_id", userId).lte("date", today).order("date"), "daily_points read"),
     must(db.from("achievements").select("code, tier").eq("user_id", userId), "achievements"),
     must(db.from("player_stats").select("level, streak_current").eq("user_id", userId).maybeSingle(), "player_stats"),
@@ -163,19 +166,25 @@ export async function updateGame(db: Db, userId: string, opts: { from?: string }
       db.from("goals").select("target_value, start_value").eq("user_id", userId).eq("kind", "weight").eq("active", true).maybeSingle(),
       "goals",
     ),
+    // A failure here only leaves challenge rewards out of this run.
+    loadChallengeOutcomes(db, userId, tz).catch((err) => {
+      console.error("[game] challenge outcomes", err);
+      return [];
+    }),
   ]);
 
   const rows = denseRows((history ?? []) as Array<{ date: string; points: number; goal: number; facts: DayFacts }>, today);
   const streak = computeStreak(rows, today);
   let bestDate: string | null = null;
   for (const [d, run] of streak.runByDate) if (run === streak.best && bestDate == null) bestDate = d;
-  const xp = rows.reduce((s, r) => s + r.points, 0);
+  // XP: effort points of every day plus bonuses for challenges.
+  const xp = rows.reduce((s, r) => s + r.points, 0) + challengeTotals(challenges).xp;
   const level = levelFor(xp);
 
   const weightGoal = goal
     ? { target: Number((goal as { target_value: number }).target_value), start: (goal as { start_value: number | null }).start_value != null ? Number((goal as { start_value: number }).start_value) : null }
     : null;
-  const awards = evaluateAwards({ rows, streakRun: streak.runByDate, weightGoal });
+  const awards = evaluateAwards({ rows, streakRun: streak.runByDate, weightGoal, challenges });
   const have = new Set((existingAwards ?? []).map((a) => `${a.code}:${a.tier}`));
   const fresh = awards.flatMap((a) =>
     a.earned.filter((e) => !have.has(`${a.def.code}:${e.tier}`)).map((e) => ({ code: a.def.code, tier: e.tier, date: e.date, category: a.def.category })),

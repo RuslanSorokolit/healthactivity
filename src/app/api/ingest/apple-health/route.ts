@@ -3,6 +3,8 @@ import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { INGEST_KEY_RE, hashIngestKey } from "@/lib/sources/apple/key";
 import { isHealthAutoExport, mapHealthAutoExport } from "@/lib/sources/apple/map";
 import { parseShortcut } from "@/lib/sources/apple/shortcut";
+import type { AppleCycleDay } from "@/lib/sources/apple/cycle";
+import { importCycleDays } from "@/lib/cycle/server";
 import { localDate } from "@/lib/utils/dates";
 import type { SourceBatch } from "@/lib/sources/types";
 import { persistBatch } from "@/lib/sync/persist";
@@ -68,15 +70,16 @@ export async function POST(request: Request) {
   // and the free shortcut from Apple's Shortcuts app (sectioned text).
   const format = isHealthAutoExport(payload) ? "hae" : "shortcut";
   let batch: SourceBatch, from: string | null, to: string | null;
+  let cycle: AppleCycleDay[] = [];
   const extra: Record<string, unknown> = { format };
   if (format === "hae") {
     const mapped = mapHealthAutoExport(payload);
-    ({ batch, from, to } = mapped);
+    ({ batch, from, to, cycle } = mapped);
     extra.automation = request.headers.get("automation-name");
     extra.unknown = mapped.unknownMetrics.slice(0, 20);
   } else {
     const parsed = parseShortcut(body, profile.timezone, localDate(profile.timezone));
-    ({ batch, from, to } = parsed);
+    ({ batch, from, to, cycle } = parsed);
     extra.sections = parsed.counts;
     if (parsed.problems.length) extra.problems = parsed.problems;
     if (parsed.unknownStages.length) extra.unknown_stages = parsed.unknownStages.slice(0, 10);
@@ -89,6 +92,8 @@ export async function POST(request: Request) {
   try {
     const saved = await persistBatch(db, userId, "apple_health", batch);
     if (saved.warnings.length) extra.problems = [...new Set([...((extra.problems as string[] | undefined) ?? []), ...saved.warnings])];
+    // Menstrual flow (private; a failure here never fails the sync).
+    if (cycle.length) extra.cycle_days = await importCycleDays(db, userId, cycle, "apple").catch((e) => `error: ${e instanceof Error ? e.message : String(e)}`);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await db.from("source_connections").update({ status: "error", last_sync_at: now, last_error: message.slice(0, 500) }).eq("id", conn.id);

@@ -19,7 +19,9 @@ import { updateGame } from "../game/engine";
 import { brainForPrompt, loadBrain } from "../brain/context";
 import { loadAdviceContext } from "../learning/context";
 import { maybeRunWeekly } from "../learning/weekly";
+import { loadCycleShift } from "../cycle/server";
 import { notifyEvening } from "../push/notify";
+import { notifyChallengeReminders } from "../challenges/remind-server";
 import { sendPush } from "../push/server";
 import { morningMessage } from "../push/texts";
 
@@ -61,8 +63,13 @@ export async function getProfile(db: SupabaseClient, userId: string): Promise<Pr
  */
 export async function runUserSync(userId: string, trigger: SyncTrigger): Promise<SyncOutcome> {
   const outcome = await syncUser(userId, trigger);
-  // The 21:00 refresh also reminds about tonight's bedtime (for those who turned it on).
-  if (trigger === "cron_refresh") await notifyEvening(createAdminClient(), userId);
+  // The 21:00 refresh also reminds about tonight's bedtime (for those who turned it on);
+  // the 14:00 and 21:00 refreshes remind about challenges (last day, proof, unanswered invite).
+  if (trigger === "cron_refresh") {
+    const admin = createAdminClient();
+    await notifyEvening(admin, userId);
+    await notifyChallengeReminders(admin, userId);
+  }
   return outcome;
 }
 
@@ -163,7 +170,7 @@ async function syncUser(userId: string, trigger: SyncTrigger): Promise<SyncOutco
     stats.scored = scored;
 
     // Once a week: personal patterns, adapted targets and the plan review (before the advice uses them).
-    if (trigger !== "cron_refresh") stats.weekly = await maybeRunWeekly(db, profile, today, { allowAi: true });
+    if (trigger !== "cron_refresh") stats.weekly = await maybeRunWeekly(db, profile, today, { allowAi: true, notify: trigger === "cron" || trigger === "cron_retry" });
 
     // The morning recommendation.
     const rec = trigger === "cron_refresh" ? "skipped" : await maybeRecommend(db, profile, today, trigger);
@@ -242,7 +249,7 @@ export async function afterNewData(
   const stats: Record<string, unknown> = {};
   if (lo <= hi) stats.scored = await recomputeScores(db, profile.id, lo, hi);
   if (recommendTrigger && !(recommendTrigger === "push" && localHour(profile.timezone) < profile.sync_hour)) {
-    stats.weekly = await maybeRunWeekly(db, profile, today, { allowAi: true });
+    stats.weekly = await maybeRunWeekly(db, profile, today, { allowAi: true, notify: recommendTrigger !== "manual" });
   }
   if (recommendTrigger) stats.recommendation = await maybeRecommend(db, profile, today, recommendTrigger);
   try {
@@ -273,12 +280,17 @@ async function settleChallenges(db: SupabaseClient, userId: string, stats: Recor
 
 export async function recomputeScores(db: SupabaseClient, userId: string, from: string, to: string): Promise<number> {
   const historyFrom = addDays(from, -29);
-  const [days, activities] = await Promise.all([
+  const [days, activities, cycleShift] = await Promise.all([
     loadDays(db, userId, historyFrom, to),
     loadActivities(db, userId, historyFrom, to),
+    // Women's accounts: readiness allows for the normal shifts of the cycle (never blocks scoring).
+    loadCycleShift(db, userId, to).catch((err) => {
+      console.error("[scores] cycle shift failed", err);
+      return null;
+    }),
   ]);
   const dates = days.map((d) => d.date).filter((d) => d >= from && d <= to);
-  const scored = scoreDays(days, activities, dates);
+  const scored = scoreDays(days, activities, dates, cycleShift);
   if (scored.length) {
     const { error } = await db
       .from("daily_scores")
@@ -366,7 +378,8 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
   ]);
 
   const historyStart = addDays(today, -29);
-  const scoredList = scoreDays(days, activities180.filter((a) => a.local_date >= historyStart), [today]);
+  const cycleShift = await loadCycleShift(db, userId, today).catch(() => null);
+  const scoredList = scoreDays(days, activities180.filter((a) => a.local_date >= historyStart), [today], cycleShift);
   const scored = scoredList[0] ?? null;
 
   const maxObserved = activities180.reduce((m, a) => Math.max(m, a.max_hr ?? 0), 0);
@@ -384,7 +397,7 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
   }
 
   // The personal plan and what the app has learned from past advice.
-  const advice = await loadAdviceContext(db, userId, today, activities180);
+  const advice = await loadAdviceContext(db, userId, today, activities180, days);
   // Private alcohol log: last evening and the week (never blocks the advice).
   const alcohol = await db
     .from("alcohol_drinks")
@@ -432,6 +445,7 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
     learning: advice.learning,
     brain,
     alcohol,
+    cycle: advice.cycle,
   });
 
   const { content, model } = await generateDailyRecommendation({

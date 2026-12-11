@@ -252,7 +252,14 @@ async function Plan() {
 
       {/* Weekly review */}
       {weeklyContent && weekly && (
-        <Card title={`Итоги недели · ${formatDayRu(weekly.date)}`}>
+        <Card
+          title={`Итоги недели · ${formatDayRu(weekly.date)}`}
+          action={
+            <Link href="/insights" className="shrink-0 pt-0.5 text-sm font-semibold text-accent-ink">
+              Подробнее →
+            </Link>
+          }
+        >
           <p className="font-medium">{weeklyContent.headline}</p>
           <p className="mt-1 text-[15px] leading-relaxed">{weeklyContent.summary}</p>
           <ListBlock title="Получилось" items={weeklyContent.wins} mark="✓" />

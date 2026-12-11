@@ -2,6 +2,7 @@
 // and never anything private (alcohol, weight, food) in them.
 
 import { clip, type PushMessage } from "./prefs";
+import type { ChallengeReminder } from "../challenges/reminders";
 
 type DayType = "hard" | "moderate" | "easy" | "rest";
 
@@ -39,6 +40,17 @@ export function eveningMessage(content: { sleep?: { bedtime?: string; advice?: s
     body: clip(advice ? `Сегодня лечь ${time}. ${advice}` : `Сегодня лечь ${time}.`),
     url: "/",
     tag: "evening",
+  };
+}
+
+/** Monday: the weekly review is ready. A fixed text: Claude's headline may mention weight or alcohol. */
+export function weeklyMessage(): PushMessage {
+  return {
+    kind: "morning",
+    title: "Итоги недели готовы 📊",
+    body: "Посмотрите, как прошла неделя и на чём сосредоточиться дальше.",
+    url: "/insights",
+    tag: "weekly",
   };
 }
 
@@ -109,7 +121,7 @@ function names(list: string[]): string {
  */
 export function resultMessage(
   c: ChallengeRef & { kind: "metric" | "custom"; mode: "most" | "target" },
-  me: { won: boolean },
+  me: { won: boolean; xp?: number },
   otherWinners: string[],
 ): PushMessage {
   let body: string;
@@ -126,22 +138,45 @@ export function resultMessage(
       ? `🏆 ${otherWinners.length > 1 ? "Победители" : "Победитель"}: ${names(otherWinners)}. Реванш?`
       : "Данных за эти дни не пришло.";
   }
+  if (me.xp) body = `${body} +${me.xp} XP`;
   return {
     kind: "challenges",
     title: `Итоги: ${quote(c.title)}`,
-    body,
+    body: clip(body),
     url: challengeUrl(c.id),
     tag: `ch-${c.id}`,
   };
 }
 
 /** The result of a team challenge for one player. */
-export function teamResultMessage(c: ChallengeRef, teams: Array<{ name: string; emoji: string }>, myTeam: 1 | 2 | null, winner: 1 | 2 | null): PushMessage {
+export function teamResultMessage(c: ChallengeRef, teams: Array<{ name: string; emoji: string }>, myTeam: 1 | 2 | null, winner: 1 | 2 | null, xp = 0): PushMessage {
   const w = winner ? teams[winner - 1] : null;
-  const body = !w
+  const text = !w
     ? "Ничья: команды набрали поровну."
     : myTeam === winner
       ? `🏆 Ваша команда ${w.emoji} ${clip(w.name, 30)} победила!`
       : `Победила команда ${w.emoji} ${clip(w.name, 30)}. Реванш?`;
+  const body = clip(xp ? `${text} +${xp} XP` : text);
   return { kind: "challenges", title: `Итоги: ${quote(c.title)}`, body, url: challengeUrl(c.id), tag: `ch-${c.id}` };
+}
+
+/** Afternoon and evening reminders about a challenge (never anyone else's numbers). */
+export function reminderMessage(c: ChallengeRef, r: ChallengeReminder): PushMessage {
+  const base = { kind: "challenges" as const, url: challengeUrl(c.id), tag: `ch-${c.id}-remind` };
+  switch (r.kind) {
+    case "invite":
+      return { ...base, title: `Вызов от ${r.from} ждёт ответа ⚔️`, body: `${quote(c.title)}. Примите или откажитесь, чтобы он начался.` };
+    case "last_day_lead":
+      return { ...base, title: "Последний день вызова 🏁", body: `${quote(c.title)}: вы лидируете. Удержите позицию до конца дня!` };
+    case "last_day_behind":
+      return { ...base, title: "Последний день вызова 🏁", body: `${quote(c.title)}: вы на ${r.place}-м месте из ${r.players}. Ещё есть время догнать!` };
+    case "last_day_target":
+      return { ...base, title: "Последний день вызова 🎯", body: `${quote(c.title)}: до цели осталось ${r.left}.` };
+    case "proof":
+      return {
+        ...base,
+        title: r.endsToday ? "Сегодня последний день задания 📸" : "Завтра последний день задания 📸",
+        body: `${quote(c.title)}. Не забудьте прислать доказательство.`,
+      };
+  }
 }

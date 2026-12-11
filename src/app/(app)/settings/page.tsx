@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
@@ -7,7 +8,7 @@ import { AI_MODELS, AI_TASKS, dailyBudget, modelFor, type AiTask } from "@/lib/a
 import { formatDayRu, formatTimeIn, nowMs } from "@/lib/utils/dates";
 import { signOut } from "@/app/actions/auth";
 import { Card, Notice, PageHeader, PageSkeleton } from "@/components/ui";
-import { SubmitButton } from "@/components/submit-button";
+import { SubmitButton, buttonClass } from "@/components/submit-button";
 import { AutoRefresh } from "../today-client";
 import { AiForm, DisconnectGarmin, GameSettingsForm, GarminForm, InviteForm, ProfileForm, RevokeInvite } from "./settings-client";
 import { shareOf } from "@/lib/game/engine";
@@ -67,6 +68,9 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
     supabase.from("source_connections").select("status, last_success_at, last_error").eq("user_id", userId).eq("source", "health_connect").maybeSingle(),
     supabase.from("sync_runs").select("stats").eq("user_id", userId).eq("source", "health_connect").eq("trigger", "push").order("started_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
+  const { data: cycleRow } = profile.sex !== "male" ? await supabase.from("cycle_settings").select("enabled").eq("user_id", userId).maybeSingle() : { data: null };
+  // Women's accounts track the cycle by default (until turned off).
+  const cycleOn = cycleRow ? Boolean(cycleRow.enabled) : profile.sex === "female";
   const [pushKey, pushDevices] = await Promise.all([
     hasAdminKey() ? vapidKeys(createAdminClient()).then((k) => k?.publicKey ?? null, () => null) : Promise.resolve(null),
     supabase.from("push_subscriptions").select("id", { count: "exact", head: true }).eq("user_id", userId).then((r) => r.count ?? 0, () => 0),
@@ -219,6 +223,23 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
         <p className="mb-3 text-sm text-ink-2">Возраст, пол и рост нужны для пульсовых зон и расчёта калорий.</p>
         <ProfileForm profile={profile} timezones={timezones} />
       </Card>
+
+      {profile.sex !== "male" && (
+        <Card title="Женское здоровье" className="scroll-mt-4">
+          <div id="cycle" />
+          <p className="text-sm text-ink-2">
+            {cycleOn
+              ? "Учёт цикла включён: советы по тренировкам, питанию и восстановлению учитывают фазу. Даты, длину цикла и контрацепцию можно поправить в календаре цикла."
+              : profile.sex === "female"
+                ? "Учёт цикла выключен. Его можно снова включить в календаре цикла."
+                : "Если вы женщина, укажите пол «Женский» в профиле выше: тогда приложение само начнёт учитывать цикл."}{" "}
+            Видно только вам.
+          </p>
+          <Link href="/cycle" className={`${buttonClass("secondary")} mt-3 min-h-10 px-4 text-sm`}>
+            {cycleOn || profile.sex === "female" ? "Открыть календарь цикла" : "Настроить учёт цикла"}
+          </Link>
+        </Card>
+      )}
 
       <Card title="Фото и приватность" className="scroll-mt-4">
         <AvatarPhotoPicker userId={userId} name={profile.display_name} avatar={profile.avatar ?? null} level={level} />

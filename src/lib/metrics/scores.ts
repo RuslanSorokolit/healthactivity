@@ -1,7 +1,7 @@
 import type { DayRecord } from "../data/days";
 import { toReadinessDay } from "../data/days";
 import { loadSummary, type LoadActivity, type LoadSummary } from "./load";
-import { computeReadiness, type ReadinessResult } from "./readiness";
+import { computeReadiness, type CycleShift, type ReadinessResult } from "./readiness";
 
 export interface ScoredDay {
   date: string;
@@ -12,8 +12,14 @@ export interface ScoredDay {
 /**
  * Readiness for each requested date, each against the 28 days before it.
  * `days` must include those prior days; dates without any data are skipped.
+ * `cycleShift` (women's accounts): what is normal on that date because of the cycle.
  */
-export function scoreDays(days: DayRecord[], activities: LoadActivity[], dates: string[]): ScoredDay[] {
+export function scoreDays(
+  days: DayRecord[],
+  activities: LoadActivity[],
+  dates: string[],
+  cycleShift?: ((date: string) => CycleShift | null) | null,
+): ScoredDay[] {
   const history = days.map(toReadinessDay);
   const byDate = new Map(history.map((d) => [d.date, d]));
   const out: ScoredDay[] = [];
@@ -21,7 +27,7 @@ export function scoreDays(days: DayRecord[], activities: LoadActivity[], dates: 
     const today = byDate.get(date);
     if (!today) continue;
     const load = loadSummary(activities, date);
-    const readiness = computeReadiness(today, history, load);
+    const readiness = computeReadiness(today, history, load, cycleShift?.(date) ?? null);
     if (readiness.score == null && readiness.components.length === 0) continue;
     out.push({ date, readiness, load });
   }

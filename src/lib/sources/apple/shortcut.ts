@@ -21,6 +21,7 @@ import type { BodyRow, DailyMetricRow, SleepRow, SourceBatch } from "../types";
 import { emptyBatch } from "../types";
 import { addDays, tzOffsetMinutes } from "../../utils/dates";
 import { APPLE_STAGE_CODES, sleepStageOf, type SleepStage } from "../sleep-stages";
+import { cycleDaysFrom, type AppleCycleDay } from "./cycle";
 
 /** The name the app uses to start the shortcut (shortcuts://run-shortcut?name=…). */
 export const SHORTCUT_NAME = "Health Sync";
@@ -42,10 +43,11 @@ export const SHORTCUT_GET_URL = SHORTCUT_ICLOUD_URL || SHORTCUT_INSTALL_URL;
 /** Days older than this are ignored. */
 const KEEP_DAYS = 120;
 
-export type ShortcutSection = "steps" | "energy" | "exercise" | "distance" | "rhr" | "hrv" | "sleep" | "weight";
+export type ShortcutSection = "steps" | "energy" | "exercise" | "distance" | "rhr" | "hrv" | "sleep" | "weight" | "cycle";
 
 /** Header word (any language, any case) → section. Order matters: the first match wins. */
 const SECTION_WORDS: Array<[RegExp, ShortcutSection]> = [
+  [/menstr|cycle|цикл|месяч|менстр|місяч/, "cycle"],
   [/sleep|сон|сна/, "sleep"],
   [/hrv|вариаб/, "hrv"],
   [/rhr|rest|покое|пульс/, "rhr"],
@@ -221,6 +223,7 @@ const MAX_VALUE: Record<ShortcutSection, number> = {
   hrv: 400,
   sleep: 10,
   weight: 400,
+  cycle: 5,
 };
 
 const METRES: Partial<Record<Unit, number>> = { m: 1, km: 1000, mi: 1609.344, ft: 0.3048, yd: 0.9144 };
@@ -306,6 +309,8 @@ export interface ShortcutResult {
   problems: string[];
   /** Sleep stage words nobody taught the parser (counted as light sleep when they fill gaps). */
   unknownStages: string[];
+  /** Menstrual flow by day (optional #cycle section; private). */
+  cycle: AppleCycleDay[];
 }
 
 interface Pair {
@@ -571,7 +576,19 @@ export function parseShortcut(body: string, timeZone: string, today: string): Sh
     counts.weight = batch.body.length;
   }
 
+  // Menstrual flow: start dates, then values (words in the phone's language, or codes).
+  let cycle: AppleCycleDay[] = [];
+  const cycleSec = sections.get("cycle");
+  if (cycleSec) {
+    const values: unknown[] = cycleSec.texts.length ? cycleSec.texts : cycleSec.numbers;
+    const samples: Array<{ date: string; value: unknown }> = cycleSec.rows.map((r) => ({ date: r.stamps[0].date, value: r.text ?? r.number }));
+    if (cycleSec.stamps.length !== values.length) problems.push("cycle_mismatch");
+    for (let i = 0; i < Math.min(cycleSec.stamps.length, values.length); i++) samples.push({ date: cycleSec.stamps[i].date, value: values[i] });
+    cycle = cycleDaysFrom(samples.filter((x) => ok(x.date)));
+    counts.cycle = cycle.length;
+  }
+
   if (!sections.size) problems.push("no_sections");
   const dates = [...batch.daily.map((d) => d.date), ...batch.sleep.map((s) => s.date), ...batch.body.map((b) => b.date)].sort();
-  return { batch, from: dates[0] ?? null, to: dates.at(-1) ?? null, counts, problems: [...new Set(problems)], unknownStages: [...unknownWords] };
+  return { batch, from: dates[0] ?? null, to: dates.at(-1) ?? null, counts, problems: [...new Set(problems)], unknownStages: [...unknownWords], cycle };
 }
