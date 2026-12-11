@@ -3,7 +3,9 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type * as z from "zod/v4";
 import { createAdminClient } from "../supabase/admin";
-import { appDailyLimit, costUsd, dailyBudget, type AiModel, type AiSettings, type AiTask } from "./models";
+import { getAppSettings } from "../app-settings-server";
+import { aiDefaultsOf } from "../app-settings";
+import { appDailyLimit, costUsd, resolveLimit, resolveModel, type AiAccess, type AiDefaults, type AiModel, type AiSettings, type AiTask } from "./models";
 
 let client: Anthropic | null = null;
 
@@ -14,9 +16,19 @@ export class AiNotConfiguredError extends Error {
   }
 }
 export class AiBudgetError extends Error {
-  constructor(limit: number) {
-    super(`Дневной лимит на Claude ($${limit}) исчерпан. Его можно поднять в настройках.`);
+  constructor(limit: number, isAdmin = true) {
+    super(
+      isAdmin
+        ? `Дневной лимит на Claude ($${limit}) исчерпан. Его можно поднять в настройках.`
+        : `Дневной лимит на Claude ($${limit}) исчерпан. Советы и разбор еды заработают снова в течение суток.`,
+    );
     this.name = "AiBudgetError";
+  }
+}
+export class AiOffError extends Error {
+  constructor() {
+    super("Claude для вашего аккаунта выключен владельцем приложения.");
+    this.name = "AiOffError";
   }
 }
 export class AiAppLimitError extends Error {
@@ -42,13 +54,17 @@ function anthropic(): Anthropic {
   return client;
 }
 
-/** Spending in the last 24 hours: this person's and the whole app's, and whether the person is the administrator. */
-async function spentTodayUsd(userId: string): Promise<{ mine: number; app: number; isAdmin: boolean }> {
+/**
+ * Spending in the last 24 hours (this person's and the whole app's) and what applies to the person:
+ * their model and limit come from the owner (Settings → Владелец), except for the owner himself.
+ */
+async function aiStateFor(userId: string): Promise<{ mine: number; app: number; access: AiAccess; defaults: AiDefaults; appLimitUsd: number | null }> {
   const since = new Date(Date.now() - 24 * 3600_000).toISOString();
   const db = createAdminClient();
-  const [usage, profile] = await Promise.all([
+  const [usage, profile, appSettings] = await Promise.all([
     db.from("ai_usage").select("user_id, cost_usd").gte("created_at", since).limit(20000),
-    db.from("profiles").select("is_admin").eq("id", userId).maybeSingle(),
+    db.from("profiles").select("*").eq("id", userId).maybeSingle(),
+    getAppSettings(db),
   ]);
   let mine = 0;
   let app = 0;
@@ -57,13 +73,21 @@ async function spentTodayUsd(userId: string): Promise<{ mine: number; app: numbe
     app += c;
     if (r.user_id === userId) mine += c;
   }
-  return { mine, app, isAdmin: profile.data?.is_admin === true };
+  const p = (profile.data ?? {}) as { is_admin?: boolean; ai_model?: string | null; ai_limit_usd?: number | string | null };
+  return {
+    mine,
+    app,
+    access: { isAdmin: p.is_admin === true, model: p.ai_model ?? null, limitUsd: p.ai_limit_usd ?? null },
+    defaults: aiDefaultsOf(appSettings),
+    appLimitUsd: appSettings.appDailyLimitUsd,
+  };
 }
 
 export interface StructuredCall<S extends z.ZodType> {
   userId: string;
   task: AiTask;
-  model: AiModel;
+  /** Ignored: the model comes from the person's and the owner's settings (resolveModel). */
+  model?: AiModel;
   settings: AiSettings | null | undefined;
   system: string;
   content: Anthropic.Beta.BetaContentBlockParam[];
@@ -81,13 +105,15 @@ export async function callStructured<S extends z.ZodType>(call: StructuredCall<S
   model: string;
   costUsd: number;
 }> {
-  const spent = await spentTodayUsd(call.userId);
-  const limit = dailyBudget(call.settings, spent.isAdmin);
-  if (spent.mine >= limit) throw new AiBudgetError(limit);
-  if (spent.app >= appDailyLimit()) throw new AiAppLimitError();
+  const state = await aiStateFor(call.userId);
+  const model = resolveModel(call.settings, call.task, state.access, state.defaults);
+  if (!model) throw new AiOffError();
+  const limit = resolveLimit(call.settings, state.access, state.defaults);
+  if (state.mine >= limit) throw new AiBudgetError(limit, state.access.isAdmin);
+  if (state.app >= appDailyLimit(undefined, state.appLimitUsd)) throw new AiAppLimitError();
 
   const response = await anthropic().beta.messages.parse({
-    model: call.model,
+    model,
     max_tokens: call.maxTokens ?? 16000,
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
@@ -116,7 +142,7 @@ export async function callStructured<S extends z.ZodType>(call: StructuredCall<S
 }
 
 export function describeAiError(err: unknown): string {
-  if (err instanceof AiNotConfiguredError || err instanceof AiBudgetError || err instanceof AiAppLimitError || err instanceof AiRefusalError) return err.message;
+  if (err instanceof AiNotConfiguredError || err instanceof AiBudgetError || err instanceof AiAppLimitError || err instanceof AiRefusalError || err instanceof AiOffError) return err.message;
   if (err instanceof Anthropic.AuthenticationError) return "Ключ Claude API не принят. Проверьте ANTHROPIC_API_KEY в Vercel.";
   if (err instanceof Anthropic.PermissionDeniedError) return "У ключа Claude API нет доступа к этой модели.";
   if (err instanceof Anthropic.RateLimitError) return "Claude API временно ограничил запросы. Попробуйте через минуту.";

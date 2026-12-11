@@ -47,6 +47,11 @@ export interface Profile {
   sync_hour: number;
   ai_settings: AiSettings | null;
   is_admin: boolean;
+  /** Set by the owner (Settings → Владелец); null = the default for new people. See resolveModel. */
+  ai_model?: string | null;
+  ai_limit_usd?: number | string | null;
+  /** How the account was made: invite, group or open (email code). */
+  joined_via?: string | null;
   avatar?: string | null;
   share?: unknown;
   created_at?: string;

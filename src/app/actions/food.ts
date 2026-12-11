@@ -4,7 +4,6 @@ import { refresh } from "next/cache";
 import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireUser, type UserContext } from "@/lib/auth";
-import { modelFor } from "@/lib/ai/models";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { analyzeMealNow, IMAGE_TYPES, type ImageType, type MealImage } from "@/lib/food/analyze";
 import { isMealType, isPortionFactor, mealTypeByHour, scaleGrams, type MealType } from "@/lib/food/rules";
@@ -49,7 +48,8 @@ export async function addMeal(_prev: FormState, formData: FormData): Promise<For
       meal_type: mealType,
       note,
       status: "analyzing",
-      ai_model: modelFor(profile.ai_settings, "food"),
+      // Filled in with the model that actually ran, after the analysis.
+      ai_model: null,
     })
     .select("id")
     .single();

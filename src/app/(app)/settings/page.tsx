@@ -4,7 +4,9 @@ import { Fragment, Suspense } from "react";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { hasAiKey } from "@/lib/ai/client";
-import { AI_MODELS, AI_TASKS, dailyBudget, maxBudget, modelFor, type AiTask } from "@/lib/ai/models";
+import { AI_MODELS, AI_TASKS, choiceLabel, dailyBudget, maxBudget, modelFor, personChoice, resolveLimit, type AiTask } from "@/lib/ai/models";
+import { getAppSettings } from "@/lib/app-settings-server";
+import { aiDefaultsOf } from "@/lib/app-settings";
 import { formatDayRu, formatTimeIn, localDate, nowMs } from "@/lib/utils/dates";
 import { signOut } from "@/app/actions/auth";
 import { Card, Notice, PageHeader, PageSkeleton } from "@/components/ui";
@@ -112,6 +114,13 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
       .limit(20);
     invites = data ?? [];
   }
+
+  // What the owner gave this person (the owner himself picks per task below).
+  const appSettings = profile.is_admin ? null : await getAppSettings();
+  const access = { isAdmin: profile.is_admin, model: profile.ai_model ?? null, limitUsd: profile.ai_limit_usd ?? null };
+  const myAi = appSettings
+    ? { model: personChoice(access, aiDefaultsOf(appSettings)), limit: resolveLimit(profile.ai_settings, access, aiDefaultsOf(appSettings)) }
+    : { model: "off" as const, limit: 0 };
 
   const timezones = timezoneOptions([profile.timezone]);
   const stats = (run?.stats ?? {}) as { days?: number; nights?: number; activities?: number; warnings?: string[] };
@@ -309,24 +318,65 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
         />
       </Card>
 
-      <Card title="Claude">
+      {profile.is_admin && (
+        <Card title="Владелец приложения" className="scroll-mt-4">
+          <div id="owner" />
+          <p className="mb-3 text-sm text-ink-2">
+            Все люди, их модели Claude и расходы, модель для новых людей, общий лимит и регистрация без приглашения.
+          </p>
+          <Link href="/settings/owner" className={`${buttonClass("secondary")} min-h-10 px-4 text-sm`}>
+            Открыть раздел владельца
+          </Link>
+        </Card>
+      )}
+
+      <Card title="Claude" className="scroll-mt-4">
+        <div id="claude" />
         {!hasAiKey() && <div className="mb-3"><Notice tone="warn">Ключ Claude API не найден на сервере (ANTHROPIC_API_KEY в Vercel).</Notice></div>}
-        <p className="mb-3 text-sm text-ink-2">
-          Потрачено за сутки ${spent24.toFixed(2)}, за 30 дней ${spent30.toFixed(2)}. Цены за миллион токенов: ввод / вывод. При перегрузке модели Claude API может временно ответить резервной моделью.
-        </p>
-        <AiForm
-          models={Object.entries(AI_MODELS).map(([id, m]) => ({ id, label: m.label, price: `$${m.input} / $${m.output}` }))}
-          tasks={(Object.keys(AI_TASKS) as AiTask[]).filter((t) => t !== "chat").map((t) => ({ id: t, label: AI_TASKS[t], hint: perTask(t) }))}
-          current={Object.fromEntries((Object.keys(AI_TASKS) as AiTask[]).map((t) => [t, modelFor(profile.ai_settings, t)]))}
-          budget={dailyBudget(profile.ai_settings, profile.is_admin)}
-          maxBudget={maxBudget(profile.is_admin)}
-        />
+        {profile.is_admin ? (
+          <>
+            <p className="mb-3 text-sm text-ink-2">
+              Потрачено за сутки ${spent24.toFixed(2)}, за 30 дней ${spent30.toFixed(2)}. Цены за миллион токенов: ввод / вывод. При перегрузке модели Claude API может временно ответить резервной моделью.
+            </p>
+            <AiForm
+              models={Object.entries(AI_MODELS).map(([id, m]) => ({ id, label: m.label, price: `$${m.input} / $${m.output}` }))}
+              tasks={(Object.keys(AI_TASKS) as AiTask[]).filter((t) => t !== "chat").map((t) => ({ id: t, label: AI_TASKS[t], hint: perTask(t) }))}
+              current={Object.fromEntries((Object.keys(AI_TASKS) as AiTask[]).map((t) => [t, modelFor(profile.ai_settings, t)]))}
+              budget={dailyBudget(profile.ai_settings, profile.is_admin)}
+              maxBudget={maxBudget(profile.is_admin)}
+            />
+            <p className="mt-3 text-sm text-ink-2">
+              Это ваши модели. Модели других людей —{" "}
+              <Link href="/settings/owner" className="font-medium text-accent-ink underline">
+                в разделе владельца
+              </Link>
+              .
+            </p>
+          </>
+        ) : (
+          <div className="space-y-2 text-sm">
+            <p>
+              {myAi.model === "off" ? (
+                <>Claude для вашего аккаунта выключен: советы дня, разбор еды и планы не составляются. Данные часов, очки и графики работают.</>
+              ) : (
+                <>
+                  Советы, разбор еды и планы составляет <b>{choiceLabel(myAi.model)}</b>. Лимит — ${myAi.limit} в сутки.
+                </>
+              )}
+            </p>
+            <p className="text-ink-2">
+              Потрачено за сутки ${spent24.toFixed(2)}, за 30 дней ${spent30.toFixed(2)}. Модель и лимит назначает владелец приложения.
+            </p>
+          </div>
+        )}
       </Card>
 
       {profile.is_admin && (
         <Card title="Приглашения" className="scroll-mt-4">
           <div id="invites" />
-          <p className="mb-3 text-sm text-ink-2">Зарегистрироваться можно только по ссылке. Создайте ссылку и отправьте её человеку в мессенджере.</p>
+          <p className="mb-3 text-sm text-ink-2">
+            Личная ссылка: человек регистрируется по ней без кода из почты. Создайте ссылку и отправьте её в мессенджере.
+          </p>
           <InviteForm />
           {invites.length > 0 && (
             <ul className="mt-4 divide-y divide-line text-sm">
