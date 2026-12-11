@@ -41,6 +41,7 @@
   --m-focus: #38bdf8;
   --m-weight: #c084fc;
   --m-stress: #f472b6;
+  --m-water: #4fc3f7;
 
   /* Page glow behind everything (fixed, so it never scrolls into a seam). */
   --glow:
@@ -78,6 +79,7 @@
   --color-m-focus: var(--m-focus);
   --color-m-weight: var(--m-weight);
   --color-m-stress: var(--m-stress);
+  --color-m-water: var(--m-water);
   --font-sans: var(--font-app), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 

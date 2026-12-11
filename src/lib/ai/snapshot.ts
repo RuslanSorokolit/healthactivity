@@ -57,6 +57,8 @@ export interface SnapshotInput {
   alcohol?: unknown;
   /** Menstrual cycle: day, phase, symptoms (only when the person turned cycle tracking on). */
   cycle?: unknown;
+  /** Water and other drinks: today so far, yesterday, the week, the personal target, caffeine. */
+  water?: unknown;
 }
 
 const r0 = (v: number | null | undefined) => (v == null ? null : Math.round(v));
@@ -224,5 +226,6 @@ export function buildSnapshot(input: SnapshotInput) {
     brain: input.brain ?? null,
     alcohol: input.alcohol ?? null,
     cycle: input.cycle ?? null,
+    water: input.water ?? null,
   };
 }

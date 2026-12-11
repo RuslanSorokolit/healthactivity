@@ -23,6 +23,9 @@ import { levelFor } from "@/lib/game/levels";
 import { GameBootstrap } from "./game/game-client";
 import { AutoRefresh, CheckinForm, RecommendButton, SyncButton, TaskList } from "./today-client";
 import { MealCapture } from "./food/food-client";
+import { WaterQuick } from "./food/water-client";
+import { loadWaterView } from "@/lib/water/server";
+import { paceHint } from "@/lib/water/rules";
 import { effectiveStatus } from "@/lib/food/rules";
 import { AdviceFeedback } from "@/components/feedback";
 import type { FeedbackSection } from "@/lib/learning/stats";
@@ -72,11 +75,12 @@ async function Today() {
     pendingActions(supabase, userId).catch(() => ({ invites: 0, reviews: 0 })),
     supabase.from("alcohol_drinks").select("std_drinks, kcal, created_at").eq("user_id", userId).eq("date", addDays(today, -1)),
   ]);
-  const [cycle, weeklyRes] = await Promise.all([
+  const [cycle, weeklyRes, water] = await Promise.all([
     loadCycle(supabase, userId, today, { sex: profile.sex ?? null }).catch(() => null),
     weekdayIndex(today) <= 2
       ? supabase.from("recommendations").select("content").eq("user_id", userId).eq("kind", "weekly").eq("date", weekStart(today)).maybeSingle()
       : Promise.resolve({ data: null }),
+    loadWaterView(supabase, userId, profile, today).catch(() => null),
   ]);
   const weekly = (weeklyRes.data?.content ?? null) as { headline?: string; summary?: string } | null;
   // Cycle: on by default for women's accounts (turned off only in «Цикл»).
@@ -107,7 +111,7 @@ async function Today() {
   const nowTs = nowMs();
   const mealsToday = (mealsRes.data ?? []).map((m) => ({ ...m, status: effectiveStatus(m.status, m.updated_at, nowTs) }));
   const meals = mealsToday.filter((m) => m.status === "ready");
-  const eaten = { kcal: meals.reduce((s, m) => s + Number(m.kcal), 0), protein: meals.reduce((s, m) => s + Number(m.protein_g), 0) };
+  const eaten = { kcal: meals.reduce((s, m) => s + Number(m.kcal), 0) + (water?.day.kcal ?? 0), protein: meals.reduce((s, m) => s + Number(m.protein_g), 0) };
   const aiReady = hasAiKey();
   const connected = Boolean(conn || apple || android);
   // Apple Watch through the free shortcut: "Обновить" runs it on the iPhone, which sends fresh data.
@@ -295,7 +299,7 @@ async function Today() {
             )}
 
             <Card
-              title="Еда сегодня"
+              title="Еда и вода сегодня"
               action={
                 <Link href="/food" className="pt-0.5 text-sm font-semibold text-accent-ink">
                   Дневник →
@@ -330,6 +334,11 @@ async function Today() {
                 </ul>
               )}
               <MealCapture date={today} compact />
+              {water && (
+                <div className="mt-4 border-t border-line pt-4">
+                  <WaterQuick ml={water.day.ml} target={water.target.ml} hint={paceHint(water.day.ml, water.target.ml, localHour(profile.timezone))} />
+                </div>
+              )}
             </Card>
 
             {t && (
