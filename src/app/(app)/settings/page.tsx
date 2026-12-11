@@ -21,6 +21,7 @@ import { NotifyCard } from "./notify-client";
 import { notifyOf } from "@/lib/push/prefs";
 import { vapidKeys } from "@/lib/push/server";
 import { AndroidCard, type AndroidPush } from "./android-card";
+import { XiaomiCard, loadXiaomi } from "./xiaomi-card";
 import { AvatarPhotoPicker } from "@/components/photo-picker";
 import { isPhotoAvatar } from "@/lib/photos";
 import { latestStoredAvatar } from "@/lib/photos-server";
@@ -78,9 +79,10 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
   };
   // Women's accounts track the cycle by default (until turned off).
   const cycleOn = cycleRow ? Boolean(cycleRow.enabled) : profile.sex === "female";
-  const [pushKey, pushDevices] = await Promise.all([
+  const [pushKey, pushDevices, xiaomi] = await Promise.all([
     hasAdminKey() ? vapidKeys(createAdminClient()).then((k) => k?.publicKey ?? null, () => null) : Promise.resolve(null),
     supabase.from("push_subscriptions").select("id", { count: "exact", head: true }).eq("user_id", userId).then((r) => r.count ?? 0, () => 0),
+    loadXiaomi(supabase, userId),
   ]);
   const level = Number(statsRes.data?.level ?? 1);
   const conn = connRes.data;
@@ -257,6 +259,8 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
       {deviceCards.map((c) => (
         <Fragment key={c.key}>{c.el}</Fragment>
       ))}
+
+      <XiaomiCard data={xiaomi} timezone={profile.timezone} />
 
       <Card title="Уведомления" className="scroll-mt-4">
         <div id="notify" />

@@ -1,5 +1,6 @@
 import "server-only";
 import { bodyAgeForPrompt, readBodyAgeCache } from "../body-age/cache";
+import { compositionForPrompt, loadComposition } from "../body/composition";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { callStructured, describeAiError, hasAiKey } from "../ai/client";
 import { WEEKLY_DIGEST_SYSTEM, WEEKLY_SYSTEM } from "../ai/prompts";
@@ -241,7 +242,12 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
   );
   const { data: learningRow } = await db.from("learning").select("stats").eq("user_id", userId).maybeSingle();
   const bodyAgeBlock = bodyAgeForPrompt(readBodyAgeCache(learningRow?.stats));
-  const extras = { numbers, learned: learned.preferences.map((p) => p.text), body_age: bodyAgeBlock };
+  // Smart-scale analysis: fat vs muscle over 30 days (null without a scale).
+  const passportAge = profile.birth_year ? Number(today.slice(0, 4)) - profile.birth_year : null;
+  const compositionBlock = await loadComposition(db, userId, addDays(today, -90), today)
+    .then((points) => compositionForPrompt(points, today, profile.sex, passportAge))
+    .catch(() => null);
+  const extras = { numbers, learned: learned.preferences.map((p) => p.text), body_age: bodyAgeBlock, body_composition: compositionBlock };
   const workBlock = numbers.work || thisWeekGoal ? { last_week: numbers.work ?? null, new_week_goal: (thisWeekGoal?.text as string | undefined) ?? null } : null;
 
   // 4. Plan: adherence and the review of the coming days.
@@ -298,6 +304,7 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
         brain,
         cycle: cycleBlock,
         bodyAge: bodyAgeBlock,
+        bodyComposition: compositionBlock,
         work: workBlock,
         weightTrend: weightTrendKgWeek(weights.filter((w) => w.date >= addDays(today, -28))),
       });
@@ -354,7 +361,7 @@ async function reviewWeek(
     insights: string[];
     changes: TargetChange[];
     brain: Record<string, unknown>;
-    extras: { numbers: WeekNumbers; learned: string[]; body_age: ReturnType<typeof bodyAgeForPrompt> };
+    extras: { numbers: WeekNumbers; learned: string[]; body_age: ReturnType<typeof bodyAgeForPrompt>; body_composition: ReturnType<typeof compositionForPrompt> };
     cycle: Record<string, unknown> | null;
     work: Record<string, unknown> | null;
   },
@@ -412,6 +419,7 @@ async function reviewWeek(
     brain: ctx.brain,
     cycle: ctx.cycle,
     body_age: ctx.extras.body_age,
+    body_composition: ctx.extras.body_composition,
     work: ctx.work,
     days_to_plan: upcoming,
   };
@@ -472,6 +480,7 @@ async function digestWeek(
     brain: Record<string, unknown>;
     cycle: Record<string, unknown> | null;
     bodyAge: ReturnType<typeof bodyAgeForPrompt>;
+    bodyComposition: ReturnType<typeof compositionForPrompt>;
     work: Record<string, unknown> | null;
     weightTrend: number | null;
   },
@@ -513,6 +522,7 @@ async function digestWeek(
     brain: ctx.brain,
     cycle: ctx.cycle,
     body_age: ctx.bodyAge,
+    body_composition: ctx.bodyComposition,
     work: ctx.work,
   };
   const { data, model } = await callStructured({

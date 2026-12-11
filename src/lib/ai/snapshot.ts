@@ -68,6 +68,8 @@ export interface SnapshotInput {
   body_age?: unknown;
   /** Water and other drinks: today so far, yesterday, the week, the personal target, caffeine. */
   water?: unknown;
+  /** Smart-scale analysis: fat %, muscle, visceral fat, water, 30-day change (null without a scale). */
+  body_composition?: unknown;
   /** Energy and work: today's main task and drive, yesterday's productivity, the week's goal (private). */
   work?: unknown;
 }
@@ -243,6 +245,7 @@ export function buildSnapshot(input: SnapshotInput) {
     alcohol: input.alcohol ?? null,
     cycle: input.cycle ?? null,
     body_age: input.body_age ?? null,
+    body_composition: input.body_composition ?? null,
     water: input.water ?? null,
     work: input.work ?? null,
   };

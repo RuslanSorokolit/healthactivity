@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "../supabase/admin";
 import { GarminAuthError, GarminClient } from "../sources/garmin/client";
 import { fetchGarminRange } from "../sources/garmin/adapter";
+import { syncXiaomi } from "../sources/xiaomi/sync";
 import { persistBatch } from "./persist";
 import { loadActivities, loadDays, loadWeights, dailyWeights } from "../data/days";
 import { scoreDays, scoreRow } from "../metrics/scores";
@@ -29,6 +30,7 @@ import { morningMessage } from "../push/texts";
 import { refreshBodyAge } from "../body-age/server";
 import { bodyAgeForPrompt, readBodyAgeCache } from "../body-age/cache";
 import { workForPrompt } from "../work/server";
+import { compositionForPrompt, loadComposition } from "../body/composition";
 import { STALE_LOOKBACK_DAYS, earliestStale } from "./stale";
 
 export type SyncTrigger = "cron" | "cron_retry" | "cron_refresh" | "manual" | "connect" | "push";
@@ -103,12 +105,16 @@ async function syncUser(userId: string, trigger: SyncTrigger): Promise<SyncOutco
   await applyStagedPhotos(db, userId).catch((err) => console.error("[photos] staged photos failed", err));
 
   const { data: conns } = await db.from("source_connections").select("*").eq("user_id", userId);
+  // Smart scale first (Xiaomi Home), so today's weighing is in before scores and advice.
+  const scale = (conns ?? []).find((c) => c.source === "xiaomi" && (c.status === "active" || c.status === "error"));
+  if (scale) await syncXiaomi(db, userId, profile.timezone, { trigger }).catch((err) => console.error("[xiaomi] sync failed", err));
   const conn = (conns ?? []).find((c) => c.source === "garmin" && c.status !== "disconnected" && c.status !== "expired");
   if (!conn) {
     // Apple Health and Health Connect push their data; there is nothing to pull, but scores,
-    // the plan and points still run.
+    // the plan and points still run. A scale alone gets the same.
     const push = (conns ?? []).find((c) => (c.source === "apple_health" || c.source === "health_connect") && c.status === "active");
     if (push) return runPushPipeline(db, profile, trigger, push.source as "apple_health" | "health_connect");
+    if (scale) return runPushPipeline(db, profile, trigger, "xiaomi");
     const expired = (conns ?? []).some((c) => c.source === "garmin" && c.status === "expired");
     return { status: "skipped", message: expired ? "Ключ Garmin истёк: вставьте новый в настройках." : "Часы не подключены" };
   }
@@ -237,7 +243,7 @@ async function syncUser(userId: string, trigger: SyncTrigger): Promise<SyncOutco
  * Health Connect).
  * Called by the hourly dispatcher and by the "Обновить" button.
  */
-async function runPushPipeline(db: SupabaseClient, profile: Profile, trigger: SyncTrigger, source: "apple_health" | "health_connect"): Promise<SyncOutcome> {
+async function runPushPipeline(db: SupabaseClient, profile: Profile, trigger: SyncTrigger, source: "apple_health" | "health_connect" | "xiaomi"): Promise<SyncOutcome> {
   const today = localDate(profile.timezone);
   const start = addDays(today, trigger === "cron_refresh" ? -1 : -OVERLAP_DAYS);
   const { data: run } = await db
@@ -520,6 +526,15 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
     return null;
   });
 
+  // Smart-scale analysis (fat, muscle, visceral fat…) when the person has such a scale.
+  const age = profile.birth_year ? Number(today.slice(0, 4)) - profile.birth_year : null;
+  const bodyComposition = await loadComposition(db, userId, addDays(today, -90), today)
+    .then((points) => compositionForPrompt(points, today, profile.sex, age))
+    .catch((err) => {
+      console.error("[advice] body composition failed", err);
+      return null;
+    });
+
   const yContent = yRecRes.data?.content as { tasks?: Array<{ id: string; title: string }> } | undefined;
   const yState = (yRecRes.data?.task_state ?? {}) as Record<string, boolean>;
 
@@ -559,6 +574,7 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
     alcohol,
     cycle: advice.cycle,
     body_age: bodyAge,
+    body_composition: bodyComposition,
     water,
     work,
   });

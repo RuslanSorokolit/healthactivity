@@ -13,6 +13,8 @@ import { LineBandChart } from "@/components/charts";
 import { ClearGoalButton, DeleteWeightButton, GoalForm, WeightForm } from "./body-client";
 import { ProgressPhotos, type ProgressPhoto } from "./progress-photos";
 import { photoUrl } from "@/lib/photos";
+import { dedupeWeighings, loadComposition } from "@/lib/body/composition";
+import { CompositionCard } from "./composition-card";
 
 export const metadata: Metadata = { title: "Вес" };
 
@@ -37,11 +39,15 @@ const signed = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(rou
 async function Body() {
   const { supabase, userId, today, profile } = await requireUser();
   const from = addDays(today, -179);
-  const [points, goalRes, photosRes] = await Promise.all([
+  const [allPoints, goalRes, photosRes, composition] = await Promise.all([
     loadWeights(supabase, userId, from, today),
     supabase.from("goals").select("target_value, start_value, start_date, target_date, rate_per_week").eq("user_id", userId).eq("kind", "weight").eq("active", true).maybeSingle(),
     supabase.from("body_photos").select("id, taken_on, path, weight_kg").eq("user_id", userId).order("taken_on").order("created_at").limit(200),
+    loadComposition(supabase, userId, addDays(today, -365), today).catch(() => []),
   ]);
+  // The scale app may also write the same weighing to Apple Health or Garmin: show it once.
+  const points = dedupeWeighings(allPoints);
+  const age = profile.birth_year ? Number(today.slice(0, 4)) - Number(profile.birth_year) : null;
   const photos: ProgressPhoto[] = (photosRes.data ?? []).map((p) => ({
     id: p.id,
     url: photoUrl(p.path),
@@ -106,7 +112,9 @@ async function Body() {
                       {kg(p.weight_kg, 2)}
                       {p.body_fat_pct != null && <span className="ml-2 font-normal text-ink-2">жир {String(p.body_fat_pct).replace(".", ",")}%</span>}
                       {p.waist_cm != null && <span className="ml-2 font-normal text-ink-2">талия {p.waist_cm} см</span>}
-                      {p.source !== "manual" && <span className="ml-2 font-normal text-ink-2">{p.source === "apple_health" ? "Apple" : p.source === "health_connect" ? "Android" : "Garmin"}</span>}
+                      {p.source !== "manual" && (
+                        <span className="ml-2 font-normal text-ink-2">{p.source === "apple_health" ? "Apple" : p.source === "health_connect" ? "Android" : p.source === "xiaomi" ? "Xiaomi" : "Garmin"}</span>
+                      )}
                     </span>
                     {p.source === "manual" ? <DeleteWeightButton id={p.id} /> : <span className="size-9" />}
                   </li>
@@ -147,6 +155,8 @@ async function Body() {
           )}
         </Card>
       )}
+
+      {composition.length > 0 && <CompositionCard points={composition} today={today} sex={profile.sex ?? null} age={age} />}
 
       <Card title="Фото «до и после»" action={<span className="pt-0.5 text-xs text-ink-3">видите только вы</span>}>
         <ProgressPhotos photos={photos} today={today} />

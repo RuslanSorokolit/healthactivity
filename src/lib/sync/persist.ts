@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { DailyMetricRow, SourceBatch, SourceId } from "../sources/types";
+import type { BodyComposition, DailyMetricRow, SourceBatch, SourceId } from "../sources/types";
 import { sanitizeBatch } from "../sources/sanity";
 
 const DAILY_COLUMNS = [
@@ -21,6 +21,19 @@ const INT_COLUMNS = new Set<string>([
 function chunks<T>(rows: T[], size = 300): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size));
+  return out;
+}
+
+const COMPOSITION_INT = new Set(["bmr_kcal", "metabolic_age", "body_score", "heart_rate"]);
+
+/** Scale analysis as body_measurements columns (whole numbers where the column is int). */
+function compositionColumns(c: BodyComposition): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of ["bmi", "body_water_pct", "visceral_fat", "bmr_kcal", "bone_mass_kg", "protein_pct", "skeletal_muscle_kg", "metabolic_age", "body_score", "heart_rate"] as const) {
+    const v = c[key];
+    out[key] = typeof v === "number" && Number.isFinite(v) ? (COMPOSITION_INT.has(key) ? Math.round(v) : v) : null;
+  }
+  out.extras = c.extras ?? {};
   return out;
 }
 
@@ -173,6 +186,8 @@ export async function persistBatch(db: SupabaseClient, userId: string, source: S
       weight_kg: b.weight_kg ?? null,
       body_fat_pct: b.body_fat_pct ?? null,
       muscle_mass_kg: b.muscle_mass_kg ?? null,
+      // Only scale sources send these, so plain weight sources never touch the newer columns.
+      ...(b.composition ? compositionColumns(b.composition) : {}),
     }));
     for (const part of chunks(rows)) {
       await check(

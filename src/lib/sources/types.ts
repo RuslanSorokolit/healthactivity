@@ -3,7 +3,7 @@
  * converts its own format into these rows; the rest of the app never sees vendor JSON.
  */
 
-export type SourceId = "garmin" | "apple_health" | "health_connect" | "manual";
+export type SourceId = "garmin" | "apple_health" | "health_connect" | "xiaomi" | "manual";
 
 export interface DailyMetricRow {
   date: string;
@@ -91,6 +91,23 @@ export interface BodyRow {
   weight_kg?: number | null;
   body_fat_pct?: number | null;
   muscle_mass_kg?: number | null;
+  /** Smart-scale analysis (Xiaomi and others); absent for plain weight sources. */
+  composition?: BodyComposition | null;
+}
+
+/** What a body-composition scale adds to a weighing. Every field is optional. */
+export interface BodyComposition {
+  bmi?: number | null;
+  body_water_pct?: number | null;
+  visceral_fat?: number | null;
+  bmr_kcal?: number | null;
+  bone_mass_kg?: number | null;
+  protein_pct?: number | null;
+  skeletal_muscle_kg?: number | null;
+  metabolic_age?: number | null;
+  body_score?: number | null;
+  heart_rate?: number | null;
+  extras?: Record<string, unknown>;
 }
 
 export interface RawRecord {
