@@ -81,6 +81,32 @@ export function Split({
   );
 }
 
+/**
+ * Like Split, but each card names its laptop column (picked by lib/layout/balance.ts so both columns
+ * end about level). Two columns start at xl (1280 px): below that, with the sidebar on, the wide
+ * column would be too narrow for a card with four sections. Narrower screens get one stack in the
+ * order of `items`, whatever the columns: the column boxes are `display: contents` there and every
+ * card carries its place as a flex `order`.
+ */
+export function BalancedColumns({ items }: { items: { key: string; node: ReactNode; column: "main" | "side" }[] }) {
+  const cells = (column: "main" | "side") =>
+    items.flatMap((it, i) =>
+      it.column === column
+        ? [
+            <div key={it.key} className="min-w-0" style={{ order: i }}>
+              {it.node}
+            </div>,
+          ]
+        : [],
+    );
+  return (
+    <div className="flex flex-col gap-4 lg:gap-5 xl:grid xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,1fr)] xl:items-start">
+      <div className="contents xl:flex xl:min-w-0 xl:flex-col xl:gap-5">{cells("main")}</div>
+      <div className="contents xl:flex xl:min-w-0 xl:flex-col xl:gap-5">{cells("side")}</div>
+    </div>
+  );
+}
+
 /** A small rounded square with an icon in a metric's color (sleep, heart, food…). */
 export function IconChip({ color, children, size = "md", className }: { color: string; children: ReactNode; size?: "sm" | "md" | "lg"; className?: string }) {
   return (
