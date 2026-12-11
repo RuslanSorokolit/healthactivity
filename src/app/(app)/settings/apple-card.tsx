@@ -1,10 +1,10 @@
 import { headers } from "next/headers";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { formatDayRu, formatTimeIn, localDate } from "@/lib/utils/dates";
-import { SHORTCUT_NAME, SHORTCUT_RUN_URL } from "@/lib/sources/apple/shortcut";
+import { SHORTCUT_INSTALL_URL, SHORTCUT_NAME, SHORTCUT_RUN_URL } from "@/lib/sources/apple/shortcut";
 import { buttonClass } from "@/components/button-class";
 import { Card, Notice } from "@/components/ui";
-import { AppleConnectButton, CopyField, DisconnectApple, LangTabs } from "./settings-client";
+import { AppleConnectButton, CopyField, DisconnectApple, InstallShortcutButton, LangTabs } from "./settings-client";
 
 export interface AppleConn {
   status: string;
@@ -120,6 +120,10 @@ const LABELS = {
     runNow: "Запускать сразу",
     askBefore: "Спрашивать до запуска",
     next: "Далее",
+    addShortcut: "Добавить быструю команду",
+    paste: "Вставить",
+    download: "Загрузить",
+    alwaysAllow: "Всегда разрешать",
   },
   uk: {
     app: "Швидкі команди",
@@ -162,11 +166,74 @@ const LABELS = {
     runNow: "Запускати одразу",
     askBefore: "Запитувати перед запуском",
     next: "Далі",
+    addShortcut: "Додати швидку команду",
+    paste: "Вставити",
+    download: "Завантажити",
+    alwaysAllow: "Завжди дозволяти",
   },
 } as const;
 
 type Labels = (typeof LABELS)[keyof typeof LABELS];
 
+/** The ready-made shortcut: one button installs it, the link is pasted once. */
+function ReadyShortcutSteps({ t, link }: { t: Labels; link: string }) {
+  return (
+    <>
+      <p className="mt-3 font-medium">Часть 1. Установить команду (около 3 минут)</p>
+      <ol className="mt-2 list-decimal space-y-2.5 pl-5">
+        <li>Делайте всё на том iPhone, к которому подключены часы. Откройте на нём эту страницу.</li>
+        <li>
+          Нажмите кнопку ниже. Она скопирует вашу личную ссылку и откроет готовую команду.
+          <div className="mt-2">{link ? <InstallShortcutButton link={link} href={SHORTCUT_INSTALL_URL} /> : null}</div>
+          <span className="mt-2 block text-xs text-ink-2">
+            Если iPhone спросит, загрузить ли файл, нажмите <Q>{t.download}</Q>. Потом нажмите на значок загрузок (кружок со стрелкой вниз) в адресной строке Safari и выберите{" "}
+            <Code>{SHORTCUT_NAME}</Code>.
+          </span>
+        </li>
+        <li>
+          Откроется приложение <Q>{t.app}</Q> с командой <Code>{SHORTCUT_NAME}</Code>. Нажмите <Q>{t.addShortcut}</Q>
+          <En>Add Shortcut</En>.
+        </li>
+        <li>
+          Появится поле для ссылки. Нажмите на него, затем <Q>{t.paste}</Q>
+          <En>Paste</En>: вставится ваша ссылка. Нажмите синюю кнопку внизу экрана.
+        </li>
+      </ol>
+
+      <p className="mt-4 font-medium">Часть 2. Первый запуск</p>
+      <ol start={5} className="mt-2 list-decimal space-y-2.5 pl-5">
+        <li>
+          Вернитесь на эту страницу и нажмите:
+          <a href={SHORTCUT_RUN_URL} className={`${buttonClass("secondary")} mt-2 flex w-full sm:w-auto`}>
+            ▶︎ Отправить данные сейчас
+          </a>
+        </li>
+        <li>
+          iPhone спросит доступ к «Здоровью»: нажмите <Q>{t.allowAll}</Q>, потом <Q>{t.allow}</Q>. Затем спросит, можно ли отправить данные на <Code>health-activities.vercel.app</Code>:
+          нажмите <Q>{t.alwaysAllow}</Q>
+          <En>Always Allow</En>.
+        </li>
+        <li>Через минуту обновите эту страницу: вверху появится «Данные получены». Готово, часы подключены.</li>
+      </ol>
+
+      <p className="mt-4 font-medium">Часть 3. Чтобы данные отправлялись сами</p>
+      <ol start={8} className="mt-2 list-decimal space-y-2.5 pl-5">
+        <li>
+          Откройте <Q>{t.app}</Q>, внизу нажмите <Q>{t.automation}</Q>, потом <Q>+</Q> (или <Q>{t.newAutomation}</Q>) и выберите <Q>{t.timeOfDay}</Q>. Поставьте 9:00 и <Q>{t.daily}</Q>,
+          выберите <Q>{t.runNow}</Q> (на старых iOS выключите <Q>{t.askBefore}</Q>). Нажмите <Q>{t.next}</Q> и выберите <Code>{SHORTCUT_NAME}</Code>.
+        </li>
+        <li>Сделайте вторую такую же автоматизацию на 21:00.</li>
+      </ol>
+      <p className="mt-3 text-xs text-ink-2">
+        Когда iPhone заблокирован, «Здоровье» закрыто для команд, и такой запуск пропускается. Ничего страшного: данные придут при следующем. Чтобы отправить их прямо сейчас,
+        нажмите «Обновить» на экране «Сегодня». Тренировки в бесплатном способе отдельно не передаются, но минуты упражнений засчитываются как активность.
+      </p>
+      <p className="mt-2 text-xs text-ink-2">Ссылка личная: каждый вставляет свою, из своих настроек. Саму команду можно ставить кому угодно, в ней нет ничего личного.</p>
+    </>
+  );
+}
+
+/** Building the same shortcut by hand: a fallback if the ready-made one cannot be installed. */
 function ShortcutSteps({ t }: { t: Labels }) {
   return (
     <>
@@ -327,8 +394,8 @@ export async function AppleCard({ userId, timezone, conn, lastPush }: { userId: 
           <p>Данные с Apple Watch попадают сюда через iPhone. Есть два способа, выберите любой:</p>
           <ul className="space-y-2">
             <li className="rounded-xl bg-surface-2 p-3">
-              <b>Бесплатно: приложение «Быстрые команды».</b> Оно уже есть на iPhone. Один раз собрать команду по шагам, около 15 минут. Передаёт шаги, калории, минуты
-              упражнений, пульс в покое, вариабельность пульса и сон.
+              <b>Бесплатно: приложение «Быстрые команды».</b> Оно уже есть на iPhone. Готовая команда ставится одной кнопкой, около 3 минут. Передаёт шаги, калории, минуты
+              упражнений, расстояние, пульс в покое, вариабельность пульса, вес и сон.
             </li>
             <li className="rounded-xl bg-surface-2 p-3">
               <b>Платно: Health Auto Export</b>, около $6.99 в год. Настройка минут десять, передаёт ещё и тренировки, отправляет данные чаще и надёжнее.
@@ -374,7 +441,17 @@ export async function AppleCard({ userId, timezone, conn, lastPush }: { userId: 
           )}
 
           <details open={!gotData} className="group rounded-xl bg-surface-2 p-3">
-            <summary className="cursor-pointer list-none font-medium text-accent-ink">Бесплатно: «Быстрые команды» (шаги настройки)</summary>
+            <summary className="cursor-pointer list-none font-medium text-accent-ink">Бесплатно: готовая команда для «Быстрых команд» (шаги)</summary>
+            <LangTabs
+              tabs={[
+                { label: "iPhone на русском", content: <ReadyShortcutSteps t={LABELS.ru} link={link} /> },
+                { label: "iPhone українською", content: <ReadyShortcutSteps t={LABELS.uk} link={link} /> },
+              ]}
+            />
+          </details>
+
+          <details open={false} className="group rounded-xl bg-surface-2 p-3">
+            <summary className="cursor-pointer list-none font-medium text-accent-ink">Если кнопка не сработала: собрать команду вручную</summary>
             <LangTabs
               tabs={[
                 { label: "iPhone на русском", content: <ShortcutSteps t={LABELS.ru} /> },

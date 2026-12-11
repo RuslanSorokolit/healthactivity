@@ -14,7 +14,8 @@
  *
  * A list variable in a Text action prints one item per line, so dates and values arrive
  * as two lists that are paired by position. "date | value" lines (a Repeat loop) work too.
- * The parser is deliberately lenient: people build the shortcut by hand on a phone.
+ * The parser is deliberately lenient: the ready-made shortcut prints dates and numbers in the
+ * phone's language (Russian, Ukrainian, English), and some people built it by hand.
  */
 import type { BodyRow, DailyMetricRow, SleepRow, SourceBatch } from "../types";
 import { emptyBatch } from "../types";
@@ -23,6 +24,11 @@ import { addDays, tzOffsetMinutes } from "../../utils/dates";
 /** The name the app uses to start the shortcut (shortcuts://run-shortcut?name=…). */
 export const SHORTCUT_NAME = "Health Sync";
 export const SHORTCUT_RUN_URL = `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT_NAME)}`;
+/**
+ * The ready-made shortcut (built by scripts/shortcut/build-health-sync.py, signed on a Mac).
+ * It asks for the personal link once, while it is being added, so one file serves everyone.
+ */
+export const SHORTCUT_INSTALL_URL = "/shortcuts/health-sync.shortcut";
 
 /** Days older than this are ignored. */
 const KEEP_DAYS = 120;
@@ -89,9 +95,10 @@ export function readStamp(line: string, timeZone: string): Stamp | null {
   return { date: m[1], time: `${m[2]}:${m[3]}:${sec}`, ms };
 }
 
+/** Russian, English and Ukrainian month names (an iPhone may be set to any of them). */
 const MONTHS: Array<[RegExp, number]> = [
-  [/^(янв|jan)/, 1], [/^(фев|feb)/, 2], [/^(мар|mar)/, 3], [/^(апр|apr)/, 4], [/^(ма[йя]|may)/, 5], [/^(июн|jun)/, 6],
-  [/^(июл|jul)/, 7], [/^(авг|aug)/, 8], [/^(сен|sep)/, 9], [/^(окт|oct)/, 10], [/^(ноя|nov)/, 11], [/^(дек|dec)/, 12],
+  [/^(янв|jan|січ)/, 1], [/^(фев|feb|лют)/, 2], [/^(мар|mar|бер)/, 3], [/^(апр|apr|квіт)/, 4], [/^(ма[йя]|may|трав)/, 5], [/^(июн|jun|черв)/, 6],
+  [/^(июл|jul|лип)/, 7], [/^(авг|aug|серп)/, 8], [/^(сен|sep|вер)/, 9], [/^(окт|oct|жовт)/, 10], [/^(ноя|nov|лист)/, 11], [/^(дек|dec|груд)/, 12],
 ];
 
 function monthOf(word: string): number | null {
@@ -111,9 +118,9 @@ function readLocaleStamp(line: string, timeZone: string): Stamp | null {
   let mo: number | null = null;
   let d: number | null = null;
   let rest = "";
-  let m = /^(\d{1,2})\s+([a-zа-яё]+)\.?,?\s+(\d{4})(.*)$/.exec(s);
+  let m = /^(\d{1,2})\s+([a-zа-яёіїєґ]+)\.?,?\s+(\d{4})(.*)$/.exec(s);
   if (m) [d, mo, y, rest] = [Number(m[1]), monthOf(m[2]), Number(m[3]), m[4]];
-  else if ((m = /^([a-zа-яё]+)\.?\s+(\d{1,2}),?\s+(\d{4})(.*)$/.exec(s))) [mo, d, y, rest] = [monthOf(m[1]), Number(m[2]), Number(m[3]), m[4]];
+  else if ((m = /^([a-zа-яёіїєґ]+)\.?\s+(\d{1,2}),?\s+(\d{4})(.*)$/.exec(s))) [mo, d, y, rest] = [monthOf(m[1]), Number(m[2]), Number(m[3]), m[4]];
   else if ((m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})(.*)$/.exec(s))) [d, mo, y, rest] = [Number(m[1]), Number(m[2]), Number(m[3]), m[4]];
   else return null;
   if (!mo || !d || !y || mo > 12 || d > 31) return null;
@@ -154,11 +161,11 @@ const STAGE_CODES: Record<number, Stage> = { 0: "inbed", 1: "asleep", 2: "awake"
 
 export function stageOf(text: string): Stage {
   const s = text.toLowerCase();
-  if (/deep|глубок/.test(s)) return "deep";
-  if (/\brem\b|быстр/.test(s)) return "rem";
+  if (/deep|глубок|глибок/.test(s)) return "deep";
+  if (/\brem\b|быстр|швидк/.test(s)) return "rem";
   if (/core|light|основн|легк|лёгк|ядр/.test(s)) return "core";
-  if (/awake|бодр|просып|пробужд|не спит/.test(s)) return "awake";
-  if (/in ?bed|кроват|постел/.test(s)) return "inbed";
+  if (/awake|бодр|бадьор|просып|прокид|пробужд|неспан|не спит|не спить/.test(s)) return "awake";
+  if (/in ?bed|кроват|постел|ліжк/.test(s)) return "inbed";
   return "asleep";
 }
 

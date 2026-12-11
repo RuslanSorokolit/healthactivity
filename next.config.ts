@@ -18,6 +18,16 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // The ready-made Apple shortcut: iOS names the imported shortcut after this file name,
+        // and the app starts it by that name (shortcuts://run-shortcut?name=Health%20Sync).
+        source: "/shortcuts/health-sync.shortcut",
+        headers: [
+          { key: "Content-Type", value: "application/octet-stream" },
+          { key: "Content-Disposition", value: 'attachment; filename="Health Sync.shortcut"' },
+          { key: "Cache-Control", value: "public, max-age=300" },
+        ],
+      },
+      {
         source: "/(.*)",
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },

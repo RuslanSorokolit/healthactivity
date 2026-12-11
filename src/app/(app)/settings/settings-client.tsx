@@ -147,6 +147,34 @@ export function LangTabs({ tabs }: { tabs: Array<{ label: string; content: React
   );
 }
 
+/**
+ * Copies the personal link (the shortcut asks for it while it is being added), then opens
+ * the ready-made shortcut file in Safari, which hands it to the Shortcuts app.
+ */
+export function InstallShortcutButton({ link, href }: { link: string; href: string }) {
+  const [copied, setCopied] = useState<boolean | null>(null);
+  return (
+    <div className="space-y-2">
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener"
+        className={`${buttonClass("primary")} w-full sm:w-auto`}
+        onClick={() => {
+          navigator.clipboard.writeText(link).then(
+            () => setCopied(true),
+            () => setCopied(false),
+          );
+        }}
+      >
+        📲 Установить команду
+      </a>
+      {copied === true && <p className="text-xs text-good-ink">Ссылка скопирована. Вставьте её, когда iPhone попросит.</p>}
+      {copied === false && <p className="text-xs text-ink-2">Не удалось скопировать ссылку сами. Скопируйте её кнопкой «Копировать» выше.</p>}
+    </div>
+  );
+}
+
 /** A long value with a big copy button, for pasting into another app on the phone. */
 export function CopyField({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
