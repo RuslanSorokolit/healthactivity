@@ -16,9 +16,11 @@ export interface ShareSettings {
   steps: boolean;
   workouts: boolean;
   sleep: boolean;
+  /** Shown in «Люди» to everyone in the app (false: only to group mates). */
+  listed: boolean;
 }
 
-export const DEFAULT_SHARE: ShareSettings = { steps: true, workouts: true, sleep: false };
+export const DEFAULT_SHARE: ShareSettings = { steps: true, workouts: true, sleep: false, listed: true };
 
 export function shareOf(raw: unknown): ShareSettings {
   const s = (raw ?? {}) as Partial<ShareSettings>;
@@ -26,6 +28,7 @@ export function shareOf(raw: unknown): ShareSettings {
     steps: typeof s.steps === "boolean" ? s.steps : DEFAULT_SHARE.steps,
     workouts: typeof s.workouts === "boolean" ? s.workouts : DEFAULT_SHARE.workouts,
     sleep: typeof s.sleep === "boolean" ? s.sleep : DEFAULT_SHARE.sleep,
+    listed: typeof s.listed === "boolean" ? s.listed : DEFAULT_SHARE.listed,
   };
 }
 

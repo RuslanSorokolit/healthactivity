@@ -192,6 +192,7 @@ export async function updateGameSettings(_prev: FormState, formData: FormData): 
     steps: formData.get("share_steps") === "on",
     workouts: formData.get("share_workouts") === "on",
     sleep: formData.get("share_sleep") === "on",
+    listed: formData.get("share_listed") === "on",
   };
   const { error } = await supabase.from("profiles").update({ avatar, share }).eq("id", userId);
   if (error) return { error: error.message };

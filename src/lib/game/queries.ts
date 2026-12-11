@@ -108,8 +108,11 @@ export interface Person {
   level: number;
 }
 
+/** Everyone this person may see: themselves, group mates and everyone listed in «Люди». */
 export async function loadPeople(db: SupabaseClient): Promise<Map<string, Person>> {
-  const { data } = await db.rpc("group_people");
+  const all = await db.rpc("visible_people");
+  // Before the directory migration: group mates only.
+  const data = all.error ? (await db.rpc("group_people")).data : all.data;
   return new Map(
     ((data ?? []) as Array<{ user_id: string; display_name: string; avatar: string | null; level?: number | null }>).map((p) => [
       p.user_id,
