@@ -38,6 +38,7 @@ describe("daily summary", () => {
       bodyBattery: { maxValue: 79, minValue: 67, latestValue: 68, chargedValue: 4, drainedValue: 15 },
       respiration: { avgValue: 14, maxValue: 22, minValue: 8 },
       intensityMinutes: { goal: 150, moderate: 0, vigorous: 0 },
+      wellnessChronology: { endTimestampGmt: "2026-12-10T13:19:00.0", endTimestampLocal: "2026-12-10T21:19:00.0" },
       includesActivityData: false,
       includesWellnessData: true,
     })!;
@@ -62,7 +63,13 @@ describe("daily summary", () => {
       intensity_vigorous_min: 0,
       spo2_avg: null,
     });
-    expect(d.extras).toMatchObject({ body_battery_latest: 68, stress_rest_min: 139, stress_high_min: 10, resting_kcal: 2047 });
+    expect(d.extras).toMatchObject({
+      body_battery_latest: 68,
+      stress_rest_min: 139,
+      stress_high_min: 10,
+      resting_kcal: 2047,
+      data_until: "2026-12-10T13:19:00.000Z",
+    });
   });
 
   it("maps the v2 range shape with nested values", () => {

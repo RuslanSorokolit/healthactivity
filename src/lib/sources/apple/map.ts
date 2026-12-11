@@ -140,6 +140,8 @@ export const MAPPED_METRICS = new Set([
   "weight",
   "body_fat_percentage",
   "sleep_analysis",
+  // Apple Watch «Cardio Fitness», ml/(kg·min).
+  "vo2_max",
 ]);
 
 interface SleepAcc {
@@ -428,6 +430,8 @@ export function mapHealthAutoExport(payload: unknown): AppleSummary {
       spo2_avg: round1(avgOf(d, "blood_oxygen_saturation")),
       respiration_avg: round1(avgOf(d, "respiratory_rate")),
     };
+    const vo2 = avgOf(d, "vo2_max");
+    if (vo2 != null && vo2 >= 10 && vo2 <= 95) row.extras = { vo2max: round1(vo2) };
     const hasAny = Object.entries(row).some(([k, v]) => k !== "date" && k !== "source" && v != null);
     if (hasAny) daily.push(row);
   }

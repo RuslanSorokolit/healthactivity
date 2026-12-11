@@ -5,7 +5,7 @@ import { ChevronLeft } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { PageHeader, PageSkeleton } from "@/components/ui";
 import { addDays } from "@/lib/utils/dates";
-import { healthOf, isActivityLevel, isDevice, isGoal, isTrainingFreq } from "@/lib/profile/about";
+import { healthOf, isActivityLevel, isDevice, isTrainingFreq, profileGoals } from "@/lib/profile/about";
 import { COMMON_TZ } from "@/lib/profile/timezones";
 import { AboutForm, type AboutDefaults } from "./about-form";
 
@@ -37,7 +37,7 @@ async function About({ searchParams }: { searchParams: PageProps<"/settings/abou
     birth_year: p.birth_year ?? null,
     height_cm: p.height_cm != null ? Number(p.height_cm) : null,
     weight_kg: weightRes.data?.weight_kg != null ? Number(weightRes.data.weight_kg) : null,
-    goal: isGoal(p.goal) ? p.goal : null,
+    goals: profileGoals(p),
     target_weight_kg: goalRes.data ? Number(goalRes.data.target_value) : null,
     activity_level: isActivityLevel(p.activity_level) ? p.activity_level : null,
     training_freq: isTrainingFreq(p.training_freq) ? p.training_freq : null,

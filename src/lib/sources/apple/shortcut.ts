@@ -43,12 +43,14 @@ export const SHORTCUT_GET_URL = SHORTCUT_ICLOUD_URL || SHORTCUT_INSTALL_URL;
 /** Days older than this are ignored. */
 const KEEP_DAYS = 120;
 
-export type ShortcutSection = "steps" | "energy" | "exercise" | "distance" | "rhr" | "hrv" | "sleep" | "weight" | "cycle" | "water";
+export type ShortcutSection = "steps" | "energy" | "exercise" | "distance" | "rhr" | "hrv" | "sleep" | "weight" | "cycle" | "water" | "vo2";
 
 /** Header word (any language, any case) → section. Order matters: the first match wins. */
 const SECTION_WORDS: Array<[RegExp, ShortcutSection]> = [
   [/menstr|cycle|цикл|месяч|менстр|місяч/, "cycle"],
   [/water|hydrat|вода|воды|води|жидк|рідин/, "water"],
+  // Apple Watch «Cardio Fitness» (VO2max), optional.
+  [/vo2|кардио|cardio|мпк/, "vo2"],
   [/sleep|сон|сна/, "sleep"],
   [/hrv|вариаб/, "hrv"],
   [/rhr|rest|покое|пульс/, "rhr"],
@@ -230,6 +232,7 @@ const MAX_VALUE: Record<ShortcutSection, number> = {
   weight: 400,
   cycle: 5,
   water: 10_000,
+  vo2: 95,
 };
 
 const METRES: Partial<Record<Unit, number>> = { m: 1, km: 1000, mi: 1609.344, ft: 0.3048, yd: 0.9144 };
@@ -549,6 +552,21 @@ export function parseShortcut(body: string, timeZone: string, today: string): Sh
       } else d.resting_hr = Math.round(a.sum / a.n);
     }
     counts[name] = acc.size;
+  }
+
+  // VO2max (Cardio Fitness): the day's value goes into extras.
+  const vo2Sec = sections.get("vo2");
+  if (vo2Sec) {
+    const byDate = new Map<string, number>();
+    for (const p of pairsOf(vo2Sec, problems, "vo2")) {
+      if (!ok(p.stamp.date) || p.value < 10 || p.value > 95) continue;
+      byDate.set(p.stamp.date, p.value);
+    }
+    for (const [date, v] of byDate) {
+      const d = day(date);
+      d.extras = { ...(d.extras ?? {}), vo2max: Math.round(v * 10) / 10 };
+    }
+    counts.vo2 = byDate.size;
   }
 
   const batch = emptyBatch();

@@ -7,7 +7,9 @@ import {
   mapActivity,
   mapBodyBattery,
   mapDailySummary,
+  mapFitnessAge,
   mapHrv,
+  mapVo2Max,
   mapSleep,
   mapWeights,
   sleepRows,
@@ -18,11 +20,11 @@ import { chunkRange, dateRange, daysBetween } from "../../utils/dates";
 /**
  * Longest ranges Garmin accepts per request (found by testing; longer ranges return a bare 400).
  */
-const MAX_DAYS = { summary: 28, sleep: 28, hrv: 28, bodyBattery: 28, weight: 90 } as const;
+const MAX_DAYS = { summary: 28, sleep: 28, hrv: 28, bodyBattery: 28, weight: 90, vo2: 28 } as const;
 
 export interface GarminFetchOptions {
   /** Skip sections, e.g. weight when the user has no scale. */
-  skip?: Array<"weight" | "activities" | "bodyBattery">;
+  skip?: Array<"weight" | "activities" | "bodyBattery" | "fitness">;
 }
 
 /**
@@ -182,6 +184,36 @@ export async function fetchGarminRange(
           batch.raw.push({ kind: "weight", record_key: row.source_record_id, record_date: row.date, payload: row });
         }
       }
+    });
+  }
+
+  // 7. VO2max (only after runs or walks outdoors) and Garmin's own «fitness age» for the last day.
+  // Extras: a failure (even «not allowed») is only noted, it never marks the sync as failed.
+  const optional = async (name: string, run: () => Promise<void>) => {
+    try {
+      await run();
+    } catch (err) {
+      const msg = err instanceof GarminApiError ? `${name}: HTTP ${err.status}` : err instanceof GarminAuthError ? `${name}: not allowed` : `${name}: ${String(err)}`;
+      (batch.notes ??= []).push(msg);
+    }
+  };
+  if (!options.skip?.includes("fitness")) {
+    await optional("vo2max", async () => {
+      for (const [a, b] of chunkRange(start, end, MAX_DAYS.vo2)) {
+        const json = await client.get(`/metrics-service/metrics/maxmet/daily/${a}/${b}`);
+        const rows = mapVo2Max(json);
+        noteUnmapped("vo2max", a, b, json, rows.length);
+        for (const row of rows) {
+          daily.push(row);
+          batch.raw.push({ kind: "vo2max", record_key: row.date, record_date: row.date, payload: row.extras });
+        }
+      }
+    });
+    await optional("fitness_age", async () => {
+      const json = await client.get(`/fitnessage-service/fitnessage/v2/${end}`);
+      const row = mapFitnessAge(json, end);
+      if (row) daily.push(row);
+      if (json != null) batch.raw.push({ kind: "fitness_age", record_key: end, record_date: end, payload: json });
     });
   }
 

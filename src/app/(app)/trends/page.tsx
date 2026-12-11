@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import clsx from "clsx";
-import { ChevronRight, Sparkles } from "lucide-react";
+import { ChevronRight, Hourglass, Sparkles } from "lucide-react";
 import { buttonClass } from "@/components/button-class";
 import { requireUser } from "@/lib/auth";
 import { dailyWeights, loadActivities, loadDays, loadWeights, pageAll, type DayRecord } from "@/lib/data/days";
@@ -29,10 +29,16 @@ export default function TrendsPage({ searchParams }: PageProps<"/trends">) {
         title="Тренды"
         subtitle="Как меняются вес, сон, пульс и активность"
         action={
-          <Link href="/insights" className={`${buttonClass("secondary")} min-h-10 shrink-0 px-3 text-sm`}>
-            <Sparkles aria-hidden className="size-4" />
-            Итоги недели
-          </Link>
+          <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+            <Link href="/insights" className={`${buttonClass("secondary")} min-h-10 shrink-0 px-3 text-sm`}>
+              <Sparkles aria-hidden className="size-4" />
+              Итоги недели
+            </Link>
+            <Link href="/age" className={`${buttonClass("secondary")} min-h-10 shrink-0 px-3 text-sm`}>
+              <Hourglass aria-hidden className="size-4" />
+              Возраст тела
+            </Link>
+          </div>
         }
       />
       <Suspense fallback={<PageSkeleton />}>

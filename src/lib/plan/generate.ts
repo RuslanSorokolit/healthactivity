@@ -9,7 +9,7 @@ import { refreshGame } from "../game/refresh";
 import { addDays, localDate, weekdayShortRu } from "../utils/dates";
 import { clamp, mean, round } from "../utils/num";
 import { computeTargets, trackerTdee } from "./nutrition";
-import { healthOf, type ActivityLevel } from "../profile/about";
+import { healthOf, profileGoals, type ActivityLevel } from "../profile/about";
 import { cycleExtrasFor, loadCycle, storedProfileOf } from "../cycle/server";
 import { PHASES } from "../cycle/rules";
 import { daySlots, sessionRows } from "./rows";
@@ -140,6 +140,7 @@ export async function buildPlan(db: SupabaseClient, userId: string, planId: stri
         preferred_days: params.preferred_days.map((d) => WEEKDAYS_RU[d]),
         limitations: params.limitations || "нет",
       },
+      other_goals: profileGoals(profile).filter((g) => g !== params.goal).map((g) => GOAL_LABELS[g].title),
       health: healthPlanInput(profile.health),
       food: {
         meals_per_day: params.meals_per_day,

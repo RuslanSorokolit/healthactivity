@@ -89,12 +89,25 @@ describe("merging trackers", () => {
     const days = mergeDays(
       [
         { date: "2026-12-10", source: "apple_health", steps: 9000, resting_hr: 58, hrv_ms: 40 },
-        { date: "2026-12-10", source: "garmin", steps: 8500, resting_hr: null, extras: { body_battery_at_wake: 77 } },
+        {
+          date: "2026-12-10",
+          source: "garmin",
+          steps: 8500,
+          resting_hr: null,
+          extras: { body_battery_at_wake: 77, body_battery_latest: 64, data_until: "2026-12-10T01:13:00.000Z" },
+        },
       ],
       [{ date: "2026-12-10", source: "garmin", total_min: 430, bedtime_local: "23:10:00", wake_local: "06:40:00" }],
     );
     expect(days).toHaveLength(1);
-    expect(days[0]).toMatchObject({ steps: 8500, resting_hr: 58, hrv_ms: 40, body_battery_wake: 77 });
+    expect(days[0]).toMatchObject({
+      steps: 8500,
+      resting_hr: 58,
+      hrv_ms: 40,
+      body_battery_wake: 77,
+      body_battery_now: 64,
+      data_until: "2026-12-10T01:13:00.000Z",
+    });
     expect(days[0].sleep).toMatchObject({ total_min: 430, bedtime_local: "23:10", wake_local: "06:40" });
   });
 

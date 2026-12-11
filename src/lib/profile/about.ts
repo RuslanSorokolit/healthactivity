@@ -62,6 +62,7 @@ export interface AboutProfile {
   birth_year?: number | null;
   height_cm?: number | string | null;
   goal?: string | null;
+  goals?: unknown;
   activity_level?: string | null;
   training_freq?: string | null;
   device?: string | null;
@@ -86,7 +87,7 @@ export function aboutGaps(p: AboutProfile, opts: { hasWeight: boolean }): AboutG
   if (!p.birth_year) gaps.push("age");
   if (p.height_cm == null || p.height_cm === "") gaps.push("height");
   if (!opts.hasWeight) gaps.push("weight");
-  if (!isGoal(p.goal)) gaps.push("goal");
+  if (!profileGoals(p).length) gaps.push("goal");
   if (!isActivityLevel(p.activity_level)) gaps.push("activity");
   if (!isDevice(p.device)) gaps.push("device");
   return gaps;
@@ -171,3 +172,50 @@ export function healthFoodLines(h: HealthNotes): string[] {
   if (h.conditions) lines.push(`Болезни и состояния: ${h.conditions}.`);
   return lines;
 }
+
+// ---------------------------------------------------------------------------
+// Several goals at once (up to 3). The main one (profile.goal) drives calories.
+// ---------------------------------------------------------------------------
+
+export const MAX_GOALS = 3;
+/** Which goal sets the calories when several are chosen. */
+const GOAL_PRIORITY: PlanGoal[] = ["lose_weight", "gain_muscle", "endurance", "health", "maintain"];
+
+/** «Держать форму» means no loss and no gain, so it can't go with either. */
+export function goalsConflict(a: PlanGoal, b: PlanGoal): boolean {
+  const change = (g: PlanGoal) => g === "lose_weight" || g === "gain_muscle";
+  return (a === "maintain" && change(b)) || (b === "maintain" && change(a));
+}
+
+/** Tapping a goal: on → off; off → on, dropping goals it conflicts with. Ignored past the limit. */
+export function toggleGoal(selected: PlanGoal[], g: PlanGoal): PlanGoal[] {
+  if (selected.includes(g)) return selected.filter((x) => x !== g);
+  const kept = selected.filter((x) => !goalsConflict(x, g));
+  return kept.length >= MAX_GOALS ? selected : [...kept, g];
+}
+
+/** Valid, unique, without conflicts (earlier wins), at most 3. */
+export function goalsOf(raw: unknown): PlanGoal[] {
+  const list = Array.isArray(raw) ? raw : raw == null ? [] : [raw];
+  let out: PlanGoal[] = [];
+  for (const g of list) if (isGoal(g) && !out.includes(g) && !out.some((x) => goalsConflict(x, g))) out = [...out, g];
+  return out.slice(0, MAX_GOALS);
+}
+
+/** The person's goals from the profile: the list, or the single older field. */
+export function profileGoals(p: { goals?: unknown; goal?: string | null }): PlanGoal[] {
+  const list = goalsOf(p.goals);
+  return list.length ? list : goalsOf(p.goal ?? null);
+}
+
+export function primaryGoal(goals: PlanGoal[]): PlanGoal | null {
+  return GOAL_PRIORITY.find((g) => goals.includes(g)) ?? null;
+}
+
+/** A plan's goal becomes the main one; others stay unless they conflict with it. */
+export function withGoal(goals: PlanGoal[], g: PlanGoal): PlanGoal[] {
+  return [g, ...goals.filter((x) => x !== g && !goalsConflict(x, g))].slice(0, MAX_GOALS);
+}
+
+/** Losing fat and building muscle together. */
+export const isRecomposition = (goals: PlanGoal[]) => goals.includes("lose_weight") && goals.includes("gain_muscle");

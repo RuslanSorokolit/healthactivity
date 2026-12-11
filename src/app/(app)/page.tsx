@@ -36,6 +36,9 @@ import { KIND_LABELS, type SessionKind } from "@/lib/plan/types";
 import { loadCycle } from "@/lib/cycle/server";
 import { PHASES } from "@/lib/cycle/rules";
 import { PeriodButtons, SexButtons, SymptomChips } from "./cycle/cycle-client";
+import { readBodyAgeCache, type BodyAgeCache } from "@/lib/body-age/cache";
+import { LEVER_EMOJI, YEARS, deltaText, leverTitle } from "@/lib/body-age/texts";
+import { ageTone } from "@/components/body-age";
 import { DismissAboutButton } from "./settings/about/about-form";
 import { aboutGaps, gapsText } from "@/lib/profile/about";
 
@@ -78,7 +81,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
     supabase.from("plan_sessions").select("title, kind, duration_min, intensity, mark, plans!inner(status)").eq("user_id", userId).eq("date", today).eq("plans.status", "active").maybeSingle(),
     supabase.from("plans").select("id, status").eq("user_id", userId).in("status", ["active", "generating"]).limit(1),
     supabase.from("advice_feedback").select("section, vote, reason").eq("user_id", userId).eq("date", today),
-    supabase.from("learning").select("targets").eq("user_id", userId).maybeSingle(),
+    supabase.from("learning").select("targets, stats").eq("user_id", userId).maybeSingle(),
     supabase.from("focus_sessions").select("id").eq("user_id", userId).eq("status", "running").maybeSingle(),
     supabase.from("sync_runs").select("stats").eq("user_id", userId).eq("source", "apple_health").eq("trigger", "push").order("started_at", { ascending: false }).limit(1).maybeSingle(),
     pendingActions(supabase, userId).catch(() => ({ invites: 0, reviews: 0 })),
@@ -140,6 +143,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
   const hasPlan = (planRes.data ?? []).length > 0;
   const fb = new Map((fbRes.data ?? []).map((f) => [f.section, { vote: f.vote, reason: f.reason }]));
   const stepGoal = (learnRes.data?.targets as Targets | undefined)?.steps?.value ?? t?.step_goal ?? null;
+  const bodyAge = readBodyAgeCache(learnRes.data?.stats);
   const feedback = (section: FeedbackSection) => <AdviceFeedback date={today} section={section} initial={fb.get(section) ?? null} className="mt-2" />;
 
   const comp = (key: string) => components.find((c) => c.key === key);
@@ -148,6 +152,8 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
     if (!c) return {};
     return { trend: c.note.split(":")[0], trendTone: c.score >= 70 ? "good" : c.score >= 50 ? "ok" : "low" };
   };
+  // Garmin knows only what the watch has uploaded through the phone app; show up to when.
+  const watchUntil = conn && t?.data_until ? t.data_until : null;
   const sleepMin = t?.sleep?.total_min ?? null;
   const vitals: Vital[] = t
     ? [
@@ -163,7 +169,16 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
         { key: "hrv", label: "HRV", value: t.hrv_ms != null ? Math.round(t.hrv_ms) : "—", unit: t.hrv_ms != null ? "мс" : undefined, color: "var(--m-hrv)", icon: Activity, ...(comp("hrv") ? trendOf("hrv") : { trend: hrvStatus(t.hrv_status) }) },
         { key: "rhr", label: "Пульс покоя", value: t.resting_hr ?? y?.resting_hr ?? "—", unit: "уд/мин", color: "var(--m-heart)", icon: Heart, ...trendOf("rhr") },
         t.body_battery_wake != null
-          ? { key: "bb", label: "Body Battery", value: t.body_battery_wake, color: "var(--m-battery)", icon: BatteryMedium, ...trendOf("body_battery") }
+          ? {
+              // The big number is what the watch showed at its last upload; the morning value drives readiness.
+              key: "bb",
+              label: "Body Battery",
+              value: t.body_battery_now ?? t.body_battery_wake,
+              color: "var(--m-battery)",
+              icon: BatteryMedium,
+              ...trendOf("body_battery"),
+              trend: `утром ${t.body_battery_wake}`,
+            }
           : { key: "steps", label: "Шаги", value: fmt(t.steps), color: "var(--m-steps)", icon: Footprints, trend: stepGoal ? `цель ${fmt(stepGoal)}` : null },
       ]
     : [];
@@ -186,10 +201,14 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
         eyebrow={
           <>
             {dateLine.charAt(0).toUpperCase() + dateLine.slice(1)}
-            {lastData && (
+            {(watchUntil || lastData) && (
               <>
                 <span className="hidden sm:inline"> · </span>
-                <span className="block sm:inline">обновлено в {formatTimeIn(profile.timezone, lastData)}</span>
+                <span className="block sm:inline">
+                  {watchUntil
+                    ? `данные с часов на ${formatTimeIn(profile.timezone, watchUntil)}`
+                    : `обновлено в ${formatTimeIn(profile.timezone, lastData!)}`}
+                </span>
               </>
             )}
           </>
@@ -419,6 +438,8 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
                 </Link>
               </p>
             </Card>
+
+            {(bodyAge || connected) && <BodyAgeCard cache={bodyAge} />}
 
             <ProgressStrip stats={statsRes.data} today={pointsRes.data} me={{ id: userId, name: profile.display_name, avatar: profile.avatar ?? null }} />
           </>
@@ -717,4 +738,61 @@ function stressLabel(v: number | null | undefined): string | undefined {
   if (v <= 50) return "средний";
   if (v <= 75) return "высокий";
   return "очень высокий";
+}
+
+/** «Возраст тела» in short: the number, the gap to the passport and the strongest lever. */
+function BodyAgeCard({ cache }: { cache: BodyAgeCache | null }) {
+  if (!cache) {
+    return (
+      <Link href="/age" className="block rounded-3xl transition active:scale-[0.99]">
+        <section className="card flex items-center gap-3.5 rounded-3xl p-4 sm:p-5">
+          <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent-wash text-xl">
+            ⏳
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="font-bold">Возраст тела</p>
+            <p className="text-sm text-ink-2">Какому возрасту соответствует ваше тело и что сделает его моложе</p>
+          </div>
+          <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
+        </section>
+      </Link>
+    );
+  }
+  const tone = ageTone(cache.delta);
+  const lever = cache.levers[0];
+  return (
+    <Link href="/age" className="block rounded-3xl transition active:scale-[0.99]">
+      <section className="card rounded-3xl p-4 sm:p-5">
+        <div className="flex items-center gap-3.5">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-bold uppercase tracking-[0.08em] text-accent-ink">
+              Возраст тела{cache.preliminary && <span className="ml-1.5 font-semibold normal-case tracking-normal text-ink-3">· предварительно</span>}
+            </p>
+            <p className="mt-1 flex items-baseline gap-2">
+              <span className="tabular text-[34px] font-bold leading-none tracking-tight" style={{ color: tone.color }}>
+                {fmt(cache.age)}
+              </span>
+              <span className="text-sm text-ink-2">{YEARS(cache.age)}</span>
+            </p>
+            <p className="mt-1 text-sm text-ink-2">
+              {deltaText(cache.delta)}
+              {cache.change28 != null && Math.abs(cache.change28) >= 0.1 && (
+                <span className={cache.change28 < 0 ? "text-good-ink" : "text-warning"}>
+                  {" "}· за 4 нед. {cache.change28 < 0 ? "−" : "+"}
+                  {fmt(Math.abs(cache.change28), 1)}
+                </span>
+              )}
+            </p>
+          </div>
+          <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
+        </div>
+        {lever && (
+          <p className="mt-3 border-t border-line pt-3 text-sm">
+            <span aria-hidden>{LEVER_EMOJI[lever.key]}</span> Больше всего поможет: {leverTitle(lever).toLowerCase()}{" "}
+            <span className="tabular font-semibold text-accent-ink">−{fmt(lever.gain, 1)} г.</span>
+          </p>
+        )}
+      </section>
+    </Link>
+  );
 }

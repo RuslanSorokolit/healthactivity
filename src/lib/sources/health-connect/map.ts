@@ -216,7 +216,7 @@ function stageOf(v: unknown): (typeof SLEEP_STAGE)[string] {
 
 const USED = new Set([
   "steps", "distance", "active_calories", "total_calories", "heart_rate", "resting_heart_rate",
-  "heart_rate_variability", "sleep", "exercise", "weight", "body_fat", "deleted", "hydration",
+  "heart_rate_variability", "sleep", "exercise", "weight", "body_fat", "deleted", "hydration", "vo2_max",
 ]);
 const ROOT_FIELDS = new Set(["timestamp", "app_version", "timezone", "device", "source"]);
 
@@ -372,6 +372,12 @@ export function parseHealthConnect(payload: unknown, timeZone: string, today: st
     push("hc_body_fat", r, at(r, "time", "zone_offset_seconds"), (w) => (pct == null || pct < 2 || pct > 75 ? null : { v: pct, t: w.iso }));
   }
 
+  // VO2max (Vo2MaxRecord), ml/kg/min.
+  for (const r of list("vo2_max")) {
+    const v = num(r.vo2_milliliters_per_minute_kilogram) ?? num(r.vo2_max) ?? num(r.value);
+    push("hc_vo2max", r, at(r, "time", "zone_offset_seconds"), (w) => (v == null || v < 10 || v > 95 ? null : { v, t: w.iso }));
+  }
+
   // Water: litres per record (HydrationRecord), dated by its start.
   const water: HcParsed["water"] = [];
   for (const r of list("hydration")) {
@@ -475,6 +481,12 @@ export function rebuildDays(rows: StoredRecord[], dates: string[]): SourceBatch 
       hrv_ms: round1(hrv.length ? hrv.reduce((a, v) => a + v, 0) / hrv.length : null),
       hrv_method: hrv.length ? "rmssd" : null,
     };
+    const vo2 = of("hc_vo2max")
+      .map((p) => ({ v: num(p.v), t: String(p.t ?? "") }))
+      .filter((x): x is { v: number; t: string } => x.v != null)
+      .sort((a, b) => a.t.localeCompare(b.t))
+      .at(-1);
+    if (vo2) row.extras = { vo2max: round1(vo2.v) };
     if (Object.entries(row).some(([k, v]) => k !== "date" && k !== "source" && v != null)) batch.daily.push(row);
 
     // Sleep: the longest session that ended this morning (a nap or a second app's copy loses).

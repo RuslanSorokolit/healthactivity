@@ -4,6 +4,7 @@ import { loadDays } from "../data/days";
 import { addDays, localDate } from "../utils/dates";
 import { round } from "../utils/num";
 import { AWARD_BY_CODE, evaluateAwards, type AwardCategory } from "./awards";
+import { readBodyAgeCache } from "../body-age/cache";
 import { challengeTotals } from "./challenge-rewards";
 import { loadChallengeOutcomes } from "../challenges/outcomes";
 import { buildFacts } from "./facts";
@@ -106,7 +107,7 @@ export async function updateGame(db: Db, userId: string, opts: { from?: string }
       "body_measurements",
     ),
     must(db.from("daily_scores").select("date, readiness").eq("user_id", userId).gte("date", from).lte("date", today), "daily_scores"),
-    must(db.from("learning").select("targets").eq("user_id", userId).maybeSingle(), "learning"),
+    must(db.from("learning").select("targets, stats").eq("user_id", userId).maybeSingle(), "learning"),
     must(
       db.from("plan_sessions").select("date, duration_min, kind").eq("user_id", userId).eq("mark", "done").gte("date", from).lte("date", today),
       "plan_sessions",
@@ -184,7 +185,8 @@ export async function updateGame(db: Db, userId: string, opts: { from?: string }
   const weightGoal = goal
     ? { target: Number((goal as { target_value: number }).target_value), start: (goal as { start_value: number | null }).start_value != null ? Number((goal as { start_value: number }).start_value) : null }
     : null;
-  const awards = evaluateAwards({ rows, streakRun: streak.runByDate, weightGoal, challenges });
+  const bodyAge = readBodyAgeCache((learning as { stats?: unknown } | null)?.stats);
+  const awards = evaluateAwards({ rows, streakRun: streak.runByDate, weightGoal, challenges, bodyAge });
   const have = new Set((existingAwards ?? []).map((a) => `${a.code}:${a.tier}`));
   const fresh = awards.flatMap((a) =>
     a.earned.filter((e) => !have.has(`${a.def.code}:${e.tier}`)).map((e) => ({ code: a.def.code, tier: e.tier, date: e.date, category: a.def.category })),

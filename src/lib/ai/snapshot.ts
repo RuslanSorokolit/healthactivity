@@ -15,6 +15,7 @@ export interface SnapshotProfile {
   timezone: string;
   /** From the questionnaire: main goal, everyday movement, workouts per week. */
   goal?: string | null;
+  goals?: string[];
   activity_level?: string | null;
   training_freq?: string | null;
   /** Private health notes (healthForPrompt): injuries, conditions, medications, food. */
@@ -63,6 +64,8 @@ export interface SnapshotInput {
   alcohol?: unknown;
   /** Menstrual cycle: day, phase, symptoms (only when the person turned cycle tracking on). */
   cycle?: unknown;
+  /** Body age: the estimate, what adds or takes years, and the strongest levers. */
+  body_age?: unknown;
   /** Water and other drinks: today so far, yesterday, the week, the personal target, caffeine. */
   water?: unknown;
   /** Energy and work: today's main task and drive, yesterday's productivity, the week's goal (private). */
@@ -112,6 +115,7 @@ export function buildSnapshot(input: SnapshotInput) {
       age,
       height_cm: profile.height_cm ?? null,
       main_goal: profile.goal ?? null,
+      all_goals: profile.goals?.length ? profile.goals : null,
       everyday_activity: profile.activity_level ?? null,
       workouts_per_week: profile.training_freq ?? null,
       health: profile.health ?? null,
@@ -238,6 +242,7 @@ export function buildSnapshot(input: SnapshotInput) {
     brain: input.brain ?? null,
     alcohol: input.alcohol ?? null,
     cycle: input.cycle ?? null,
+    body_age: input.body_age ?? null,
     water: input.water ?? null,
     work: input.work ?? null,
   };

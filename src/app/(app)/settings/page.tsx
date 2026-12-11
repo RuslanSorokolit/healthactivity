@@ -265,7 +265,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
       >
         <div id="profile" />
         <p className="mb-3 text-sm text-ink-2">
-          Возраст, пол, рост, вес, цель и активность нужны для калорий, пульсовых зон и советов. Историю веса и фото «до и после» смотрите на странице{" "}
+          Возраст, пол, рост, вес, цель и активность нужны для калорий, пульсовых зон, возраста тела и советов. Историю веса и фото «до и после» смотрите на странице{" "}
           <Link href="/body" className="text-accent-ink underline">
             «Вес»
           </Link>
