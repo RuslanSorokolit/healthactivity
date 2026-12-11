@@ -13,6 +13,10 @@ export interface SnapshotProfile {
   birth_year?: number | null;
   height_cm?: number | null;
   timezone: string;
+  /** From the questionnaire: main goal, everyday movement, workouts per week. */
+  goal?: string | null;
+  activity_level?: string | null;
+  training_freq?: string | null;
 }
 
 export interface SnapshotGoal {
@@ -101,6 +105,9 @@ export function buildSnapshot(input: SnapshotInput) {
       sex: profile.sex ?? null,
       age,
       height_cm: profile.height_cm ?? null,
+      main_goal: profile.goal ?? null,
+      everyday_activity: profile.activity_level ?? null,
+      workouts_per_week: profile.training_freq ?? null,
       hr_max_observed: input.hrMaxObserved,
       hr_max_formula: hrMaxFormula,
       resting_hr_today: restingHr,

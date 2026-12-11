@@ -107,7 +107,8 @@ export async function register(_prev: FormState, formData: FormData): Promise<Fo
   const supabase = await createClient();
   const { error: loginError } = await supabase.auth.signInWithPassword({ email, password });
   if (loginError) redirect("/login");
-  redirect("/settings?welcome=1");
+  // First the short questionnaire, then the watch card the person picked there.
+  redirect("/settings/about?welcome=1");
 }
 
 export async function signOut() {

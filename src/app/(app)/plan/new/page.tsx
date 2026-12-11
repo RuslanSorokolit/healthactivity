@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { ChevronLeft } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { PLAN_COLUMNS, type PlanRow } from "@/lib/plan/load";
+import { isGoal } from "@/lib/profile/about";
 import { PageHeader, PageSkeleton } from "@/components/ui";
 import { PlanForm, type PlanDefaults } from "./plan-form";
 
@@ -38,7 +39,7 @@ async function Form() {
   const goal = goalRes.data;
   const defaults: PlanDefaults = {
     ...(last?.params ?? {}),
-    goal: last?.goal ?? "lose_weight",
+    goal: last?.goal ?? (isGoal(profile.goal) ? profile.goal : "lose_weight"),
     sex: (profile.sex as "male" | "female" | null) ?? last?.params.sex,
     birth_year: profile.birth_year ?? last?.params.birth_year,
     height_cm: profile.height_cm != null ? Number(profile.height_cm) : last?.params.height_cm,

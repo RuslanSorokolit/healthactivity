@@ -1,12 +1,10 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { after } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
-import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
-import { recomputeScores } from "@/lib/sync/run";
-import { endPeriodRows, isFlow, isSymptom, startPeriodRow, type CycleDay } from "@/lib/cycle/rules";
+import { endPeriodRows, isFlow, isSymptom, startPeriodRow } from "@/lib/cycle/rules";
+import { applyCycleSetup, cycleRowOf, loadCycleDays, rescoreCycle } from "@/lib/cycle/write";
 import { addDays, isIsoDate } from "@/lib/utils/dates";
 import type { FormState } from "./auth";
 
@@ -15,47 +13,8 @@ import type { FormState } from "./auth";
 
 type Db = Awaited<ReturnType<typeof requireUser>>["supabase"];
 
-async function loadDays(supabase: Db, userId: string, from: string, to: string): Promise<CycleDay[]> {
-  const { data } = await supabase.from("cycle_days").select("date, flow, symptoms, ended").eq("user_id", userId).gte("date", from).lte("date", to).order("date");
-  return (data ?? []).map((d) => ({
-    date: d.date as string,
-    flow: isFlow(d.flow) ? d.flow : null,
-    symptoms: Array.isArray(d.symptoms) ? (d.symptoms as string[]) : [],
-    ended: Boolean(d.ended),
-  }));
-}
-
 async function ensureSettings(supabase: Db, userId: string) {
   await supabase.from("cycle_settings").upsert({ user_id: userId, enabled: true }, { onConflict: "user_id", ignoreDuplicates: true });
-}
-
-/**
- * Readiness allows for the normal shifts of the cycle, so after a change to periods or
- * settings the last five weeks are scored again, in the background. Deleting everything also
- * forgets the personal phase numbers the weekly run saved.
- */
-function rescore(userId: string, today: string, opts: { forgetProfile?: boolean } = {}) {
-  if (!hasAdminKey()) return;
-  after(async () => {
-    const admin = createAdminClient();
-    try {
-      if (opts.forgetProfile) {
-        const { data } = await admin.from("learning").select("stats").eq("user_id", userId).maybeSingle();
-        const stats = (data?.stats ?? null) as Record<string, unknown> | null;
-        if (stats && "cycle" in stats) {
-          delete stats.cycle;
-          await admin.from("learning").update({ stats }).eq("user_id", userId);
-        }
-      }
-      await recomputeScores(admin, userId, addDays(today, -34), today);
-    } catch (err) {
-      console.error("[cycle] rescore failed", err);
-    }
-  });
-}
-
-function rowOf(userId: string, d: CycleDay) {
-  return { user_id: userId, date: d.date, flow: d.flow, symptoms: d.symptoms.slice(0, 16), ended: Boolean(d.ended), source: "manual" };
 }
 
 const SetupSchema = z.object({
@@ -75,17 +34,9 @@ export async function saveCycleSettings(_prev: FormState, formData: FormData): P
     hormonal: formData.get("hormonal"),
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Проверьте поля." };
-  const f = parsed.data;
-  const { error } = await supabase
-    .from("cycle_settings")
-    .upsert({ user_id: userId, enabled: true, cycle_len: f.cycle_len, period_len: f.period_len, hormonal: f.hormonal }, { onConflict: "user_id" });
-  if (error) return { error: "Не получилось сохранить. Попробуйте ещё раз." };
-  if (f.last_start) {
-    if (f.last_start > today || f.last_start < addDays(today, -120)) return { error: "Дата начала: за последние 4 месяца и не позже сегодня." };
-    const days = await loadDays(supabase, userId, f.last_start, f.last_start);
-    if (!days[0]?.flow) await supabase.from("cycle_days").upsert(rowOf(userId, { date: f.last_start, flow: "medium", symptoms: days[0]?.symptoms ?? [] }), { onConflict: "user_id,date" });
-  }
-  rescore(userId, today);
+  const error = await applyCycleSetup(supabase, userId, today, parsed.data);
+  if (error) return { error };
+  rescoreCycle(userId, today);
   refresh();
   return { ok: "Сохранено. Советы будут учитывать цикл." };
 }
@@ -94,10 +45,10 @@ export async function saveCycleSettings(_prev: FormState, formData: FormData): P
 export async function startPeriod(): Promise<FormState> {
   const { supabase, userId, today } = await requireUser();
   await ensureSettings(supabase, userId);
-  const days = await loadDays(supabase, userId, today, today);
-  const { error } = await supabase.from("cycle_days").upsert(rowOf(userId, startPeriodRow(days, today)), { onConflict: "user_id,date" });
+  const days = await loadCycleDays(supabase, userId, today, today);
+  const { error } = await supabase.from("cycle_days").upsert(cycleRowOf(userId, startPeriodRow(days, today)), { onConflict: "user_id,date" });
   if (error) return { error: "Не получилось сохранить." };
-  rescore(userId, today);
+  rescoreCycle(userId, today);
   refresh();
   return { ok: "Отмечено" };
 }
@@ -105,14 +56,14 @@ export async function startPeriod(): Promise<FormState> {
 /** «Закончились»: the period is over (its last day was today or yesterday). */
 export async function endPeriod(): Promise<FormState> {
   const { supabase, userId, today } = await requireUser();
-  const days = await loadDays(supabase, userId, addDays(today, -20), today);
+  const days = await loadCycleDays(supabase, userId, addDays(today, -20), today);
   const rows = endPeriodRows(days, today);
   if (!rows.length) return { error: "Не нашла начала месячных за последние две недели." };
   // Clear an older «last day» mark inside this period first.
   await supabase.from("cycle_days").update({ ended: false }).eq("user_id", userId).gte("date", addDays(today, -20)).eq("ended", true);
-  const { error } = await supabase.from("cycle_days").upsert(rows.map((r) => rowOf(userId, r)), { onConflict: "user_id,date" });
+  const { error } = await supabase.from("cycle_days").upsert(rows.map((r) => cycleRowOf(userId, r)), { onConflict: "user_id,date" });
   if (error) return { error: "Не получилось сохранить." };
-  rescore(userId, today);
+  rescoreCycle(userId, today);
   refresh();
   return { ok: "Отмечено" };
 }
@@ -121,14 +72,14 @@ export async function endPeriod(): Promise<FormState> {
 export async function toggleSymptom(date: string, symptom: string): Promise<FormState> {
   const { supabase, userId, today } = await requireUser();
   if (!isIsoDate(date) || date > today || date < addDays(today, -400) || !isSymptom(symptom)) return { error: "Не найдено." };
-  const [row] = await loadDays(supabase, userId, date, date);
+  const [row] = await loadCycleDays(supabase, userId, date, date);
   let symptoms = row?.symptoms ?? [];
   if (symptoms.includes(symptom)) symptoms = symptoms.filter((s) => s !== symptom);
   else symptoms = symptom === "none" ? ["none"] : [...symptoms.filter((s) => s !== "none"), symptom];
   if (!row?.flow && !row?.ended && symptoms.length === 0) {
     await supabase.from("cycle_days").delete().eq("user_id", userId).eq("date", date);
   } else {
-    const { error } = await supabase.from("cycle_days").upsert(rowOf(userId, { date, flow: row?.flow ?? null, symptoms, ended: row?.ended }), { onConflict: "user_id,date" });
+    const { error } = await supabase.from("cycle_days").upsert(cycleRowOf(userId, { date, flow: row?.flow ?? null, symptoms, ended: row?.ended }), { onConflict: "user_id,date" });
     if (error) return { error: "Не получилось сохранить." };
   }
   refresh();
@@ -140,17 +91,17 @@ export async function setFlow(date: string, flow: string): Promise<FormState> {
   const { supabase, userId, today } = await requireUser();
   if (!isIsoDate(date) || date > today || date < addDays(today, -400)) return { error: "Не найдено." };
   const value = isFlow(flow) ? flow : null;
-  const [row] = await loadDays(supabase, userId, date, date);
+  const [row] = await loadCycleDays(supabase, userId, date, date);
   await ensureSettings(supabase, userId);
   if (!value && !(row?.symptoms.length ?? 0)) {
     await supabase.from("cycle_days").delete().eq("user_id", userId).eq("date", date);
   } else {
     const { error } = await supabase
       .from("cycle_days")
-      .upsert(rowOf(userId, { date, flow: value, symptoms: row?.symptoms ?? [], ended: value ? row?.ended : false }), { onConflict: "user_id,date" });
+      .upsert(cycleRowOf(userId, { date, flow: value, symptoms: row?.symptoms ?? [], ended: value ? row?.ended : false }), { onConflict: "user_id,date" });
     if (error) return { error: "Не получилось сохранить." };
   }
-  if (Boolean(value) !== Boolean(row?.flow)) rescore(userId, today);
+  if (Boolean(value) !== Boolean(row?.flow)) rescoreCycle(userId, today);
   refresh();
   return { ok: "Сохранено" };
 }
@@ -160,7 +111,7 @@ export async function setCycleEnabled(enabled: boolean): Promise<FormState> {
   const { supabase, userId, today } = await requireUser();
   const { error } = await supabase.from("cycle_settings").upsert({ user_id: userId, enabled }, { onConflict: "user_id" });
   if (error) return { error: "Не получилось сохранить." };
-  rescore(userId, today);
+  rescoreCycle(userId, today);
   refresh();
   return { ok: enabled ? "Включено" : "Выключено" };
 }
@@ -170,7 +121,7 @@ export async function deleteCycleData(): Promise<FormState> {
   const { supabase, userId, today } = await requireUser();
   await supabase.from("cycle_days").delete().eq("user_id", userId);
   await supabase.from("cycle_settings").update({ enabled: false, cycle_len: null, period_len: null, hormonal: false }).eq("user_id", userId);
-  rescore(userId, today, { forgetProfile: true });
+  rescoreCycle(userId, today, { forgetProfile: true });
   refresh();
   return { ok: "Все записи о цикле удалены." };
 }

@@ -8,6 +8,8 @@ import { connectAndroid, connectApple, connectGarmin, createInvite, disconnectAn
 import { AVATAR_CHOICES } from "@/lib/game/labels";
 import { SubmitButton, buttonClass } from "@/components/submit-button";
 import { Notice } from "@/components/ui";
+import { GOAL_LABELS, PLAN_GOALS } from "@/lib/plan/types";
+import { ACTIVITY_LABELS, ACTIVITY_LEVELS, DEVICES, DEVICE_LABELS, TRAINING_FREQS, TRAINING_LABELS } from "@/lib/profile/about";
 
 function Result({ state }: { state: FormState }) {
   if (state.error) return <Notice tone="error">{state.error}</Notice>;
@@ -205,7 +207,18 @@ export function ProfileForm({
   profile,
   timezones,
 }: {
-  profile: { display_name: string; timezone: string; sex: string | null; birth_year: number | null; height_cm: number | null; sync_hour: number };
+  profile: {
+    display_name: string;
+    timezone: string;
+    sex: string | null;
+    birth_year: number | null;
+    height_cm: number | null;
+    sync_hour: number;
+    goal?: string | null;
+    activity_level?: string | null;
+    training_freq?: string | null;
+    device?: string | null;
+  };
   timezones: string[];
 }) {
   const [state, action] = useActionState<FormState, FormData>(updateProfile, {});
@@ -230,6 +243,50 @@ export function ProfileForm({
       <label className="block">
         <span className="mb-1 block text-sm text-ink-2">Рост, см</span>
         <input className="field" name="height_cm" type="number" inputMode="decimal" min={100} max={250} step="0.5" defaultValue={profile.height_cm ?? ""} />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-sm text-ink-2">Главная цель</span>
+        <select className="field" name="goal" defaultValue={profile.goal ?? ""}>
+          <option value="">Не указана</option>
+          {PLAN_GOALS.map((g) => (
+            <option key={g} value={g}>
+              {GOAL_LABELS[g].emoji} {GOAL_LABELS[g].title}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-sm text-ink-2">Обычный день</span>
+        <select className="field" name="activity_level" defaultValue={profile.activity_level ?? ""}>
+          <option value="">Не указано</option>
+          {ACTIVITY_LEVELS.map((a) => (
+            <option key={a} value={a}>
+              {ACTIVITY_LABELS[a].title}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-sm text-ink-2">Тренировки</span>
+        <select className="field" name="training_freq" defaultValue={profile.training_freq ?? ""}>
+          <option value="">Не указано</option>
+          {TRAINING_FREQS.map((t) => (
+            <option key={t} value={t}>
+              {TRAINING_LABELS[t]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-sm text-ink-2">Часы</span>
+        <select className="field" name="device" defaultValue={profile.device ?? ""}>
+          <option value="">Не указаны</option>
+          {DEVICES.map((d) => (
+            <option key={d} value={d}>
+              {DEVICE_LABELS[d].title}
+            </option>
+          ))}
+        </select>
       </label>
       <label className="block">
         <span className="mb-1 block text-sm text-ink-2">Часовой пояс</span>

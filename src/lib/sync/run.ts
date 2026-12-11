@@ -44,6 +44,12 @@ export interface Profile {
   avatar?: string | null;
   share?: unknown;
   created_at?: string;
+  /** From the questionnaire («Анкета»); see lib/profile/about.ts. */
+  goal?: string | null;
+  activity_level?: string | null;
+  training_freq?: string | null;
+  device?: string | null;
+  onboarded_at?: string | null;
 }
 
 export interface SyncOutcome {
@@ -421,6 +427,9 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
       birth_year: profile.birth_year,
       height_cm: profile.height_cm != null ? Number(profile.height_cm) : null,
       timezone: profile.timezone,
+      goal: profile.goal ?? null,
+      activity_level: profile.activity_level ?? null,
+      training_freq: profile.training_freq ?? null,
     },
     today,
     localTime: formatTimeIn(profile.timezone, new Date()),

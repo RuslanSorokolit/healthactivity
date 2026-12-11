@@ -15,6 +15,8 @@ import { hashIngestKey, newIngestKey } from "@/lib/sources/apple/key";
 import { AI_MODELS, AI_TASKS, isAiModel, type AiSettings, type AiTask } from "@/lib/ai/models";
 import { isIsoDate, isValidTimeZone } from "@/lib/utils/dates";
 import { AVATAR_CHOICES } from "@/lib/game/labels";
+import { PLAN_GOALS } from "@/lib/plan/types";
+import { ACTIVITY_LEVELS, DEVICES, TRAINING_FREQS } from "@/lib/profile/about";
 import type { FormState } from "./auth";
 
 const optNum = (min: number, max: number) =>
@@ -27,6 +29,10 @@ const ProfileSchema = z.object({
   birth_year: optNum(1920, new Date().getFullYear() - 10),
   height_cm: optNum(100, 250),
   sync_hour: z.coerce.number().int().min(4).max(11),
+  goal: z.preprocess((v) => (v === "" ? null : v), z.enum(PLAN_GOALS).nullable()).optional(),
+  activity_level: z.preprocess((v) => (v === "" ? null : v), z.enum(ACTIVITY_LEVELS).nullable()).optional(),
+  training_freq: z.preprocess((v) => (v === "" ? null : v), z.enum(TRAINING_FREQS).nullable()).optional(),
+  device: z.preprocess((v) => (v === "" ? null : v), z.enum(DEVICES).nullable()).optional(),
 });
 
 export async function updateProfile(_prev: FormState, formData: FormData): Promise<FormState> {

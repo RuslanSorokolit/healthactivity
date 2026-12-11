@@ -10,6 +10,7 @@ import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { buildPlan, GENERATING_STALE_MS, planTargets } from "@/lib/plan/generate";
 import { COOKING, CUISINES, DIETS, LEVELS, LIKES, PLACES, PLAN_GOALS, type PlanParams } from "@/lib/plan/types";
 import { refreshGame } from "@/lib/game/refresh";
+import { isActivityLevel } from "@/lib/profile/about";
 import { addDays, isIsoDate, localHour } from "@/lib/utils/dates";
 import type { FormState } from "./auth";
 
@@ -104,7 +105,7 @@ export async function createPlan(_prev: FormState, formData: FormData): Promise<
   const { data: busy } = await admin.from("plans").select("id").eq("user_id", userId).eq("status", "generating").maybeSingle();
   if (busy) return { error: "План уже составляется: подождите минуту-две." };
 
-  await supabase.from("profiles").update({ sex: params.sex, birth_year: params.birth_year, height_cm: params.height_cm }).eq("id", userId);
+  await supabase.from("profiles").update({ sex: params.sex, birth_year: params.birth_year, height_cm: params.height_cm, goal: params.goal }).eq("id", userId);
 
   // Record the weight if it differs from the last one.
   const { data: last } = await supabase
@@ -134,7 +135,7 @@ export async function createPlan(_prev: FormState, formData: FormData): Promise<
     });
   }
 
-  const { nutrition, avgSteps } = await planTargets(admin, userId, params, today);
+  const { nutrition, avgSteps } = await planTargets(admin, userId, params, today, isActivityLevel(profile.activity_level) ? profile.activity_level : null);
   // Late in the day the plan starts tomorrow, so today's session is not "missed" at once.
   const startsOn = localHour(profile.timezone) >= 15 ? addDays(today, 1) : today;
   const { data: plan, error } = await admin

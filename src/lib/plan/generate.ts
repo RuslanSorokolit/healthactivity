@@ -9,6 +9,7 @@ import { refreshGame } from "../game/refresh";
 import { addDays, localDate, weekdayShortRu } from "../utils/dates";
 import { clamp, mean, round } from "../utils/num";
 import { computeTargets, trackerTdee } from "./nutrition";
+import type { ActivityLevel } from "../profile/about";
 import { cycleExtrasFor, loadCycle, storedProfileOf } from "../cycle/server";
 import { PHASES } from "../cycle/rules";
 import { daySlots, sessionRows } from "./rows";
@@ -30,7 +31,7 @@ export const PLAN_DAYS = 28;
 export const GENERATING_STALE_MS = 6 * 60_000;
 
 /** Numbers the plan is built on: calories and macros, from tracker data when there is enough. */
-export async function planTargets(db: SupabaseClient, userId: string, params: PlanParams, today: string) {
+export async function planTargets(db: SupabaseClient, userId: string, params: PlanParams, today: string, activityLevel?: ActivityLevel | null) {
   const days = await loadDays(db, userId, addDays(today, -28), addDays(today, -1));
   const steps = days.map((d) => d.steps).filter((v): v is number => v != null && v > 300);
   const rate =
@@ -47,6 +48,7 @@ export async function planTargets(db: SupabaseClient, userId: string, params: Pl
     rate_kg_week: rate,
     tracker_tdee: trackerTdee(days.map((d) => d.total_kcal)),
     avg_steps: steps.length >= 5 ? mean(steps) : null,
+    activity_level: activityLevel ?? null,
     sessions_per_week: params.days_per_week,
     session_min: params.session_min,
   });

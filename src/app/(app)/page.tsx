@@ -31,15 +31,17 @@ import { KIND_LABELS, type SessionKind } from "@/lib/plan/types";
 import { loadCycle } from "@/lib/cycle/server";
 import { PHASES } from "@/lib/cycle/rules";
 import { PeriodButtons, SexButtons, SymptomChips } from "./cycle/cycle-client";
+import { DismissAboutButton } from "./settings/about/about-form";
+import { aboutGaps, gapsText } from "@/lib/profile/about";
 
 export const metadata: Metadata = { title: "Сегодня" };
 // Server actions on this page sync the tracker and call Claude.
 export const maxDuration = 300;
 
-export default function TodayPage() {
+export default function TodayPage({ searchParams }: PageProps<"/">) {
   return (
     <Suspense fallback={<PageSkeleton />}>
-      <Today />
+      <Today searchParams={searchParams} />
     </Suspense>
   );
 }
@@ -51,8 +53,9 @@ const DAY_TYPE: Record<Recommendation["day_type"], string> = {
   rest: "День отдыха",
 };
 
-async function Today() {
+async function Today({ searchParams }: { searchParams: PageProps<"/">["searchParams"] }) {
   const { supabase, userId, profile, today } = await requireUser();
+  const aboutSaved = (await searchParams).about === "saved";
   const [connRes, runRes, scoreRes, recRes, days, mealsRes, checkinRes, statsRes, pointsRes, sessionRes, planRes, fbRes, learnRes, focusRes, pushRes, waiting, drinksRes] = await Promise.all([
     supabase.from("source_connections").select("source, status, last_success_at, last_error, key_expires_on").eq("user_id", userId),
     supabase.from("sync_runs").select("status, trigger, started_at").eq("user_id", userId).order("started_at", { ascending: false }).limit(1).maybeSingle(),
@@ -72,17 +75,24 @@ async function Today() {
     pendingActions(supabase, userId).catch(() => ({ invites: 0, reviews: 0 })),
     supabase.from("alcohol_drinks").select("std_drinks, kcal, created_at").eq("user_id", userId).eq("date", addDays(today, -1)),
   ]);
-  const [cycle, weeklyRes] = await Promise.all([
+  const [cycle, weeklyRes, anyWeightRes] = await Promise.all([
     loadCycle(supabase, userId, today, { sex: profile.sex ?? null }).catch(() => null),
     weekdayIndex(today) <= 2
       ? supabase.from("recommendations").select("content").eq("user_id", userId).eq("kind", "weekly").eq("date", weekStart(today)).maybeSingle()
       : Promise.resolve({ data: null }),
+    // Only needed while the questionnaire hasn't been answered.
+    profile.onboarded_at
+      ? Promise.resolve({ data: [{ id: "" }] })
+      : supabase.from("body_measurements").select("id").eq("user_id", userId).not("weight_kg", "is", null).limit(1),
   ]);
   const weekly = (weeklyRes.data?.content ?? null) as { headline?: string; summary?: string } | null;
   // Cycle: on by default for women's accounts (turned off only in «Цикл»).
   const cycleCard = cycle?.settings.enabled ? cycle : null;
-  // Sex drives heart-rate zones, calories and the cycle: ask once if it is not set.
-  const askSex = !profile.sex;
+  // The questionnaire («Анкета»): asked once, until answered or dismissed, while gaps remain.
+  const aboutGapsList = profile.onboarded_at ? [] : aboutGaps(profile, { hasWeight: (anyWeightRes.data ?? []).length > 0 });
+  const askAbout = aboutGapsList.length > 0;
+  // Sex drives heart-rate zones, calories and the cycle: if the questionnaire left it empty, ask in one tap.
+  const askSex = !profile.sex && !askAbout;
   const cycleToday = cycleCard?.days.find((d) => d.date === today) ?? null;
   // The morning after: practical recovery tips (private; shown from 06:00).
   const lastNight = (drinksRes.data ?? []).reduce(
@@ -189,6 +199,28 @@ async function Today() {
         }
       />
 
+      {aboutSaved && <Notice tone="ok">Спасибо! Ответы сохранены. Поменять их можно в Настройках → «Анкета».</Notice>}
+      {askAbout && (
+        <section className="hero-card relative overflow-hidden rounded-3xl p-4 sm:p-5">
+          <div className="flex items-start gap-3">
+            <span aria-hidden className="text-3xl">
+              📝
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-[17px] font-bold tracking-tight">Расскажите о себе — это минута</h2>
+              <p className="mt-1 text-sm text-ink-2">
+                Приложению не хватает: {gapsText(aboutGapsList)}. С ответами калории, пульсовые зоны и советы будут точнее.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Link href="/settings/about" className={`${buttonClass("primary")} min-h-10 px-4 text-sm`}>
+                  Ответить на вопросы
+                </Link>
+                <DismissAboutButton />
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
       {!connected && (
         <Notice tone="info">
           Подключите часы, чтобы появились данные: <Link href="/settings#apple" className="font-medium text-accent-ink underline">Apple Watch</Link>,{" "}
