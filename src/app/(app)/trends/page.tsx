@@ -399,7 +399,7 @@ function Summary({
     { key: "steps", label: "Шаги в день", color: M.steps, change: both("steps", pick((d) => d.steps)), value: (v) => fmt(v), diff: (d) => fmt(Math.abs(d)) },
     {
       key: "workouts",
-      label: "Тренировок",
+      label: "Тренировки",
       color: M.train,
       // Zero workouts only means something when the tracker was on.
       change: change("workouts", nowWorkouts > 0 || covered(cmp.now) ? nowWorkouts : null, fair ? count(cmp.prev) : null),

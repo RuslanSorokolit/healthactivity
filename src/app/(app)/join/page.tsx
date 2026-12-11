@@ -45,7 +45,7 @@ async function Join({ searchParams }: { searchParams: PageProps<"/join">["search
         <h2 className="mt-4 text-xl font-semibold">{group.name}</h2>
         {names.length > 0 && <p className="mt-1 text-sm text-ink-2">В группе: {names.join(", ")}</p>}
         <p className="mt-4 max-w-sm text-sm text-ink-2">
-          Участники соревнуются по очкам усилия и видят серии, награды и тренировки друг друга. Вес, еда и пульс остаются только вашими.
+          Участники соревнуются по очкам усилий и видят серии, награды и тренировки друг друга. Вес, еда и пульс остаются только вашими.
         </p>
         <div className="mt-5 w-full max-w-xs">
           <JoinGroupForm code={code} />

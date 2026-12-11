@@ -35,7 +35,7 @@ const CATEGORIES: Array<{ key: AwardCategory; title: string }> = [
   { key: "sleep", title: "Сон" },
   { key: "food", title: "Питание" },
   { key: "body", title: "Вес и возраст тела" },
-  { key: "brain", title: "Голова и фокус" },
+  { key: "brain", title: "Ясность ума и фокус" },
   { key: "challenges", title: "Вызовы" },
 ];
 

@@ -215,7 +215,7 @@ export function DayCheckin({
             {todayGoal && (
               <div>
                 <p className="mb-1.5 text-sm">
-                  Главное «<span className="font-semibold">{todayGoal}</span>» сделано?
+                  Главное дело «<span className="font-semibold">{todayGoal}</span>» сделано?
                 </p>
                 <StatusChips label="Главное сделано?" value={t.values.goal_status ?? null} onChange={(v) => t.run({ goal_status: v }, () => setGoalStatus("today", v))} />
               </div>
@@ -232,7 +232,7 @@ export function DayCheckin({
             {block.goal && (
               <div>
                 <p className="mb-1.5 text-sm">
-                  Вчерашнее главное «<span className="font-semibold">{block.goal}</span>» сделано?
+                  Вчерашнее главное дело «<span className="font-semibold">{block.goal}</span>» сделано?
                 </p>
                 <StatusChips label="Вчерашнее главное сделано?" value={y.values.goal_status ?? null} onChange={(v) => y.run({ goal_status: v }, () => setGoalStatus("yesterday", v))} />
               </div>

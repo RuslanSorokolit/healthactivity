@@ -134,7 +134,7 @@ async function ChallengeScreen({ searchParams }: { searchParams: PageProps<"/peo
                     <li key={p.user_id} className="flex items-center gap-2.5">
                       <Avatar id={p.user_id} name={p.name} avatar={p.avatar} size={30} badge={false} />
                       <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.is_me ? "Вы" : p.name}</span>
-                      <span className="text-xs text-ink-3">{p.status === "invited" ? "ждём ответа" : p.status === "declined" ? "отказ" : "вышли из вызова"}</span>
+                      <span className="text-xs text-ink-3">{p.status === "invited" ? "ждём ответа" : p.status === "declined" ? "отказ" : "больше не участвует"}</span>
                     </li>
                   ))}
                 </ul>
@@ -149,7 +149,7 @@ async function ChallengeScreen({ searchParams }: { searchParams: PageProps<"/peo
         }
       >
         {sp.created === "1" && open && (
-          <Notice tone="ok">Вызов отправлен! Его увидят в разделе «Люди»: там появится красная точка. Соревнование начнётся, как только кто-нибудь примет вызов.</Notice>
+          <Notice tone="ok">Вызов отправлен! Приглашённые увидят его в разделе «Люди»: там появится красная точка. Соревнование начнётся, как только кто-нибудь примет вызов.</Notice>
         )}
 
         {me.status === "invited" && open && !v.ended && (

@@ -113,7 +113,7 @@ async function Plan() {
         {/* On phones these pages have no tab of their own: without a plan this is the way to them. */}
         <div className="grid gap-3 sm:grid-cols-2 lg:hidden">
           <QuickLink href="/body" icon={<Scale aria-hidden className="size-5" />} title="Вес и фото «до и после»" text="Записать вес, цель, динамика" />
-          <QuickLink href="/focus" icon={<Brain aria-hidden className="size-5" />} title="Фокус и голова" text="Таймер, тест реакции, окна дня" />
+          <QuickLink href="/focus" icon={<Brain aria-hidden className="size-5" />} title="Фокус и ясность ума" text="Таймер, тест реакции, окна дня" />
         </div>
       </div>
     );
@@ -211,7 +211,7 @@ async function Plan() {
             </div>
             <p className="mt-1.5 text-xs text-ink-2">
               {progress != null && progress > 0 ? `Пройдено ${Math.round(progress * 100)}% пути` : "Старт"} · начало {kg(start)}
-              {trend != null ? ` · темп ${trend > 0 ? "+" : "−"}${Math.abs(round(trend, 2)).toString().replace(".", ",")} кг/нед` : ""}
+              {trend != null ? ` · темп ${trend > 0 ? "+" : "−"}${Math.abs(round(trend, 2)).toString().replace(".", ",")} кг в неделю` : ""}
             </p>
           </Link>
         )}

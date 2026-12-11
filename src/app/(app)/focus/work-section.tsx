@@ -3,7 +3,7 @@ import { Card } from "@/components/ui";
 import { MIN_EACH, MIN_RATED_DAYS, OUTCOME_LABEL, recipeSentence, resultSentence, valuesText, type FactorResult, type Verdict, type WorkDrivers, type WorkSummary } from "@/lib/work/drivers";
 import type { WeekGoal } from "@/lib/work/server";
 import { GOAL_STATUS_LABEL } from "@/lib/work/rules";
-import { formatDayRu, shortDateRu, weekdayIndex, weekdayShortRu } from "@/lib/utils/dates";
+import { formatDayRu, plural, shortDateRu, weekdayIndex, weekdayShortRu } from "@/lib/utils/dates";
 import { WeekGoalEditor } from "./work-client";
 
 const n1 = (v: number | null) => (v == null ? "—" : String(v).replace(".", ","));
@@ -63,7 +63,7 @@ export function WorkSection({
               </p>
               {g.answered > 0 && (
                 <p className="mt-1 text-sm text-ink-2">
-                  Главное дня: сделано {g.done} из {g.answered}
+                  Главное дело дня: сделано {g.done} из {g.answered}
                   {g.partly > 0 && `, ещё ${g.partly} частично`}.
                 </p>
               )}
@@ -142,7 +142,7 @@ function FactorRow({ r }: { r: FactorResult }) {
   if (r.verdict === "clear") detail = resultSentence(r);
   else if (r.verdict === "hint") detail = `${resultSentence(r)} Пока может быть случайностью — нужно больше дней.`;
   else if (r.verdict === "none" && s) {
-    detail = `Разницы пока не видно: ${OUTCOME_LABEL[r.outcome].toLowerCase()} ${valuesText(r)} (${s.nA} и ${s.nB} дн.).`;
+    detail = `Разницы пока не видно: ${OUTCOME_LABEL[r.outcome].toLowerCase()} ${valuesText(r)} (${s.nA} и ${s.nB} ${plural(s.nB, ["день", "дня", "дней"])}).`;
   } else {
     detail = `Пока мало дней для сравнения: ${s?.nA ?? 0} и ${s?.nB ?? 0} (нужно хотя бы по ${MIN_EACH}).`;
   }

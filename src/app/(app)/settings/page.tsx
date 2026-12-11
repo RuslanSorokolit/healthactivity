@@ -105,7 +105,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
     const rows = usage.filter((u) => u.task === task);
     if (!rows.length) return null;
     const avg = rows.reduce((s, u) => s + Number(u.cost_usd), 0) / rows.length;
-    return `в среднем ${avg < 0.01 ? "меньше 1 ¢" : `${(avg * 100).toFixed(1).replace(".", ",")} ¢`} за раз · ${rows.length} за 30 дней`;
+    return `в среднем ${avg < 0.01 ? "меньше 1 ¢" : `${(avg * 100).toFixed(1).replace(".", ",")} ¢`} за раз · ${rows.length} ${rows.length % 10 >= 2 && rows.length % 10 <= 4 && (rows.length % 100 < 12 || rows.length % 100 > 14) ? "раза" : "раз"} за 30 дней`;
   };
 
   let invites: Array<{ code: string; note: string | null; email: string | null; used_at: string | null; expires_at: string | null }> = [];
@@ -144,7 +144,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
               {run && (
                 <p className="text-ink-2">
                   Синхронизация {formatTimeIn(profile.timezone, run.started_at)}: {SYNC_STATUS[run.status] ?? run.status}
-                  {run.status !== "running" && stats.days != null && <> · дней {stats.days}, ночей {stats.nights ?? 0}, тренировок {stats.activities ?? 0}</>}
+                  {run.status !== "running" && stats.days != null && <> · дни: {stats.days}, ночи: {stats.nights ?? 0}, тренировки: {stats.activities ?? 0}</>}
                 </p>
               )}
               {syncing && <Notice tone="info">Загружаю историю… Страница обновится сама.</Notice>}

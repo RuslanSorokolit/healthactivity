@@ -97,7 +97,7 @@ export async function createChallenge(_prev: FormState, formData: FormData): Pro
     }
     invited = picked;
   }
-  if (!invited.length) return { error: groupId ? "В группе пока никого, кроме вас." : "Выберите, кого вызвать." };
+  if (!invited.length) return { error: groupId ? "В группе пока нет никого, кроме вас." : "Выберите, кого вызвать." };
   if (invited.length + 1 > MAX_PLAYERS) return { error: `В одном вызове до ${MAX_PLAYERS} человек.` };
 
   const { data: open } = await admin.from("challenges").select("id").eq("created_by", userId).in("status", ["pending", "active"]);
@@ -276,7 +276,7 @@ export async function voteProof(id: string, subjectId: string, approve: boolean,
   const ctx = await mine(id);
   if (!ctx) return { error: "Вызов не найден." };
   const { c, me, admin, userId } = ctx;
-  if (!UUID.test(subjectId) || subjectId === userId) return { error: "Свое доказательство оценивают другие." };
+  if (!UUID.test(subjectId) || subjectId === userId) return { error: "Своё доказательство оценивают другие." };
   if (me.status !== "accepted") return { error: "Оценивать могут только участники." };
   const subject = c.participants.find((p) => p.user_id === subjectId);
   if (!subject || subject.status !== "accepted" || subject.proof_status === "none") return { error: "Доказательства пока нет." };

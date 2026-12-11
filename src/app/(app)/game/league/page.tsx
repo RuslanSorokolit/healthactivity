@@ -11,7 +11,7 @@ import { addDays, formatMinutes, plural, weekStart } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/num";
 import { nowMs } from "@/lib/utils/dates";
 import { Card, Notice, PageSkeleton } from "@/components/ui";
-import { Avatar, Bubbles, Flame, GAME_GRADIENT, PointsBars, pointsWord } from "@/components/game";
+import { Avatar, Bubbles, Flame, GAME_GRADIENT, PointsBars, daysWord, pointsWord } from "@/components/game";
 import { CreateGroupForm, InviteShare, LeaveGroupButton, RemoveMemberButton, ResetInviteButton } from "../game-client";
 import { FeedList } from "../feed";
 
@@ -105,7 +105,7 @@ async function League({ searchParams }: { searchParams: PageProps<"/game/league"
         <Card title={groups.length ? "Новая группа" : "Соревнуйтесь с близкими"}>
           {!groups.length && (
             <ul className="mb-4 space-y-1.5 text-sm text-ink-2">
-              <li>🏆 Рейтинг недели по очкам усилия: шаги к своей цели, активные минуты, сон, задачи дня, дневник еды.</li>
+              <li>🏆 Рейтинг недели по очкам усилий: шаги к своей цели, активные минуты, сон, задачи дня, дневник еды.</li>
               <li>⚖️ Честно для всех: каждый идёт к своим целям, поэтому новичок может обойти атлета, а Apple Watch и Garmin считаются одинаково.</li>
               <li>🔒 Участники видят только очки, серии, награды и то, чем вы решили поделиться в настройках. Вес, еда и пульс остаются вашими.</li>
               <li>👏 Лента тренировок и наград с реакциями.</li>
@@ -160,7 +160,7 @@ async function League({ searchParams }: { searchParams: PageProps<"/game/league"
             {board.length === 1 && (
               <p className="mt-3 text-sm text-ink-2">В группе пока только вы. Ссылка-приглашение ниже, в карточке группы.</p>
             )}
-            <p className="mt-3 text-xs text-ink-3">Очки усилия считаются от личных целей каждого. Столбики: очки по дням, зелёные — норма дня выполнена.</p>
+            <p className="mt-3 text-xs text-ink-3">Очки усилий считаются от личных целей каждого. Столбики: очки по дням, зелёные — норма дня выполнена.</p>
           </Card>
         </>
       )}
@@ -242,7 +242,7 @@ function Podium({ rows }: { rows: BoardRow[] }) {
 
 function BoardItem({ row: r, rank, elapsed, leader }: { row: BoardRow; rank: number; elapsed: number; leader: number }) {
   const extras = [
-    r.steps != null ? `${fmt(r.steps)} шагов` : null,
+    r.steps != null ? `${fmt(r.steps)} ${plural(r.steps, ["шаг", "шага", "шагов"])}` : null,
     r.workouts != null && r.workouts > 0 ? `${r.workouts} ${plural(r.workouts, ["тренировка", "тренировки", "тренировок"])}` : null,
     r.sleep_avg_min != null ? `сон ${formatMinutes(r.sleep_avg_min)}` : null,
   ].filter(Boolean);
@@ -262,7 +262,7 @@ function BoardItem({ row: r, rank, elapsed, leader }: { row: BoardRow; rank: num
               {r.streak > 0 && (
                 <>
                   {" "}
-                  · <Flame days={r.streak} active={r.streak_today} className="font-normal" /> подряд
+                  · <Flame days={r.streak} active={r.streak_today} className="font-normal" /> {daysWord(r.streak)} подряд
                 </>
               )}
             </span>

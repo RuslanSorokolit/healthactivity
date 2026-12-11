@@ -237,7 +237,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
         ))}
       </ul>
       {rec?.created_at && lastNight.at > rec.created_at && (
-        <p className="mt-2 text-xs text-ink-3">Совет ниже составлен до этой записи. Нажмите в нём «Пересоставить», чтобы он учёл вчерашний вечер.</p>
+        <p className="mt-2 text-xs text-ink-3">Совет ниже составлен до этой записи. Нажмите в нём «Составить заново», чтобы он учёл вчерашний вечер.</p>
       )}
     </Card>
   ) : null;
@@ -248,7 +248,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
           <Sparkles aria-hidden className="size-4" />
           Совет на сегодня
         </div>
-        {aiReady && <RecommendButton label="Пересоставить" variant="ghost" />}
+        {aiReady && <RecommendButton label="Составить заново" variant="ghost" />}
       </div>
       <h2 className="mt-1.5 text-[21px] font-bold leading-snug tracking-tight lg:text-2xl">{content.headline}</h2>
       <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{content.summary}</p>
@@ -316,7 +316,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
               Тест реакции
             </Link>
             <Link href="/focus" className="inline-flex h-8 items-center px-1.5 text-[13px] font-semibold text-accent-ink">
-              Голова сегодня →
+              Ясность ума →
             </Link>
           </div>
         </Section>
@@ -341,7 +341,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
       ) : (
         <div className="space-y-3">
           <p className="text-sm text-ink-2">
-            {t.sleep ? "Данные за ночь есть, можно составить план на день." : "Сна за эту ночь ещё нет: синхронизируйте часы, или составьте план по тому, что есть."}
+            {t.sleep ? "Данные за ночь есть, можно составить план на день." : "Сна за эту ночь ещё нет: синхронизируйте часы или составьте план по тому, что есть."}
           </p>
           <RecommendButton label="Составить совет на сегодня" />
         </div>
@@ -482,7 +482,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
         hour={hour}
       />
       <p className="mt-3 text-xs text-ink-3">
-        Совет дня учитывает отметки и главное дело, если они есть до его составления: главное удобно задать с вечера.{" "}
+        Совет дня учитывает ваши отметки и главное дело, если они сделаны до того, как совет составлен. Главное дело удобно задать с вечера.{" "}
         <Link href="/focus#energy" className="font-semibold text-accent-ink">
           {weekGoalRes.data ? "Что влияет на продуктивность →" : "Цель недели и что влияет на продуктивность →"}
         </Link>
@@ -574,7 +574,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
               📝
             </span>
             <div className="min-w-0 flex-1">
-              <h2 className="text-[17px] font-bold tracking-tight">Расскажите о себе — это минута</h2>
+              <h2 className="text-[17px] font-bold tracking-tight">Расскажите о себе: это займёт минуту</h2>
               <p className="mt-1 text-sm text-ink-2">
                 Приложению не хватает: {gapsText(aboutGapsList)}. С ответами калории, пульсовые зоны и советы будут точнее.
               </p>
@@ -600,9 +600,9 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
           Ключ Garmin больше не действует. Создайте новый и вставьте его в <Link href="/settings#garmin" className="font-medium underline">настройках</Link>.
         </Notice>
       )}
-      {conn?.status === "error" && conn.last_error && <Notice tone="warn">Последняя синхронизация с ошибкой: {garminProblemText(conn.last_error)}</Notice>}
+      {conn?.status === "error" && conn.last_error && <Notice tone="warn">Последняя синхронизация не удалась: {garminProblemText(conn.last_error)}</Notice>}
       {keyExpiresSoon && conn?.status === "active" && (
-        <Notice tone="warn">Ключ Garmin истекает {formatDayRu(conn.key_expires_on!)}. Заранее создайте новый и вставьте в настройках.</Notice>
+        <Notice tone="warn">Ключ Garmin истекает {formatDayRu(conn.key_expires_on!)}. Заранее создайте новый и вставьте его в настройках.</Notice>
       )}
       {apple && !apple.last_success_at && (
         <Notice tone="info">
@@ -814,7 +814,7 @@ function BodyAgeCard({ cache }: { cache: BodyAgeCache | null }) {
               {deltaText(cache.delta)}
               {cache.change28 != null && Math.abs(cache.change28) >= 0.1 && (
                 <span className={cache.change28 < 0 ? "text-good-ink" : "text-warning"}>
-                  {" "}· за 4 нед. {cache.change28 < 0 ? "−" : "+"}
+                  {" "}· за 4 недели {cache.change28 < 0 ? "−" : "+"}
                   {fmt(Math.abs(cache.change28), 1)}
                 </span>
               )}

@@ -1,5 +1,5 @@
 /** Display helpers shared by the game screens and the feed. */
-import { formatMinutes } from "../utils/dates";
+import { formatMinutes, plural } from "../utils/dates";
 import { fmt, round } from "../utils/num";
 import type { RecordFormat } from "./records";
 
@@ -29,9 +29,9 @@ export function formatRecord(value: number, format: RecordFormat): string {
     case "km":
       return `${fmt(value, 1)} км`;
     case "days":
-      return `${value} дн.`;
+      return `${value} ${plural(value, ["день", "дня", "дней"])}`;
     case "points":
-      return `${fmt(value)} очк.`;
+      return `${fmt(value)} ${plural(Math.round(value), ["очко", "очка", "очков"])}`;
     default:
       return fmt(value);
   }

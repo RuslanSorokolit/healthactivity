@@ -376,14 +376,14 @@ export function resultSentence(r: FactorResult): string {
   const counts = `${s.nA} и ${daysText(s.nB)}`;
   const change = changeText(r);
   if (r.outcome === "goal") {
-    return `Главное дня сделано ${r.a} в среднем на ${pctText(s.meanA)}, ${r.b} — на ${pctText(s.meanB)} (${counts}).`;
+    return `Главное дело дня ${r.a} выполнено в среднем на ${pctText(s.meanA)}, ${r.b} — на ${pctText(s.meanB)} (${counts}).`;
   }
   return `${OUTCOME_LABEL[r.outcome]} ${r.a} — ${n1(s.meanA)} из 5, ${r.b} — ${n1(s.meanB)}${change ? ` (${change}; ${counts})` : ` (${counts})`}.`;
 }
 
 function titleOf(r: FactorResult): string {
   const up = r.stats!.diff > 0;
-  const what = r.outcome === "productivity" ? (up ? "выше продуктивность" : "ниже продуктивность") : r.outcome === "drive" ? (up ? "больше драйва" : "меньше драйва") : up ? "чаще сделано главное" : "реже сделано главное";
+  const what = r.outcome === "productivity" ? (up ? "выше продуктивность" : "ниже продуктивность") : r.outcome === "drive" ? (up ? "больше драйва" : "меньше драйва") : up ? "главное дело делается чаще" : "главное дело делается реже";
   return `${r.short} — ${what}`;
 }
 

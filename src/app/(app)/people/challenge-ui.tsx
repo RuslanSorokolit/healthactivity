@@ -91,7 +91,7 @@ export function outcomeText(v: ChallengeView): { text: string; good: boolean } {
     return { text: `🏆 Справились: ${names(winners)}`, good: meWon };
   }
   if (c.mode === "target") {
-    if (!winners.length) return { text: v.combo ? "Все цели не выполнил никто" : "До цели никто не дошёл", good: false };
+    if (!winners.length) return { text: v.combo ? "Никто не выполнил все цели" : "До цели никто не дошёл", good: false };
     if (meWon && winners.length === 1) return { text: v.combo ? "🎯 Вы выполнили все цели!" : "🎯 Вы дошли до цели!", good: true };
     return { text: `🎯 ${v.combo ? "Все цели выполнили" : "Цели достигли"}: ${names(winners)}`, good: meWon };
   }

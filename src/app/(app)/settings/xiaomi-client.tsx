@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { buttonClass, Spinner } from "@/components/submit-button";
 import { Notice } from "@/components/ui";
+import { plural } from "@/lib/utils/dates";
 import { chooseXiaomiMember, disconnectXiaomi, pollXiaomiLogin, startXiaomiLogin, syncXiaomiNow, type XiaomiQr } from "@/app/actions/xiaomi";
 
 // expiresAt is set on this device's clock, so a laptop clock that is off does not end the code early.
@@ -202,7 +203,7 @@ export function XiaomiMembers({
           >
             {m.name || "Без имени"}{" "}
             <span className="text-xs font-normal opacity-80">
-              · {m.count} взвеш.
+              · {m.count} {plural(m.count, ["взвешивание", "взвешивания", "взвешиваний"])}
               {m.weight != null && <> · последний вес {m.weight.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} кг</>}
             </span>
           </button>

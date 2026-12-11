@@ -98,7 +98,7 @@ export function waterZone(pct: number | null, sex: string | null | undefined): Z
   return pct < lo ? "low" : pct <= hi ? "normal" : "high";
 }
 
-export const ZONE_LABEL: Record<Zone, string> = { low: "ниже нормы", normal: "норма", high: "выше нормы", very_high: "высоко" };
+export const ZONE_LABEL: Record<Zone, string> = { low: "ниже нормы", normal: "норма", high: "выше нормы", very_high: "намного выше нормы" };
 
 const fatKg = (p: CompositionPoint) => (p.body_fat_pct != null ? (p.weight_kg * p.body_fat_pct) / 100 : null);
 const r1 = (v: number | null) => (v == null ? null : Math.round(v * 10) / 10);

@@ -160,7 +160,7 @@ export function LevelBar({ level, title, xp, floor, next }: { level: number; tit
         <div className="animate-grow-x h-full rounded-full bg-xp" style={{ width: `${Math.max(2, progress * 100)}%` }} />
       </div>
       <p className="mt-1 text-xs text-ink-2">
-        До {level + 1} уровня {fmt(next - xp)} XP · всего {fmt(xp)}
+        До {level + 1}-го уровня ещё {fmt(next - xp)} XP · всего {fmt(xp)} XP
       </p>
     </div>
   );

@@ -265,7 +265,7 @@ export function AvatarPhotoPicker({ userId, name, avatar, level }: { userId: str
                 <span className="block size-full rounded-full bg-surface" />
               </span>
               <span className={clsx(f === current && "font-semibold")}>{f.name}</span>
-              <span className="text-ink-3">ур. {f.from}+</span>
+              <span className="text-ink-3">уровень {f.from}+</span>
             </li>
           ))}
         </ul>

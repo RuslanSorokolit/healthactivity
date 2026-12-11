@@ -5,6 +5,12 @@ import { fmt, round } from "../utils/num";
 import { plural } from "../utils/dates";
 import { fatNorm, type BodyAgeResult, type FactorKey, type Lever, type LeverKey, type Missing, type Sex } from "./model";
 
+/** «1 порция», «3 порции», «1,5 порции» (a fraction takes the genitive singular). */
+const portionsWord = (n: number) => {
+  const r = Math.round(n * 10) / 10;
+  return Number.isInteger(r) ? plural(r, ["порция", "порции", "порций"]) : "порции";
+};
+
 export const YEARS = (n: number) => plural(Math.abs(Math.round(n)), ["год", "года", "лет"]);
 
 /** Word after a number shown with one decimal: «0,7 года», «1 год», «5 лет». */
@@ -63,7 +69,7 @@ export function factorValue(key: FactorKey, r: BodyAgeResult): string {
       return v != null ? `${fmt(v)} уд/мин` : "—";
     case "body":
       if (r.body.by === "fat" && r.body.fatPct != null) {
-        return `жир ${fmt(r.body.fatPct, 1)} %${r.body.visceral != null ? ` · висц. ${fmt(r.body.visceral)}` : ""}`;
+        return `жир ${fmt(r.body.fatPct, 1)} %${r.body.visceral != null ? ` · висцеральный ${fmt(r.body.visceral)}` : ""}`;
       }
       if (r.body.by === "waist" && r.body.whtr != null) return `талия/рост ${fmt(r.body.whtr, 2)}`;
       return r.body.bmi != null ? `ИМТ ${fmt(r.body.bmi, 1)}` : "—";
@@ -74,7 +80,7 @@ export function factorValue(key: FactorKey, r: BodyAgeResult): string {
     case "rhythm":
       return v != null ? `±${fmt(v)} мин` : "—";
     case "alcohol":
-      return v != null ? `${fmt(v / 10, 1)} ${plural(Math.round(v / 10), ["порция", "порции", "порций"])} в нед.` : "—";
+      return v != null ? `${fmt(v / 10, 1)} ${portionsWord(v / 10)} в неделю` : "—";
   }
 }
 
@@ -92,7 +98,7 @@ export function factorNote(key: FactorKey, r: BodyAgeResult, sex: Sex): string {
         : `${base} Часы VO2max ещё не измерили, поэтому оценка по пульсу, весу и тренировкам (формула NTNU, точность ±5).`;
     }
     case "rhr":
-      return "60 — ноль. Каждые +10 уд/мин ≈ +1,7 года, ниже 60 — небольшой плюс.";
+      return "60 уд/мин — без поправки. Каждые +10 уд/мин ≈ +1,7 года, ниже 60 — небольшой плюс.";
     case "body": {
       if (r.body.by === "fat" && r.body.fatPct != null) {
         const [, hi] = fatNorm(sex, r.chronological);
@@ -104,7 +110,7 @@ export function factorNote(key: FactorKey, r: BodyAgeResult, sex: Sex): string {
       return r.body.by === "waist" ? "Талия меньше половины роста — без поправки." : "ИМТ 18,5–25 — без поправки. Точнее считать по талии: внесите её в «Вес».";
     }
     case "steps":
-      return "7 000 в день — ноль, польза растёт до 12 000 (после 60 лет — до 8 000).";
+      return "7 000 шагов в день — без поправки, польза растёт до 12 000 (после 60 лет — до 8 000).";
     case "sleep":
       return "По часам 6 ч 45 мин – 8 ч 45 мин — без поправки. Часы видят сон на 20–40 минут короче, чем кажется.";
     case "rhythm":
@@ -164,7 +170,7 @@ export function leverText(l: Lever, vo2Measured: boolean): string {
     case "rhythm":
       return `Сейчас середина сна гуляет на ±${n0(l.from)} мин. Цель — разброс до 30 минут, в выходные тоже.`;
     case "alcohol":
-      return `Сейчас около ${fmt(l.from / 10, 1)} порций в неделю. Цель — не больше 7, лучше меньше.`;
+      return `Сейчас около ${fmt(l.from / 10, 1)} ${portionsWord(l.from / 10)} в неделю. Цель — не больше 7, лучше меньше.`;
   }
 }
 

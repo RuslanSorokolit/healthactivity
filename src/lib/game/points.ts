@@ -4,7 +4,7 @@
  * starting can out-score a seasoned athlete by sticking to their plan.
  * The maximum is 210; a solid day is about 100.
  */
-import { formatMinutes } from "../utils/dates";
+import { formatMinutes, plural } from "../utils/dates";
 import { fmt } from "../utils/num";
 import type { DayFacts, DayPoints, PointsPart } from "./types";
 
@@ -66,7 +66,7 @@ export function dayPoints(f: DayFacts): DayPoints {
     label: "Тренировка",
     points: f.workouts >= 2 ? 25 : f.workouts === 1 ? 15 : 0,
     max: PART_MAX.workout,
-    detail: f.workouts === 0 ? "не было" : f.workouts === 1 ? formatMinutes(f.workout_min) : `${f.workouts} тренировки · ${formatMinutes(f.workout_min)}`,
+    detail: f.workouts === 0 ? "не было" : f.workouts === 1 ? formatMinutes(f.workout_min) : `${f.workouts} ${plural(f.workouts, ["тренировка", "тренировки", "тренировок"])} · ${formatMinutes(f.workout_min)}`,
   });
 
   let sleepPts = 0;

@@ -97,13 +97,13 @@ async function Overview() {
               <div className="mt-1 text-[11px] uppercase tracking-wide text-white/75">XP</div>
             </div>
           </div>
-          <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-white/20" role="img" aria-label={`До ${level.level + 1} уровня ${fmt(level.next - stats.xp)} XP`}>
+          <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-white/20" role="img" aria-label={`До ${level.level + 1}-го уровня ${fmt(level.next - stats.xp)} XP`}>
             <div className="animate-grow-x h-full rounded-full bg-white" style={{ width: `${Math.max(3, level.progress * 100)}%` }} />
           </div>
           <div className="mt-1.5 flex justify-between text-xs text-white/80">
-            <span>ур. {level.level}</span>
+            <span>уровень {level.level}</span>
             <span>
-              ещё {fmt(level.next - stats.xp)} XP до ур. {level.level + 1}
+              ещё {fmt(level.next - stats.xp)} XP до уровня {level.level + 1}
             </span>
           </div>
           <div className="mt-4 grid grid-cols-3 gap-2">
@@ -142,7 +142,7 @@ async function Overview() {
           <div className="min-w-0 flex-1">
             <div className="text-sm text-ink-2">Очки сегодня</div>
             <div className="mt-0.5 text-lg font-semibold leading-snug">
-              {done ? "Норма дня выполнена 🎉" : `Ещё ${todayPts.goal - todayPts.points} до нормы`}
+              {done ? "Норма дня выполнена 🎉" : `Ещё ${todayPts.goal - todayPts.points} ${pointsWord(todayPts.goal - todayPts.points)} до нормы`}
             </div>
             <p className="mt-1 text-xs text-ink-2">
               {todayPts.goal < DAY_NORM ? `По плану день отдыха: норма ${todayPts.goal} очков.` : `Норма дня ${DAY_NORM} очков, максимум 200.`} Шаги и сон добавляются после синхронизации часов.
@@ -156,7 +156,7 @@ async function Overview() {
               <Flame days={streak.current} active={streak.current > 0} />
               <span className="ml-1.5 text-sm font-normal text-ink-2">{daysWord(streak.current)} подряд</span>
             </span>
-            <span className="text-xs text-ink-2">лучшая {streak.best}</span>
+            <span className="text-xs text-ink-2">рекорд: {streak.best}</span>
           </div>
           <ol className="mt-2 grid grid-cols-7 gap-1" aria-label="Дни этой недели">
             {week.map((d, i) => {
@@ -184,7 +184,7 @@ async function Overview() {
             })}
           </ol>
           <p className="mt-2 text-xs text-ink-2">
-            {streak.todayDone ? "Сегодня засчитан. " : "Наберите норму, чтобы засчитать сегодня. "}
+            {streak.todayDone ? "Сегодняшний день засчитан. " : "Наберите норму, чтобы засчитать сегодня. "}
             {streak.freezeAvailable ? "❄️ На этой неделе есть заморозка: один пропуск серию не сломает." : "❄️ Заморозка этой недели уже использована."}
           </p>
         </div>
@@ -192,7 +192,7 @@ async function Overview() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         {/* Points breakdown */}
-        <Card title="Из чего сегодняшние очки">
+        <Card title="Из чего сложились очки сегодня">
           <ul className="space-y-2.5">
             {todayPts.parts.map((p) => (
               <li key={p.key}>
@@ -228,7 +228,7 @@ async function Overview() {
 
         <div className="space-y-4">
           {/* This week against the last one */}
-          <Card title="Вы против себя на прошлой неделе">
+          <Card title="Вы против себя прошлой недели">
             <div className="mb-3 flex items-baseline gap-3">
               <span className="tabular text-2xl font-semibold">{fmt(thisTotal)}</span>
               <span className="text-sm text-ink-2">{pointsWord(thisTotal)} за неделю</span>
@@ -280,7 +280,7 @@ async function Overview() {
               </ol>
             ) : (
               <p className="text-sm text-ink-2">
-                Создайте группу «Семья» или «Друзья» и отправьте ссылку. Сравниваются очки усилия: каждый идёт к своим целям, поэтому новичок может обойти атлета.
+                Создайте группу «Семья» или «Друзья» и отправьте ссылку. Сравниваются очки усилий: каждый идёт к своим целям, поэтому новичок может обойти атлета.
               </p>
             )}
           </Card>

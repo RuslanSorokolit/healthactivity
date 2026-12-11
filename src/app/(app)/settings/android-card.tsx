@@ -37,7 +37,7 @@ function Steps() {
     <ol className="mt-3 list-decimal space-y-2.5 pl-5">
       <li>
         <b>Health Connect.</b> На Android 14 и новее он уже встроен: Настройки → <Q>Безопасность и конфиденциальность</Q> → <Q>Конфиденциальность</Q> → <Q>Health Connect</Q> (или
-        наберите «Health Connect» в поиске настроек). На Android 13 и старше установите <Q>Health Connect</Q> из Google Play.
+        наберите «Health Connect» в поиске настроек). На Android 13 и более ранних установите <Q>Health Connect</Q> из Google Play.
       </li>
       <li>
         <b>Передача из приложения часов.</b> В приложении ваших часов найдите в настройках пункт <Q>Health Connect</Q> и включите передачу данных. Обычно он здесь:
@@ -104,7 +104,7 @@ export async function AndroidCard({ userId, timezone, conn, lastPush }: { userId
               {lastPush && lastPush.days != null && (
                 <>
                   {" "}
-                  · дней {lastPush.days}, ночей {lastPush.nights ?? 0}, тренировок {lastPush.workouts ?? 0}
+                  · дни: {lastPush.days}, ночи: {lastPush.nights ?? 0}, тренировки: {lastPush.workouts ?? 0}
                 </>
               )}
             </Notice>

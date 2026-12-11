@@ -211,7 +211,7 @@ function SessionStatus({ day }: { day: WeekDay }) {
       <div className="flex gap-2">
         <button type="button" disabled={pending} onClick={() => set("done")} className={clsx(buttonClass("primary"), "min-h-10 flex-1 text-sm")}>
           <Check aria-hidden className="size-4" />
-          Сделал(а)
+          Сделано
         </button>
         <button type="button" disabled={pending} onClick={() => set("skipped")} className={clsx(buttonClass("secondary"), "min-h-10 flex-1 text-sm")}>
           Пропускаю

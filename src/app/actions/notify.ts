@@ -29,7 +29,7 @@ export async function sendTestPush(): Promise<FormState> {
     url: "/settings#notify",
     tag: "test",
   });
-  if (res.sent > 0) return { ok: res.sent > 1 ? `Отправлено на ${res.sent} устройства.` : "Отправлено. Посмотрите на экран телефона." };
+  if (res.sent > 0) return { ok: res.sent > 1 ? `Отправлено на устройства: ${res.sent}.` : "Отправлено. Посмотрите на экран телефона." };
   if (res.failed > 0) return { error: "Не дошло. Выключите и снова включите уведомления на этом устройстве." };
   return { error: "Нет устройств с уведомлениями. Сначала нажмите «Включить уведомления»." };
 }

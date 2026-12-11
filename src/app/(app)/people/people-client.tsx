@@ -260,9 +260,9 @@ const TEMPLATES: Array<{ emoji: string; title: string; proof: ProofKind; days: n
   { emoji: "🧱", title: "Простоять в планке 3 минуты", proof: "video", days: 14 },
   { emoji: "🏃", title: "Пробежать 5 км без остановки", proof: "any", days: 14 },
   { emoji: "🧘", title: "Достать ладонями до пола, не сгибая колени", proof: "photo", days: 30 },
-  { emoji: "🥗", title: "Приготовить полезный ужин и показать", proof: "photo", days: 3 },
+  { emoji: "🥗", title: "Приготовить полезный ужин", proof: "photo", days: 3 },
   { emoji: "🌅", title: "Встретить рассвет на прогулке", proof: "photo", days: 7 },
-  { emoji: "🧊", title: "Принять холодный душ 1 минуту", proof: "video", days: 7 },
+  { emoji: "🧊", title: "Простоять минуту под холодным душем", proof: "video", days: 7 },
 ];
 
 const PROOFS: Array<{ value: ProofKind; label: string }> = [
@@ -550,7 +550,7 @@ export function ChallengeForm({
             <legend className="mb-2 text-sm font-semibold">Как определить победителя</legend>
             <div className="grid grid-cols-2 gap-2">
               <Chip active={mode === "most"} onClick={() => setMode("most")}>
-                🏆 {combo ? "Больше баллов" : "Кто больше"}
+                🏆 {combo ? "Больше баллов" : "Больше всех"}
               </Chip>
               <Chip active={mode === "target"} onClick={() => setMode("target")}>
                 🎯 {combo ? "Выполнить все цели" : "Дойти до цели"}
@@ -575,8 +575,8 @@ export function ChallengeForm({
                   </label>
                 ))}
                 <p className="text-xs text-ink-3">
-                  {combo ? "Победят все, кто выполнит каждую цель." : "Победят все, кто дойдёт до цели."} Серым показана подходящая цель на этот срок: если
-                  оставить поле пустым, будет она.
+                  {combo ? "Победят все, кто выполнит каждую цель." : "Победят все, кто дойдёт до цели."} Серым подсказана цель, подходящая для этого срока: если
+                  оставить поле пустым, возьмём её.
                 </p>
               </div>
             )}

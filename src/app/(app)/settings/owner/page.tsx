@@ -38,7 +38,7 @@ export default function OwnerPage() {
   );
 }
 
-const JOINED: Record<string, string> = { invite: "по приглашению", group: "по ссылке группы", open: "сам, с кодом из почты" };
+const JOINED: Record<string, string> = { invite: "по приглашению", group: "по ссылке группы", open: "самостоятельно, по коду из почты" };
 
 interface Person {
   id: string;
@@ -122,7 +122,7 @@ async function Owner() {
         </p>
         {spend.app.day >= appLimit * 0.8 && (
           <div className="mt-3">
-            <Notice tone="warn">За сутки потрачено больше 80% общего лимита. Когда он кончится, советы и разбор еды у всех остановятся до следующих суток.</Notice>
+            <Notice tone="warn">За сутки потрачено больше 80% общего лимита. Когда он закончится, советы и разбор еды у всех остановятся до следующих суток.</Notice>
           </div>
         )}
       </Card>

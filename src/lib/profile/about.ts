@@ -9,10 +9,10 @@ export const ACTIVITY_LEVELS = ["sedentary", "light", "moderate", "active", "ver
 export type ActivityLevel = (typeof ACTIVITY_LEVELS)[number];
 /** Everyday movement outside workouts (workouts are asked separately). */
 export const ACTIVITY_LABELS: Record<ActivityLevel, { title: string; hint: string }> = {
-  sedentary: { title: "Почти весь день сижу", hint: "Офис, машина, до 5 тыс. шагов" },
-  light: { title: "Немного хожу", hint: "5–7 тыс. шагов в день" },
-  moderate: { title: "Много хожу", hint: "7–10 тыс. шагов, часть дня на ногах" },
-  active: { title: "Весь день на ногах", hint: "Больше 10 тыс. шагов" },
+  sedentary: { title: "Почти весь день сижу", hint: "Офис, машина, до 5 000 шагов" },
+  light: { title: "Немного хожу", hint: "5 000–7 000 шагов в день" },
+  moderate: { title: "Много хожу", hint: "7 000–10 000 шагов, часть дня на ногах" },
+  active: { title: "Весь день на ногах", hint: "Больше 10 000 шагов" },
   very_active: { title: "Тяжёлая физическая работа", hint: "Стройка, склад, спорт как работа" },
 };
 

@@ -112,7 +112,7 @@ export function PlanForm({ defaults, today, hasPlan }: { defaults: PlanDefaults;
               <input className="field" name="target_weight_kg" inputMode="decimal" defaultValue={defaults.target_weight_kg ?? ""} placeholder="например, 80" />
             </label>
             <label className="block">
-              <Label>К какой дате (можно пусто)</Label>
+              <Label>К какой дате (необязательно)</Label>
               <input className="field" name="target_date" type="date" min={today} defaultValue={defaults.target_date ?? ""} />
             </label>
             <p className="col-span-2 text-xs text-ink-2">
@@ -202,14 +202,14 @@ export function PlanForm({ defaults, today, hasPlan }: { defaults: PlanDefaults;
           <Pills name="cooking" type="radio" defaults={[defaults.cooking ?? "mixed"]} options={COOKING.map((c) => ({ value: c, label: COOKING_LABELS[c] }))} />
         </div>
         <label className="block">
-          <Label>Что ещё учесть (можно пусто)</Label>
+          <Label>Что ещё учесть (необязательно)</Label>
           <textarea className="field min-h-20" name="food_notes" maxLength={500} defaultValue={defaults.food_notes ?? ""} placeholder="Например: не люблю рыбу, обедаю в кафе у офиса, вечером хочется сладкого…" />
         </label>
       </Section>
 
       {state.error && <Notice tone="error">{state.error}</Notice>}
       <SubmitButton className="w-full" pendingText="Отправляю Claude…">
-        {hasPlan ? "Пересоставить план" : "Составить план"}
+        {hasPlan ? "Составить план заново" : "Составить план"}
       </SubmitButton>
       <p className="pb-2 text-center text-xs text-ink-2">
         Claude составит план за 1–3 минуты.{hasPlan ? " Текущий план заменится новым, история выполнения сохранится." : ""}

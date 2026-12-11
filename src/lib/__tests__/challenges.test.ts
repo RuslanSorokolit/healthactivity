@@ -39,7 +39,7 @@ describe("challenge rules", () => {
     expect(defaultTarget("steps", 7)).toBe(70_000);
     expect(defaultTarget("workouts", 7)).toBe(4);
     expect(defaultTarget("sleep7", 7)).toBe(5);
-    expect(autoTitle("steps", "most", null, 7)).toBe("Кто больше шагов за неделю");
+    expect(autoTitle("steps", "most", null, 7)).toBe("Кто сделает больше шагов за неделю");
     expect(autoTitle("steps", "target", 70_000, 7).replace(/[\u00a0\u202f]/g, " ")).toBe("70 000 шагов за неделю");
   });
 

@@ -212,13 +212,13 @@ function NumbersGrid({ n }: { n: WeekNumbers }) {
     { label: "HRV", now: n.hrv.now != null ? `${n.hrv.now} мс` : "—", cur: n.hrv.now, prev: n.hrv.prev, better: "up" },
     { label: "Пульс покоя", now: n.resting_hr.now != null ? `${n.resting_hr.now}` : "—", cur: n.resting_hr.now, prev: n.resting_hr.prev, better: "down" },
   ];
-  if (n.alcohol) rows.push({ label: "Алкоголь, порций", now: String(n.alcohol.now).replace(".", ","), cur: n.alcohol.now, prev: n.alcohol.prev, better: "down" });
+  if (n.alcohol) rows.push({ label: "Алкоголь, порции", now: String(n.alcohol.now).replace(".", ","), cur: n.alcohol.now, prev: n.alcohol.prev, better: "down" });
   if (n.water?.now != null) rows.push({ label: "Вода в день", now: `${litres(n.water.now)} л`, cur: n.water.now, prev: n.water.prev, better: "up" });
   if (n.work?.productivity.now != null)
     rows.push({ label: "Продуктивность", now: `${fmt(n.work.productivity.now, 1)} из 5`, cur: n.work.productivity.now, prev: n.work.productivity.prev, better: "up" });
   if (n.work?.drive.now != null) rows.push({ label: "Драйв", now: `${fmt(n.work.drive.now, 1)} из 5`, cur: n.work.drive.now, prev: n.work.drive.prev, better: "up" });
   if (n.work && n.work.goals.set > 0)
-    rows.push({ label: "Главное дня сделано", now: `${n.work.goals.done} из ${n.work.goals.set}`, cur: n.work.goals.done, prev: null, better: "up" });
+    rows.push({ label: "Главное дело дня сделано", now: `${n.work.goals.done} из ${n.work.goals.set}`, cur: n.work.goals.done, prev: null, better: "up" });
   return (
     <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
       {rows

@@ -119,7 +119,7 @@ export const AWARDS: AwardDef[] = [
     category: "general",
     tiers: [5, 10, 20],
     mode: "max",
-    what: (n) => `Достичь ${n} уровня`,
+    what: (n) => `Достичь ${n}-го уровня`,
     value: (_f, i, d) => d.levelByDay[i],
   },
   {
@@ -139,7 +139,7 @@ export const AWARDS: AwardDef[] = [
     category: "steps",
     tiers: [5, 14, 30],
     mode: "max",
-    what: (n) => `Цель по шагам ${n} ${days(n)} подряд`,
+    what: (n) => `Цель по шагам выполнена ${n} ${days(n)} подряд`,
     value: (_f, i, d) => d.stepGoalRun[i],
   },
   {
@@ -189,7 +189,7 @@ export const AWARDS: AwardDef[] = [
     category: "workouts",
     tiers: [1, 4, 12],
     mode: "sum",
-    what: (n) => (n === 1 ? "Тренировки и в субботу, и в воскресенье" : `${n} ${plural(n, ["выходные", "выходных", "выходных"])} с тренировками в оба дня`),
+    what: (n) => (n === 1 ? "Тренировки и в субботу, и в воскресенье" : `Тренировки в оба выходных дня ${n} ${times(n)}`),
     value: (_f, i, d) => d.weekendBoth[i],
   },
   {
@@ -199,7 +199,7 @@ export const AWARDS: AwardDef[] = [
     category: "sleep",
     tiers: [3, 7, 21],
     mode: "max",
-    what: (n) => `${n} ${nights(n)} подряд по 7+ часов`,
+    what: (n) => `${n} ${nights(n)} подряд со сном 7+ часов`,
     value: (_f, i, d) => d.sleepRun[i],
   },
   {
@@ -209,7 +209,7 @@ export const AWARDS: AwardDef[] = [
     category: "sleep",
     tiers: [3, 7, 14],
     mode: "max",
-    what: (n) => `${n} ${nights(n)} подряд отбой до 23:00`,
+    what: (n) => `${n} ${nights(n)} подряд с отбоем до 23:00`,
     value: (_f, i, d) => d.earlyBedRun[i],
   },
   {
@@ -279,7 +279,7 @@ export const AWARDS: AwardDef[] = [
     category: "challenges",
     tiers: [3, 10, 30],
     mode: "sum",
-    what: (n) => `${n} ${plural(n, ["вызов", "вызова", "вызовов"])} до конца`,
+    what: (n) => `${n} ${plural(n, ["вызов", "вызова", "вызовов"])} пройдено до конца`,
     value: (_f, i, d) => d.chPlayed[i],
   },
   {
@@ -299,7 +299,7 @@ export const AWARDS: AwardDef[] = [
     category: "challenges",
     tiers: [1, 3, 10],
     mode: "sum",
-    what: (n) => `${n} ${plural(n, ["победа", "победы", "побед"])} команды`,
+    what: (n) => `${n} ${plural(n, ["командная победа", "командные победы", "командных побед"])}`,
     value: (_f, i, d) => d.chTeam[i],
   },
   {

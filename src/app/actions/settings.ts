@@ -67,7 +67,7 @@ export async function connectGarmin(_prev: FormState, formData: FormData): Promi
   try {
     await client.verify();
   } catch (err) {
-    if (err instanceof GarminAuthError) return { error: "Garmin не принял ключ. Проверьте, что скопировали его полностью, и что он не отозван." };
+    if (err instanceof GarminAuthError) return { error: "Garmin не принял ключ. Проверьте, что скопировали его полностью и что он не отозван." };
     if (err instanceof GarminApiError) return { error: "Сервер Garmin сейчас не ответил (сбой на стороне Garmin, ключ тут ни при чём). Попробуйте ещё раз через 10–15 минут." };
     return { error: String(err) };
   }

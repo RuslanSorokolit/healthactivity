@@ -4,7 +4,7 @@ import { fmt } from "@/lib/utils/num";
 /** Younger than the passport is good; a little older is amber; much older is orange. */
 export function ageTone(delta: number): { color: string; word: string } {
   if (delta <= -0.5) return { color: "var(--good)", word: "моложе" };
-  if (delta < 1) return { color: "var(--ink)", word: "как паспорт" };
+  if (delta < 1) return { color: "var(--ink)", word: "как по паспорту" };
   if (delta < 5) return { color: "var(--warning)", word: "старше" };
   return { color: "var(--serious)", word: "старше" };
 }

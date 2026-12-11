@@ -74,7 +74,7 @@ export function AlcoholLog({ logTo, yesterday, drinks }: { logTo: string; yester
                   {d.count > 1 && ` × ${d.count}`} · {d.volume_ml} мл, {fmt1(d.abv)}%
                   <span className="text-ink-3"> · {d.time}</span>
                 </span>
-                <span className="tabular shrink-0 text-xs text-ink-2">{fmt1(d.std_drinks)} п.</span>
+                <span className="tabular shrink-0 text-xs text-ink-2">{fmt1(d.std_drinks)} {portionsWord(d.std_drinks)}</span>
                 <button
                   type="button"
                   aria-label="Удалить"

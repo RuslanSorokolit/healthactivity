@@ -8,7 +8,7 @@ export const GOAL_LABELS: Record<PlanGoal, { title: string; emoji: string; hint:
   gain_muscle: { title: "Набрать мышцы", emoji: "💪", hint: "Силовые и профицит калорий" },
   endurance: { title: "Выносливость", emoji: "🏃", hint: "Бег, велосипед, плавание" },
   health: { title: "Здоровье и энергия", emoji: "❤️", hint: "Сон, сердце, бодрость" },
-  maintain: { title: "Держать форму", emoji: "⚖️", hint: "Без сброса и набора" },
+  maintain: { title: "Держать форму", emoji: "⚖️", hint: "Без похудения и набора веса" },
 };
 
 export const PLACES = ["home_none", "home_kit", "gym", "outdoor", "pool"] as const;
@@ -40,7 +40,7 @@ export const LEVELS = ["beginner", "some", "experienced"] as const;
 export type Level = (typeof LEVELS)[number];
 export const LEVEL_LABELS: Record<Level, string> = {
   beginner: "Новичок",
-  some: "Немного занимался",
+  some: "Есть немного опыта",
   experienced: "Опытный",
 };
 
@@ -66,7 +66,7 @@ export const CUISINE_LABELS: Record<Cuisine, string> = {
 export const COOKING = ["self", "out", "mixed"] as const;
 export type Cooking = (typeof COOKING)[number];
 export const COOKING_LABELS: Record<Cooking, string> = {
-  self: "Чаще готовлю сам",
+  self: "Чаще готовлю дома",
   out: "Чаще ем вне дома",
   mixed: "По-разному",
 };

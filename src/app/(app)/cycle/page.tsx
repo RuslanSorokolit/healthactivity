@@ -145,7 +145,7 @@ async function Cycle({ searchParams }: { searchParams: PageProps<"/cycle">["sear
                           <span>
                             {formatDayRu(p.start)} · {days(p.days)}
                           </span>
-                          <span className="tabular text-ink-2">{next ? `цикл ${daysBetween(p.start, next.start)} дн.` : "текущий"}</span>
+                          <span className="tabular text-ink-2">{next ? `цикл ${days(daysBetween(p.start, next.start))}` : "текущий"}</span>
                         </li>
                       );
                     })}
@@ -270,7 +270,7 @@ function StatusCard({ c, today }: { c: CycleToday | null; today: string }) {
         ) : (
           <>
             Следующие месячные примерно <b>{formatDayRu(c.next_start)}</b>
-            {c.days_to_next === 0 ? " (сегодня)" : `, через ${days(c.days_to_next)}`} ±{c.window} дн.
+            {c.days_to_next === 0 ? " (сегодня)" : `, через ${days(c.days_to_next)}`} ±{days(c.window)}
           </>
         )}
       </p>
@@ -392,7 +392,7 @@ async function PersonalCard({ state, today }: { state: CycleState; today: string
       ) : (
         <p className="text-sm text-ink-2">
           {p.periods.length < 2
-            ? "Когда будет отмечено хотя бы два цикла, здесь появится, как фазы влияют именно на вас: сон, пульс покоя, HRV, энергия и частые симптомы. Советы будут опираться на это."
+            ? "Когда будут отмечены хотя бы два цикла, здесь появится, как фазы влияют именно на вас: сон, пульс покоя, HRV, энергия и частые симптомы. Советы будут опираться на это."
             : rows.length
               ? "Заметных различий между фазами у вас пока нет: цикл почти не влияет на сон, пульс и энергию. Это хороший знак."
               : "Пока мало данных часов по фазам. Носите часы и отмечайте самочувствие: через цикл-два здесь появятся ваши личные закономерности."}

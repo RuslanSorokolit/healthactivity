@@ -95,7 +95,7 @@ async function Body() {
                 )}
                 <p className="text-sm text-ink-2">
                   {goal.rate_per_week != null && <>Нужный темп {signed(goal.rate_per_week)} кг в неделю. </>}
-                  {projected ? <>При текущем темпе цель будет примерно {formatDayRu(projected)}.</> : trend != null ? <>Текущий темп пока не ведёт к цели.</> : <>Прогноз появится после 4 записей за неделю или больше.</>}
+                  {projected ? <>При текущем темпе вы достигнете цели примерно {formatDayRu(projected)}.</> : trend != null ? <>Текущий темп пока не ведёт к цели.</> : <>Прогноз появится после 4 записей за неделю или больше.</>}
                 </p>
               </div>
             )}
@@ -135,7 +135,7 @@ async function Body() {
             <Stat label="Сейчас" value={kg(latest.weight_kg)} hint={formatDayRu(latest.date)} />
             <Stat label="За 7 дней" value={w7 != null ? `${signed(latest.weight_kg - w7)} кг` : "—"} />
             <Stat label="За 30 дней" value={w30 != null ? `${signed(latest.weight_kg - w30)} кг` : "—"} />
-            <Stat label="Темп за 4 недели" value={trend != null ? `${signed(trend)} кг/нед` : "—"} hint={bmi ? `ИМТ ${round(bmi, 1).toString().replace(".", ",")}` : undefined} />
+            <Stat label="Темп за 4 недели" value={trend != null ? `${signed(trend)} кг в неделю` : "—"} hint={bmi ? `ИМТ ${round(bmi, 1).toString().replace(".", ",")}` : undefined} />
           </div>
           {chart.filter((c) => c.value != null).length >= 2 ? (
             <>

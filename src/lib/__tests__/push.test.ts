@@ -30,8 +30,8 @@ describe("notification texts", () => {
 
   it("evening: bedtime from the plan, nothing without it", () => {
     const e = eveningMessage({ sleep: { bedtime: "22:30", advice: "Без экрана за час до сна." } });
-    expect(e?.body).toBe("Сегодня лечь в 22:30. Без экрана за час до сна.");
-    expect(eveningMessage({ sleep: { bedtime: "до 23:00" } })?.body).toBe("Сегодня лечь до 23:00.");
+    expect(e?.body).toBe("Сегодня лучше лечь в 22:30. Без экрана за час до сна.");
+    expect(eveningMessage({ sleep: { bedtime: "до 23:00" } })?.body).toBe("Сегодня лучше лечь до 23:00.");
     expect(eveningMessage({})).toBeNull();
     expect(eveningMessage(null)).toBeNull();
   });

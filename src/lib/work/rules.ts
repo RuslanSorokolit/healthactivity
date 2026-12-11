@@ -22,7 +22,7 @@ export function isGoalStatus(v: unknown): v is GoalStatus {
 export type ScaleKey = "energy" | "mood" | "drive" | "productivity";
 
 export const SCALE_INFO: Record<ScaleKey, { label: string; hint: string; low: string; high: string }> = {
-  energy: { label: "Энергия", hint: "сколько сил в теле", low: "нет сил", high: "полон сил" },
+  energy: { label: "Энергия", hint: "сколько сил в теле", low: "нет сил", high: "сил полно" },
   mood: { label: "Настроение", hint: "", low: "плохое", high: "отличное" },
   drive: { label: "Драйв", hint: "желание действовать", low: "ничего не хочется", high: "горы сверну" },
   productivity: { label: "Продуктивность", hint: "как прошёл день по делам", low: "почти ничего", high: "очень продуктивно" },

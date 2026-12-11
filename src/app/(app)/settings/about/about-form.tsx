@@ -227,7 +227,7 @@ export function AboutForm({
               <Label>Целевой вес, кг (можно пропустить)</Label>
               <input className="field max-w-40" name="target_weight_kg" inputMode="decimal" defaultValue={defaults.target_weight_kg ?? ""} placeholder={losing ? "например, 65" : "например, 75"} />
               <span className="mt-1.5 block text-xs text-ink-3">
-                {losing ? "Безопасный темп — около 0,5% веса в неделю, приложение быстрее не поведёт." : "Мышцы растут медленно: 0,25–0,5% веса в месяц."}
+                {losing ? "Безопасный темп — около 0,5% веса в неделю, быстрее приложение не предложит." : "Мышцы растут медленно: 0,25–0,5% веса в месяц."}
               </span>
             </label>
           )}

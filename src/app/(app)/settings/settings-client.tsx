@@ -30,7 +30,7 @@ export function GarminForm({ connected }: { connected: boolean }) {
         <input className="field font-mono" name="api_key" type="password" autoComplete="off" spellCheck={false} required placeholder="Вставьте ключ сюда" />
       </label>
       <label className="block">
-        <span className="mb-1 block text-sm text-ink-2">До какого числа действует ключ (необязательно, чтобы напомнить заранее)</span>
+        <span className="mb-1 block text-sm text-ink-2">До какого числа действует ключ (необязательно: напомним заранее)</span>
         <input className="field" name="expires_on" type="date" />
       </label>
       <Result state={state} />
@@ -176,7 +176,7 @@ export function InstallShortcutButton({ link, href }: { link: string; href: stri
         📲 Установить команду
       </a>
       {copied === true && <p className="text-xs text-good-ink">Ссылка скопирована. Вставьте её, когда iPhone попросит.</p>}
-      {copied === false && <p className="text-xs text-ink-2">Не удалось скопировать ссылку сами. Скопируйте её кнопкой «Копировать» выше.</p>}
+      {copied === false && <p className="text-xs text-ink-2">Не получилось скопировать ссылку автоматически. Скопируйте её кнопкой «Копировать» выше.</p>}
     </div>
   );
 }
@@ -258,7 +258,7 @@ export function ProfileForm({
       </label>
       <label className="block">
         <span className="mb-1 block text-sm text-ink-2">Целевой вес, кг</span>
-        <input className="field" name="target_weight_kg" inputMode="decimal" defaultValue={weight.target ?? ""} placeholder="можно пусто" />
+        <input className="field" name="target_weight_kg" inputMode="decimal" defaultValue={weight.target ?? ""} placeholder="можно не заполнять" />
       </label>
       <div className="sm:col-span-2">
         <span className="mb-1.5 block text-sm text-ink-2">Цели (до трёх)</span>
@@ -435,7 +435,7 @@ export function GameSettingsForm({
   return (
     <form action={action} className="space-y-4">
       <fieldset>
-        <legend className="mb-1.5 text-sm text-ink-2">{photoAvatar ? "Что показывать вместо фото, если хочется" : "Или выберите значок"}</legend>
+        <legend className="mb-1.5 text-sm text-ink-2">{photoAvatar ? "Значок вместо фото (по желанию)" : "Или выберите значок"}</legend>
         <div className="flex flex-wrap gap-1.5">
           {photoAvatar && (
             <label className="cursor-pointer" title="Моё фото">

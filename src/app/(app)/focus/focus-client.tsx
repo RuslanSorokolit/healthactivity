@@ -150,7 +150,7 @@ function RunningTimer({ running, onDone }: { running: Running; onDone: (text: st
       const res = await finishFocus(running.id, { rating, interruptions, endedAtMs: endedAt ?? startedMs + totalS * 1000 });
       if (res.error) return setError(res.error);
       const m = res.minutes ?? 0;
-      onDone(m >= MIN_FOCUS_MIN ? `Засчитано ${m} мин глубокой работы. Отличная работа!` : "Сессия короче 10 минут — не засчитана.");
+      onDone(m >= MIN_FOCUS_MIN ? `Засчитано ${m} мин глубокой работы. Отлично!` : "Сессия короче 10 минут — не засчитана.");
     });
 
   const progress = Math.min(1, 1 - leftS / totalS);
@@ -191,7 +191,7 @@ function RunningTimer({ running, onDone }: { running: Running; onDone: (text: st
     }
     return (
       <div>
-        <p className="font-medium">{timeUp && endedAt == null ? `Время вышло: ${running.plannedMin} мин фокуса 🎉` : `Остановлено на ${doneMin} мин`}</p>
+        <p className="font-medium">{timeUp && endedAt == null ? `Время вышло: ${running.plannedMin} мин фокуса 🎉` : `Остановлено через ${doneMin} мин`}</p>
         {running.label && <p className="text-sm text-ink-2">{running.label}</p>}
         <p className="mt-3 text-sm">Насколько удалось сосредоточиться?</p>
         <div className="mt-1.5 grid grid-cols-5 gap-1.5">
@@ -208,7 +208,7 @@ function RunningTimer({ running, onDone }: { running: Running; onDone: (text: st
           ))}
         </div>
         <div className="mt-1 flex justify-between text-[11px] text-ink-3">
-          <span>отвлекался</span>
+          <span>всё время отвлекались</span>
           <span>полностью в задаче</span>
         </div>
         <p className="mt-3 text-sm">Сколько раз отвлекались?</p>
@@ -368,7 +368,7 @@ export function ReactionCard({
               {tests.map((t) => (
                 <li key={t.id} className="flex items-center justify-between py-1.5">
                   <span className="tabular">
-                    {t.date.slice(8, 10)}.{t.date.slice(5, 7)} · {t.median_ms} мс{t.lapses ? ` · промахов ${t.lapses}` : ""}
+                    {t.date.slice(8, 10)}.{t.date.slice(5, 7)} · {t.median_ms} мс{t.lapses ? ` · медленных: ${t.lapses}` : ""}
                     <span className="ml-1 text-xs text-ink-3">{t.device === "touch" ? "📱" : "🖱️"}</span>
                   </span>
                   <DeleteTest id={t.id} />
@@ -418,7 +418,7 @@ function ResultView({ result, onAgain }: { result: SavedTest; onAgain: () => voi
         </p>
       )}
       <p className="mt-2 text-sm text-ink-2">
-        Нажатий {s.trials} · медленных (&gt;500 мс) {s.lapses} · фальстартов {s.false_starts}
+        Нажатий: {s.trials} · медленных (&gt;500 мс): {s.lapses} · фальстартов: {s.false_starts}
       </p>
       <button type="button" onClick={onAgain} className={clsx(buttonClass("secondary"), "mt-3 w-full")}>
         Готово

@@ -55,7 +55,7 @@ export function PeopleList({ people, myPoints }: { people: DirectoryPerson[]; my
 
 function PersonItem({ p, myPoints }: { p: DirectoryPerson; myPoints: number | null }) {
   const extras = [
-    p.steps != null ? `${fmt(p.steps)} шагов` : null,
+    p.steps != null ? `${fmt(p.steps)} ${plural(p.steps, ["шаг", "шага", "шагов"])}` : null,
     p.workouts != null && p.workouts > 0 ? `${p.workouts} ${plural(p.workouts, ["тренировка", "тренировки", "тренировок"])}` : null,
   ].filter(Boolean);
   const gap = myPoints != null ? p.points - myPoints : null;

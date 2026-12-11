@@ -58,7 +58,7 @@ export async function endPeriod(): Promise<FormState> {
   const { supabase, userId, today } = await requireUser();
   const days = await loadCycleDays(supabase, userId, addDays(today, -20), today);
   const rows = endPeriodRows(days, today);
-  if (!rows.length) return { error: "Не нашла начала месячных за последние две недели." };
+  if (!rows.length) return { error: "За последние две недели не отмечено начало месячных." };
   // Clear an older «last day» mark inside this period first.
   await supabase.from("cycle_days").update({ ended: false }).eq("user_id", userId).gte("date", addDays(today, -20)).eq("ended", true);
   const { error } = await supabase.from("cycle_days").upsert(rows.map((r) => cycleRowOf(userId, r)), { onConflict: "user_id,date" });

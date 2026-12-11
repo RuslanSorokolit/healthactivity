@@ -67,7 +67,7 @@ export function XiaomiCard({ data, timezone }: { data: Awaited<ReturnType<typeof
           {loading && <Notice tone="info">Загружаю взвешивания с весов…</Notice>}
           {conn!.status === "expired" && conn!.last_error === "wrong_account" && (
             <Notice tone="warn">
-              В подключённом аккаунте Xiaomi были взвешивания другого человека, поэтому я их убрал из вашего аккаунта. Войдите своим аккаунтом Xiaomi: нажмите кнопку ниже и
+              В подключённом аккаунте Xiaomi были взвешивания другого человека, поэтому они убраны из вашего аккаунта. Войдите своим аккаунтом Xiaomi: нажмите кнопку ниже и
               отсканируйте код в своём Xiaomi Home.
             </Notice>
           )}

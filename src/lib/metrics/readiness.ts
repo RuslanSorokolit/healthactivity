@@ -190,7 +190,7 @@ export function computeReadiness(
         unit: "×",
         baseline: 1,
         deltaPct: round((load.acwr - 1) * 100, 0),
-        note: `за 7 дней нагрузка в ${load.acwr} раза выше обычной: риск перетренированности (−${penalty})`,
+        note: `за 7 дней нагрузка в ${String(load.acwr).replace(".", ",")} раза выше обычной: риск перетренированности (−${penalty})`,
       });
     }
     score = round(clamp(score, 1, 100), 0);

@@ -80,7 +80,7 @@ export function AiDefaultsForm({
           <input className="field" name="app_daily_limit_usd" type="number" inputMode="decimal" min={1} max={500} step="1" defaultValue={appLimit ?? ""} placeholder={String(appLimitShown)} />
         </label>
       </div>
-      <p className="text-xs text-ink-2">Общий лимит — на всех вместе, включая вас. Когда он кончится, Claude у всех остановится до следующих суток.</p>
+      <p className="text-xs text-ink-2">Общий лимит — на всех вместе, включая вас. Когда он закончится, Claude у всех остановится до следующих суток.</p>
       <Result state={state} />
       <SubmitButton pendingText="Сохраняю…">Сохранить</SubmitButton>
     </form>

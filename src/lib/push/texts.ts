@@ -37,7 +37,7 @@ export function eveningMessage(content: { sleep?: { bedtime?: string; advice?: s
   return {
     kind: "evening",
     title: "Скоро пора спать 🌙",
-    body: clip(advice ? `Сегодня лечь ${time}. ${advice}` : `Сегодня лечь ${time}.`),
+    body: clip(advice ? `Сегодня лучше лечь ${time}. ${advice}` : `Сегодня лучше лечь ${time}.`),
     url: "/",
     tag: "evening",
   };
@@ -136,7 +136,7 @@ export function resultMessage(
   } else {
     body = otherWinners.length
       ? `🏆 ${otherWinners.length > 1 ? "Победители" : "Победитель"}: ${names(otherWinners)}. Реванш?`
-      : "Данных за эти дни не пришло.";
+      : "За эти дни данные с часов не пришли.";
   }
   if (me.xp) body = `${body} +${me.xp} XP`;
   return {

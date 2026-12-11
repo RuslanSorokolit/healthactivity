@@ -24,7 +24,7 @@ export interface MetricDef {
   perDay: number;
   /** Round targets to this step. */
   step: number;
-  /** "Кто больше шагов". */
+  /** "Кто сделает больше шагов". */
   most: string;
   /** For lists of several measures: "шаги", "тренировки". */
   short: string;
@@ -37,16 +37,16 @@ export const METRICS: Record<Metric, MetricDef> = {
     format: (n) => `${fmt(Math.round(n))} ${plural(Math.round(n), ["шаг", "шага", "шагов"])}`,
     perDay: 10_000,
     step: 5_000,
-    most: "Кто больше шагов",
+    most: "Кто сделает больше шагов",
     short: "шаги",
   },
   active_min: {
     label: "Активные минуты",
     emoji: "🔥",
-    format: (n) => `${fmt(Math.round(n))} акт. ${plural(Math.round(n), ["минута", "минуты", "минут"])}`,
+    format: (n) => `${fmt(Math.round(n))} ${plural(Math.round(n), ["активная минута", "активные минуты", "активных минут"])}`,
     perDay: 30,
     step: 30,
-    most: "Кто больше активных минут",
+    most: "Кто наберёт больше активных минут",
     short: "активные минуты",
   },
   workouts: {
@@ -55,7 +55,7 @@ export const METRICS: Record<Metric, MetricDef> = {
     format: (n) => `${n} ${plural(n, ["тренировка", "тренировки", "тренировок"])}`,
     perDay: 0.5,
     step: 1,
-    most: "Кто больше тренировок",
+    most: "Кто проведёт больше тренировок",
     short: "тренировки",
   },
   points: {
@@ -64,7 +64,7 @@ export const METRICS: Record<Metric, MetricDef> = {
     format: (n) => `${fmt(Math.round(n))} ${plural(Math.round(n), ["очко", "очка", "очков"])}`,
     perDay: 100,
     step: 50,
-    most: "Кто больше очков",
+    most: "Кто наберёт больше очков",
     short: "очки усилий",
   },
   norm_days: {
@@ -79,10 +79,10 @@ export const METRICS: Record<Metric, MetricDef> = {
   sleep7: {
     label: "Ночи от 7 часов сна",
     emoji: "🌙",
-    format: (n) => `${n} ${plural(n, ["ночь", "ночи", "ночей"])} от 7 ч`,
+    format: (n) => `${n} ${plural(n, ["ночь", "ночи", "ночей"])} со сном от 7 ч`,
     perDay: 1,
     step: 1,
-    most: "У кого больше ночей от 7 часов",
+    most: "У кого больше ночей со сном от 7 часов",
     short: "сон от 7 часов",
   },
 };

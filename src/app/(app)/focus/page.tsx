@@ -69,10 +69,10 @@ async function Focus() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Фокус" subtitle="Голова, энергия и продуктивность в течение дня" />
+      <PageHeader title="Фокус" subtitle="Ясность ума, энергия и продуктивность в течение дня" />
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Голова сегодня">
+        <Card title="Ясность ума сегодня">
           <div className="flex items-start gap-3">
             <span aria-hidden className="text-2xl leading-none">
               {day.level ? LEVEL_EMOJI[day.level] : "⚪"}
@@ -102,7 +102,7 @@ async function Focus() {
           )}
         </Card>
 
-        <Card title="Ваш день для головы">
+        <Card title="Режим дня для ясной головы">
           <DayTimeline day={day} />
           <div className="mt-3 flex flex-wrap gap-2 text-sm">
             <span className="rounded-full bg-surface-2 px-3 py-1">☀️ Свет до {day.lightBy}</span>
@@ -170,7 +170,7 @@ async function Focus() {
           <HabitToggles initial={brain.habitsToday} cutoff={day.caffeineCutoff} />
         </Card>
 
-        <Card title="Что влияет на вашу голову">
+        <Card title="Что влияет на ясность ума">
           {(insightsRes.data ?? []).length > 0 ? (
             <ul className="space-y-3">
               {(insightsRes.data ?? []).map((i) => (
@@ -201,7 +201,7 @@ async function Focus() {
           )}
         </Card>
       </div>
-      <p className="text-center text-xs text-ink-3">Оценка «головы» — ориентир по вашим данным, а не медицинский показатель.</p>
+      <p className="text-center text-xs text-ink-3">Оценка ясности ума — ориентир по вашим данным, а не медицинский показатель.</p>
     </div>
   );
 }

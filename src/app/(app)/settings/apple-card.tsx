@@ -225,9 +225,9 @@ function AutoRunSteps({ t, start }: { t: Labels; start: number }) {
           В этом блоке поставьте 9:00 и <Q>{t.daily}</Q>. Нажмите стрелку <Q>›</Q> в блоке и выключите <Q>{t.confirmRun}</Q>
           <En>Confirm Before Run</En>.
         </li>
-        <li>Повторите два прошлых шага для 21:00 (у одной команды может быть несколько времён) и нажмите <Q>&lt;</Q> вверху слева.</li>
+        <li>Повторите два прошлых шага для 21:00 (одна команда может запускаться несколько раз в день) и нажмите <Q>&lt;</Q> вверху слева.</li>
       </ol>
-      <p className="mt-3 text-sm font-medium">Б. iOS 26 и старше (есть вкладка внизу)</p>
+      <p className="mt-3 text-sm font-medium">Б. iOS 26 и более ранние (есть вкладка внизу)</p>
       <ol start={start} className="mt-1 list-decimal space-y-2.5 pl-5">
         <li>
           Внизу нажмите <Q>{t.automation}</Q> → <Q>+</Q> (или <Q>{t.newAutomation}</Q>) → <Q>{t.timeOfDay}</Q>. Поставьте 9:00 и <Q>{t.daily}</Q>, выберите <Q>{t.runNow}</Q>{" "}
@@ -317,7 +317,7 @@ function ReadyShortcutSteps({ t, link }: { t: Labels; link: string }) {
       <p className="mt-4 font-medium">Часть 3. Чтобы данные отправлялись сами</p>
       <AutoRunSteps t={t} start={PART2 + 4} />
       <p className="mt-3 text-xs text-ink-2">
-        Когда iPhone заблокирован, «Здоровье» закрыто для команд, и такой запуск пропускается. Ничего страшного: данные придут при следующем. Чтобы отправить их прямо сейчас,
+        Когда iPhone заблокирован, «Здоровье» закрыто для команд, и такой запуск пропускается. Ничего страшного: данные придут при следующем запуске. Чтобы отправить их прямо сейчас,
         нажмите «Обновить» на экране «Сегодня». Тренировки в бесплатном способе отдельно не передаются, но минуты упражнений засчитываются как активность.
       </p>
       <p className="mt-2 text-xs text-ink-2">Ссылка личная: каждый вставляет свою, из своих настроек. Саму команду можно ставить кому угодно, в ней нет ничего личного.</p>
@@ -406,7 +406,7 @@ function ShortcutSteps({ t }: { t: Labels }) {
       <AutoRunSteps t={t} start={10} />
       <p className="mt-3 text-xs text-ink-2">
         Названия кнопок на вашем iPhone могут чуть отличаться: тогда ориентируйтесь на английское название в скобках и на значки. Когда iPhone заблокирован, «Здоровье» закрыто для
-        команд, и такой запуск пропускается. Ничего страшного: данные придут при следующем. Чтобы отправить их прямо сейчас, нажмите «Обновить» на экране «Сегодня». Тренировки в
+        команд, и такой запуск пропускается. Ничего страшного: данные придут при следующем запуске. Чтобы отправить их прямо сейчас, нажмите «Обновить» на экране «Сегодня». Тренировки в
         бесплатном способе отдельно не передаются, но минуты упражнений засчитываются как активность.
       </p>
       <p className="mt-2 text-xs text-ink-2">
@@ -430,7 +430,7 @@ function HaeSteps() {
         Внизу нажмите <Q>Export</Q>, сверху выберите <Q>Automated</Q>, затем <Q>New Automation</Q>.
       </li>
       <li>
-        Название: например, «Health данные». Тип: <Q>REST API</Q>. Формат: <Q>JSON</Q>. Нажмите кнопку продолжения.
+        Название: например, «Health Activities». Тип: <Q>REST API</Q>. Формат: <Q>JSON</Q>. Нажмите кнопку продолжения.
       </li>
       <li>
         В поле <Q>URL</Q> вставьте вашу ссылку (кнопка «Копировать» выше). Заголовки (<Q>HTTP Headers</Q>) не нужны.
@@ -484,10 +484,10 @@ export async function AppleCard({ userId, timezone, conn, lastPush }: { userId: 
               упражнений, расстояние, пульс в покое, вариабельность пульса, вес и сон.
             </li>
             <li className="rounded-xl bg-surface-2 p-3">
-              <b>Платно: Health Auto Export</b>, около $6.99 в год. Настройка минут десять, передаёт ещё и тренировки, отправляет данные чаще и надёжнее.
+              <b>Платно: Health Auto Export</b>, около $6.99 в год. Настройка займёт минут десять, передаёт ещё и тренировки, отправляет данные чаще и надёжнее.
             </li>
           </ul>
-          <p className="text-ink-2">Для обоих способов сначала получите личную ссылку. Потом откроются шаги.</p>
+          <p className="text-ink-2">Для обоих способов сначала получите личную ссылку. Потом откроется инструкция.</p>
           <AppleConnectButton />
         </div>
       ) : (
@@ -499,13 +499,13 @@ export async function AppleCard({ userId, timezone, conn, lastPush }: { userId: 
               {lastPush && (lastPush.days != null || lastPush.workouts != null) && (
                 <>
                   {" "}
-                  · дней {lastPush.days ?? 0}, ночей {lastPush.nights ?? 0}
-                  {!viaShortcut && <>, тренировок {lastPush.workouts ?? 0}</>}
+                  · дни: {lastPush.days ?? 0}, ночи: {lastPush.nights ?? 0}
+                  {!viaShortcut && <>, тренировки: {lastPush.workouts ?? 0}</>}
                 </>
               )}
             </Notice>
           ) : (
-            <Notice tone="info">Ссылка готова, данных пока не было. Выберите способ ниже и выполните шаги.</Notice>
+            <Notice tone="info">Ссылка готова, данных пока не было. Выберите способ ниже и следуйте инструкции.</Notice>
           )}
           {conn?.last_error && <Notice tone="error">{conn.last_error}</Notice>}
           {problems.map((p) => (
@@ -527,7 +527,7 @@ export async function AppleCard({ userId, timezone, conn, lastPush }: { userId: 
           )}
 
           <details open={!gotData} className="group rounded-xl bg-surface-2 p-3">
-            <summary className="cursor-pointer list-none font-medium text-accent-ink">Бесплатно: готовая команда для «Быстрых команд» (шаги)</summary>
+            <summary className="cursor-pointer list-none font-medium text-accent-ink">Бесплатно: готовая команда для «Быстрых команд» (инструкция)</summary>
             <LangTabs
               tabs={[
                 { label: "iPhone на русском", content: <ReadyShortcutSteps t={LABELS.ru} link={link} /> },

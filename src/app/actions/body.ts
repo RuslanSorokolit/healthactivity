@@ -88,7 +88,7 @@ export async function setWeightGoal(_prev: FormState, formData: FormData): Promi
   // Safe pace: no faster than 1% of body weight per week.
   if (rate != null && start != null && Math.abs(rate) > start * 0.01) {
     return {
-      error: `Такой темп (${Math.abs(rate)} кг в неделю) слишком быстрый. Безопасно до ${Math.round(start * 0.01 * 10) / 10} кг в неделю: отодвиньте дату.`,
+      error: `Такой темп (${String(Math.round(Math.abs(rate) * 100) / 100).replace(".", ",")} кг в неделю) слишком быстрый. Безопасно до ${String(Math.round(start * 0.01 * 10) / 10).replace(".", ",")} кг в неделю: отодвиньте дату.`,
     };
   }
 
