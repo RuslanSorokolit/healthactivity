@@ -148,6 +148,8 @@ export function mapDailySummary(row: unknown): DailyMetricRow | null {
   const extras = compact({
     body_battery_at_wake: gauge(pick(row, "bodyBatteryAtWakeTime", "bodyBattery.atWakeValue", "bodyBattery.wakeValue")),
     body_battery_latest: gauge(pick(row, "bodyBatteryMostRecentValue", "bodyBattery.mostRecentValue", "bodyBattery.latestValue")),
+    // Up to when the watch has uploaded this day (the watch syncs through the Garmin Connect phone app).
+    data_until: toIsoInstant(pick(row, "wellnessChronology.endTimestampGmt", "wellnessEndTimeGmt")),
     stress_high_min:
       minutesFromMillis(pick(row, "stress.highStressDurationInMillis")) ??
       minutesFromSeconds(pick(row, "highStressDuration", "stress.highDuration")),

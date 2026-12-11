@@ -55,6 +55,9 @@ export interface DayRecord {
   body_battery_charged: number | null;
   body_battery_drained: number | null;
   body_battery_wake: number | null;
+  /** Latest Body Battery the tracker has uploaded for the day, and up to when it has uploaded. */
+  body_battery_now: number | null;
+  data_until: string | null;
   spo2_avg: number | null;
   respiration_avg: number | null;
   /** VO2max measured by the watch that day (ml/kg/min), and which tracker it came from. */
@@ -87,7 +90,7 @@ function toNum(v: unknown): number | null {
 }
 
 function emptyDay(date: string): DayRecord {
-  const d = { date, sleep: null, hrv_status: null, body_battery_wake: null, vo2max: null, vo2max_source: null, fitness_age_garmin: null } as Record<string, unknown>;
+  const d = { date, sleep: null, hrv_status: null, body_battery_wake: null, body_battery_now: null, data_until: null, vo2max: null, vo2max_source: null, fitness_age_garmin: null } as Record<string, unknown>;
   for (const f of DAY_FIELDS) if (!(f in d)) d[f] = null;
   return d as unknown as DayRecord;
 }
@@ -113,6 +116,8 @@ export function mergeDays(dailyRows: Row[], sleepRows: Row[]): DayRecord[] {
     }
     const extras = (r.extras ?? {}) as Row;
     if (d.body_battery_wake == null) d.body_battery_wake = toNum(extras.body_battery_at_wake) ?? null;
+    if (d.body_battery_now == null) d.body_battery_now = toNum(extras.body_battery_latest);
+    if (d.data_until == null && typeof extras.data_until === "string") d.data_until = extras.data_until;
     const vo2 = toNum(extras.vo2max);
     if (d.vo2max == null && vo2 != null && vo2 >= 10 && vo2 <= 95) {
       d.vo2max = vo2;
