@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { PageHeader, PageSkeleton } from "@/components/ui";
 import { addDays } from "@/lib/utils/dates";
 import { healthOf, isActivityLevel, isDevice, isTrainingFreq, profileGoals } from "@/lib/profile/about";
-import { COMMON_TZ } from "@/lib/profile/timezones";
+import { timezoneOptions } from "@/lib/profile/timezones";
 import { AboutForm, type AboutDefaults } from "./about-form";
 
 export const metadata: Metadata = { title: "Анкета" };
@@ -66,7 +66,7 @@ async function About({ searchParams }: { searchParams: PageProps<"/settings/abou
         welcome={welcome}
         // A new account still has the default zone: suggest the one the phone is in.
         detectTimezone={!p.onboarded_at}
-        timezones={COMMON_TZ}
+        timezones={timezoneOptions([p.timezone])}
         today={today}
         minPeriodStart={addDays(today, -120)}
       />
