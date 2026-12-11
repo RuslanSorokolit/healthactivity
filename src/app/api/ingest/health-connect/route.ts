@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { INGEST_KEY_RE, hashIngestKey } from "@/lib/sources/apple/key";
 import { ingestHealthConnect } from "@/lib/sources/health-connect/ingest";
-import { afterNewData, getProfile } from "@/lib/sync/run";
+import { afterNewData, earlierPushInFlight, getProfile } from "@/lib/sync/run";
 import { ingestLinkPage } from "@/lib/sources/ingest-page";
 import { localDate } from "@/lib/utils/dates";
 
@@ -88,11 +88,15 @@ export async function POST(request: Request) {
   if (result.from && result.to) {
     const [lo, hi] = [result.from, result.to];
     after(async () => {
+      const base = { ...counts, range: [lo, hi], ...info };
       try {
-        const stats = await afterNewData(db, profile, lo, hi, "push");
-        if (run.data?.id) await db.from("sync_runs").update({ stats: { ...counts, range: [lo, hi], ...info, ...stats } }).eq("id", run.data.id);
+        // A second upload seconds after the first (a double tap, a retry) must not write the advice twice.
+        const busy = await earlierPushInFlight(db, userId, "health_connect", run.data?.id);
+        const stats = await afterNewData(db, profile, lo, hi, busy ? null : "push");
+        if (run.data?.id) await db.from("sync_runs").update({ stats: { ...base, ...stats, ...(busy ? { advice: "left_to_earlier_upload" } : {}), processed: true } }).eq("id", run.data.id);
       } catch (err) {
         console.error(`[health-connect] ${userId} post-processing failed:`, err);
+        if (run.data?.id) await db.from("sync_runs").update({ stats: { ...base, processed: true, post_error: String(err).slice(0, 300) } }).eq("id", run.data.id);
       }
     });
   }

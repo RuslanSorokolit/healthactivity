@@ -14,6 +14,7 @@ import {
   yearsWord,
   YEARS,
   deltaText,
+  shownAge,
   factorNote,
   factorValue,
   leverText,
@@ -211,9 +212,9 @@ async function BodyAge() {
             </div>
             <div className="mt-2 flex items-end gap-3">
               <span className="tabular text-[72px] font-bold leading-[0.9] tracking-tighter lg:text-[88px]" style={{ color: tone.color }}>
-                {fmt(r.bodyAge)}
+                {fmt(shownAge(r.bodyAge, r.delta))}
               </span>
-              <span className="pb-2 text-lg font-semibold text-ink-2">{YEARS(r.bodyAge)}</span>
+              <span className="pb-2 text-lg font-semibold text-ink-2">{YEARS(shownAge(r.bodyAge, r.delta))}</span>
             </div>
             <p className="mt-2 text-[17px] font-semibold leading-snug">
               {deltaText(r.delta)}
@@ -225,7 +226,7 @@ async function BodyAge() {
                 <>
                   {" "}· за 4 недели{" "}
                   <b className={state.change28 < 0 ? "text-good-ink" : "text-warning"}>
-                    {state.change28 < 0 ? "моложе" : "старше"} на {fmt(Math.abs(state.change28), 1)} г.
+                    {state.change28 < 0 ? "моложе" : "старше"} на {fmt(Math.abs(state.change28), 1)} {yearsWord(state.change28)}
                   </b>
                 </>
               )}

@@ -99,7 +99,7 @@ async function Insights() {
             <Card title="Ваши цели">
               <ul className="space-y-3 text-sm">
                 <li>
-                  <p className="font-semibold">👣 Шаги: {fmt(targets.steps?.value ?? null)} в день</p>
+                  <p className="font-semibold">👣 Шаги: {targets.steps?.value != null ? `${fmt(targets.steps.value)} в день` : "цель появится после первой недели с часами"}</p>
                   <p className="mt-0.5 text-ink-2">{targets.steps?.note ?? targets.steps?.reason ?? "Каждый понедельник цель подстраивается под то, сколько вы реально проходите."}</p>
                 </li>
                 {targets.kcal && (

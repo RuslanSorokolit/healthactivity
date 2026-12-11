@@ -3,7 +3,9 @@
 // falls back to the offline page. Only build assets and icons are cached.
 // It also shows push notifications (challenges, morning advice, bedtime) and opens the
 // right page when one is tapped.
-const VERSION = "v3";
+const VERSION = "v4";
+/** Build files pile up with every release; keep only the newest ones (iPhone may wipe a site that stores too much). */
+const MAX_STATIC_ENTRIES = 250;
 const STATIC_CACHE = `static-${VERSION}`;
 const OFFLINE_URL = "/offline";
 
@@ -44,7 +46,7 @@ self.addEventListener("fetch", (event) => {
           fetch(request).then((res) => {
             if (res.ok) {
               const copy = res.clone();
-              caches.open(STATIC_CACHE).then((cache) => cache.put(request, copy));
+              caches.open(STATIC_CACHE).then((cache) => cache.put(request, copy).then(() => trimCache(cache)));
             }
             return res;
           }),
@@ -52,6 +54,18 @@ self.addEventListener("fetch", (event) => {
     );
   }
 });
+
+// Oldest first: Cache API keeps insertion order, so the files of past releases go first.
+// The offline page and icons stay.
+function trimCache(cache) {
+  return cache
+    .keys()
+    .then((keys) => {
+      const build = keys.filter((k) => new URL(k.url).pathname.startsWith("/_next/static/"));
+      return Promise.all(build.slice(0, Math.max(0, build.length - MAX_STATIC_ENTRIES)).map((k) => cache.delete(k)));
+    })
+    .catch(() => {});
+}
 
 self.addEventListener("push", (event) => {
   let data = {};

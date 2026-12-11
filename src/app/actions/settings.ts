@@ -12,7 +12,7 @@ import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { GarminApiError, GarminAuthError, GarminClient } from "@/lib/sources/garmin/client";
 import { runUserSync } from "@/lib/sync/run";
 import { hashIngestKey, newIngestKey } from "@/lib/sources/apple/key";
-import { AI_MODELS, AI_TASKS, isAiModel, type AiSettings, type AiTask } from "@/lib/ai/models";
+import { AI_MODELS, AI_TASKS, isAiModel, maxBudget, type AiSettings, type AiTask } from "@/lib/ai/models";
 import { isIsoDate, isValidTimeZone, localDate } from "@/lib/utils/dates";
 import { saveWeightAndTarget } from "@/lib/profile/save";
 import { AVATAR_CHOICES } from "@/lib/game/labels";
@@ -154,14 +154,17 @@ export async function disconnectAndroid(_prev: FormState, _formData: FormData): 
 }
 
 export async function updateAiSettings(_prev: FormState, formData: FormData): Promise<FormState> {
-  const { supabase, userId } = await requireUser();
+  const { supabase, userId, profile } = await requireUser();
   const models: Partial<Record<AiTask, keyof typeof AI_MODELS>> = {};
   for (const task of Object.keys(AI_TASKS) as AiTask[]) {
     const v = formData.get(`model_${task}`);
     if (isAiModel(v)) models[task] = v;
   }
   const budget = Number(formData.get("daily_budget_usd"));
-  if (!Number.isFinite(budget) || budget < 0.1 || budget > 50) return { error: "Лимит: от $0.10 до $50 в день." };
+  const max = maxBudget(profile.is_admin);
+  if (!Number.isFinite(budget) || budget < 0.1 || budget > max) {
+    return { error: `Лимит: от $0.10 до $${max} в день.${profile.is_admin ? "" : " Больше может разрешить только администратор."}` };
+  }
   const settings: AiSettings = { models, daily_budget_usd: Math.round(budget * 100) / 100 };
   const { error } = await supabase.from("profiles").update({ ai_settings: settings }).eq("id", userId);
   if (error) return { error: error.message };

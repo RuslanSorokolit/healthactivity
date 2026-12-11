@@ -142,7 +142,8 @@ export function paceHint(ml: number, target: number, hour: number): string | nul
   const behind = expected - ml;
   if (behind < 400 || ml >= target) return null;
   const glasses = Math.min(3, Math.max(1, Math.round(behind / 250 / 2)));
-  return `К этому часу обычно выпито около ${litres(expected)} л. Выпейте ${glasses === 1 ? "стакан" : `${glasses} стакана`} воды сейчас, а не всё вечером.`;
+  // A rough pace, so a round number: «около 1,1 л», not «1,07 л».
+  return `К этому часу обычно выпито около ${litres(Math.round(expected / 100) * 100)} л. Выпейте ${glasses === 1 ? "стакан" : `${glasses} стакана`} воды сейчас, а не всё вечером.`;
 }
 
 /** 1250 → "1,25"; 1200 → "1,2"; 2000 → "2". */

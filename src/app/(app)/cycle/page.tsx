@@ -400,11 +400,14 @@ async function PersonalCard({ state, today }: { state: CycleState; today: string
       )}
       {rows.length > 0 && (
         <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[420px] text-sm tabular">
+          {/* Phones: small type and a short header, so the table fits without scrolling (it scrolls only with the extra column). */}
+          <table className={clsx("w-full text-xs tabular sm:text-sm", withWork && "min-w-[380px]")}>
             <thead>
               <tr className="text-left text-xs text-ink-3">
                 <th className="pb-1.5 font-medium">Фаза</th>
-                <th className="pb-1.5 font-medium">Пульс покоя</th>
+                <th className="pb-1.5 font-medium">
+                  Пульс<span className="hidden sm:inline"> покоя</span>
+                </th>
                 <th className="pb-1.5 font-medium">HRV</th>
                 <th className="pb-1.5 font-medium">Сон</th>
                 <th className="pb-1.5 font-medium">Энергия</th>
