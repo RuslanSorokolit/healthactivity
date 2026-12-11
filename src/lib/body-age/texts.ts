@@ -149,7 +149,7 @@ export function leverText(l: Lever, vo2Measured: boolean): string {
 export const MISSING_TEXT: Record<Missing, string> = {
   birth_year: "год рождения",
   sex: "пол",
-  rhr: "пульс покоя (наденьте часы хотя бы на 3 ночи)",
+  rhr: "пульс покоя (наденьте часы хотя бы на 2 ночи)",
   body: "рост и вес",
 };
 
