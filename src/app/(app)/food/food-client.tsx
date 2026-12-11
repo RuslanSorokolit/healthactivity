@@ -59,7 +59,7 @@ export function MealCapture({ date, compact = false }: { date: string; compact?:
   };
 
   return (
-    <div className="space-y-3">
+    <div className="@container space-y-3">
       <input ref={fileRef} id={`meal-photo-${compact ? "c" : "f"}`} type="file" accept="image/*" className="sr-only" onChange={(e) => onPhoto(e.target.files?.[0])} disabled={busy} />
       <div className={clsx("grid gap-2", compact ? "grid-cols-[1fr_auto]" : "grid-cols-1 sm:grid-cols-[1fr_auto]")}>
         <label
@@ -72,7 +72,8 @@ export function MealCapture({ date, compact = false }: { date: string; compact?:
         </label>
         <button type="button" onClick={() => setText((v) => !v)} aria-expanded={text} className={clsx(buttonClass("secondary"), compact ? "min-h-12 px-3.5" : "min-h-14")}>
           <PencilLine aria-hidden className="size-4" />
-          <span className={compact ? "sr-only sm:not-sr-only" : undefined}>Словами</span>
+          {/* Icon only where the card is narrow (phones, the side column of a small laptop). */}
+          <span className={compact ? "sr-only @[22rem]:not-sr-only" : undefined}>Словами</span>
         </button>
       </div>
       {text && (

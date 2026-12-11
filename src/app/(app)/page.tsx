@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { Wine, Activity, BatteryMedium, BedDouble, Brain, ChevronRight, Dumbbell, Footprints, Heart, Moon, RefreshCw, Salad, Settings, Sparkles, Target, Timer, TriangleAlert, Zap } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { loadDays, type SleepRecord } from "@/lib/data/days";
@@ -10,7 +10,7 @@ import type { Recommendation } from "@/lib/ai/recommendation";
 import type { ReadinessComponent } from "@/lib/metrics/readiness";
 import { addDays, formatDayRu, formatMinutes, formatTimeIn, localHour, nowMs, plural, weekStart, weekdayIndex } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/num";
-import { Card, IconChip, Notice, PageHeader, PageSkeleton, Split, Stat } from "@/components/ui";
+import { BalancedColumns, Card, IconChip, Notice, PageHeader, PageSkeleton, Stat } from "@/components/ui";
 import { buttonClass } from "@/components/button-class";
 import { Spinner } from "@/components/submit-button";
 import { SHORTCUT_RUN_URL } from "@/lib/sources/apple/shortcut";
@@ -23,7 +23,9 @@ import { levelFor } from "@/lib/game/levels";
 import { GameBootstrap } from "./game/game-client";
 import { AutoRefresh, RecommendButton, SyncButton, TaskList } from "./today-client";
 import { DayCheckin } from "./focus/work-client";
-import { isCheckedIn, type CheckinRow } from "@/lib/work/rules";
+import { EVENING_HOUR, eveningBlock, isCheckedIn, type CheckinRow } from "@/lib/work/rules";
+import { balanceColumns, type ColumnCard } from "@/lib/layout/balance";
+import { ADVICE_EMPTY, PLAN_LINK, PROGRESS_STRIP, SEX_CARD, WEEKLY_LINK, adviceHeight, bodyAgeHeight, checkinHeight, cycleHeight, foodHeight, hangoverHeight, nightHeight, tasksHeight } from "@/lib/layout/today-heights";
 import { MealCapture } from "./food/food-client";
 import { WaterQuick } from "./food/water-client";
 import { loadWaterView } from "@/lib/water/server";
@@ -73,7 +75,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
     supabase.from("meals").select("id, title, kcal, protein_g, status, updated_at, eaten_at").eq("user_id", userId).eq("local_date", today).order("eaten_at"),
     supabase
       .from("checkins")
-      .select("date, energy, mood, focus, drive, productivity, note, goal, goal_status")
+      .select("date, energy, mood, focus, drive, productivity, note, goal, goal_status, updated_at")
       .eq("user_id", userId)
       .in("date", [addDays(today, -1), today, addDays(today, 1)]),
     supabase.from("player_stats").select("xp, level, streak_current, streak_today").eq("user_id", userId).maybeSingle(),
@@ -131,6 +133,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
   const y = days.find((d) => d.date === addDays(today, -1));
   const components = ((score?.components as { list?: ReadinessComponent[] } | null)?.list ?? []) as ReadinessComponent[];
   const nowTs = nowMs();
+  const hour = localHour(profile.timezone);
   const mealsToday = (mealsRes.data ?? []).map((m) => ({ ...m, status: effectiveStatus(m.status, m.updated_at, nowTs) }));
   const meals = mealsToday.filter((m) => m.status === "ready");
   const eaten = { kcal: meals.reduce((s, m) => s + Number(m.kcal), 0) + (water?.day.kcal ?? 0), protein: meals.reduce((s, m) => s + Number(m.protein_g), 0) };
@@ -193,6 +196,337 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
         : undefined;
   const tasksDone = content ? content.tasks.length > 0 && content.tasks.every((task) => (rec?.task_state as Record<string, boolean> | null)?.[task.id]) : false;
   const dateLine = formatDayRu(today, { weekday: true });
+
+  // Cards below the hero, in phone order. On laptops each goes to the column that keeps both columns
+  // about level (see lib/layout/balance.ts); the heights are rough estimates for that choice only.
+  const weeklyNode = weekly?.headline ? (
+    <Link href="/insights" className="block rounded-3xl transition active:scale-[0.99]">
+      <section className="flex items-center gap-3.5 rounded-3xl border border-accent/25 bg-accent-wash p-4 sm:p-5">
+        <IconChip color="var(--accent)" size="lg">
+          <Sparkles />
+        </IconChip>
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-bold uppercase tracking-[0.08em] text-accent-ink">Итоги недели</p>
+          <p className="mt-0.5 text-[15px] font-bold leading-snug">{weekly.headline}</p>
+        </div>
+        <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
+      </section>
+    </Link>
+  ) : null;
+  const hangoverNode = hangoverTips.length > 0 ? (
+    <Card
+      title="После вчерашнего вечера"
+      eyebrow={
+        <span className="text-m-train">
+          <Wine aria-hidden className="inline size-3.5" /> Восстановление
+        </span>
+      }
+      action={
+        <span className="tabular shrink-0 text-sm text-ink-2">
+          {portions(lastNight.std)} {portionsWord(lastNight.std)} · {fmt(lastNight.kcal)} ккал
+        </span>
+      }
+    >
+      <ul className="space-y-1.5 text-sm">
+        {hangoverTips.slice(0, 5).map((t) => (
+          <li key={t} className="flex gap-2">
+            <span aria-hidden className="text-m-train">•</span>
+            <span>{t}</span>
+          </li>
+        ))}
+      </ul>
+      {rec?.created_at && lastNight.at > rec.created_at && (
+        <p className="mt-2 text-xs text-ink-3">Совет ниже составлен до этой записи. Нажмите в нём «Пересоставить», чтобы он учёл вчерашний вечер.</p>
+      )}
+    </Card>
+  ) : null;
+  const adviceNode = content ? (
+    <section className="card rounded-3xl p-4 sm:p-5 lg:p-6">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.08em] text-accent-ink">
+          <Sparkles aria-hidden className="size-4" />
+          Совет на сегодня
+        </div>
+        {aiReady && <RecommendButton label="Пересоставить" variant="ghost" />}
+      </div>
+      <h2 className="mt-1.5 text-[21px] font-bold leading-snug tracking-tight lg:text-2xl">{content.headline}</h2>
+      <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{content.summary}</p>
+
+      {content.warnings.length > 0 && (
+        <div className="mt-3 space-y-2">
+          {content.warnings.map((w, i) => (
+            <Notice key={i} tone="warn">
+              {w}
+            </Notice>
+          ))}
+        </div>
+      )}
+
+      <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:gap-3">
+        <Section icon={<Dumbbell />} color="var(--m-train)" label="Тренировка" footer={feedback("training")}>
+          {planSession && planSession.kind !== "rest" && (
+            <p className={`mb-1 text-xs font-semibold ${content.plan_note ? "text-ink-2" : "text-accent-ink"}`}>
+              {content.plan_note ? `↻ Изменено: по плану было «${planSession.title}»` : `${KIND_LABELS[planSession.kind].emoji} По вашему плану`}
+            </p>
+          )}
+          <p className="text-[17px] font-bold leading-snug tracking-tight">{content.training.title}</p>
+          <p className="mt-0.5 text-sm text-ink-2">
+            {content.training.duration_min > 0 && <>{content.training.duration_min} мин · </>}
+            {content.training.intensity}
+            {content.training.hr_low && content.training.hr_high && (
+              <>
+                {" "}
+                · пульс {content.training.hr_low}–{content.training.hr_high}
+              </>
+            )}
+          </p>
+          <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-ink/90">{content.training.details}</p>
+          {content.plan_note && <p className="mt-1.5 text-sm text-ink-2">Почему: {content.plan_note}</p>}
+        </Section>
+        <Section icon={<Salad />} color="var(--m-food)" label="Питание" footer={feedback("nutrition")}>
+          <p className="text-[17px] font-bold leading-snug tracking-tight">
+            {fmt(content.nutrition.kcal_target)} ккал · белок {content.nutrition.protein_g} г
+          </p>
+          <p className="mt-0.5 text-sm text-ink-2">
+            Съедено {fmt(eaten.kcal)} ккал, белок {fmt(eaten.protein)} г ·{" "}
+            <Link href="/food" className="font-semibold text-accent-ink">
+              дневник
+            </Link>
+          </p>
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
+            <div className="h-full rounded-full bg-m-food" style={{ width: `${Math.min(100, content.nutrition.kcal_target ? (eaten.kcal / content.nutrition.kcal_target) * 100 : 0)}%` }} />
+          </div>
+          <p className="mt-2 text-sm leading-relaxed text-ink/90">{content.nutrition.advice}</p>
+        </Section>
+        <Section icon={<BedDouble />} color="var(--m-sleep)" label="Сон" footer={feedback("sleep")}>
+          <p className="text-[17px] font-bold leading-snug tracking-tight">Отбой в {content.sleep.bedtime}</p>
+          <p className="mt-1 text-sm leading-relaxed text-ink/90">{content.sleep.advice}</p>
+        </Section>
+        <Section icon={<Brain />} color="var(--m-focus)" label="Фокус" footer={feedback("focus")}>
+          <p className="text-[17px] font-bold leading-snug tracking-tight">Лучшее окно {content.focus.best_window}</p>
+          <p className="mt-1 text-sm leading-relaxed text-ink/90">{content.focus.advice}</p>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            <Link href="/focus#timer" className="inline-flex h-8 items-center gap-1.5 rounded-full bg-surface-3 px-3 text-[13px] font-semibold">
+              <Timer aria-hidden className="size-3.5" />
+              {focusRes.data ? "Идёт фокус" : "Таймер"}
+            </Link>
+            <Link href="/focus?test=1" className="inline-flex h-8 items-center gap-1.5 rounded-full bg-surface-3 px-3 text-[13px] font-semibold">
+              <Zap aria-hidden className="size-3.5" />
+              Тест реакции
+            </Link>
+            <Link href="/focus" className="inline-flex h-8 items-center px-1.5 text-[13px] font-semibold text-accent-ink">
+              Голова сегодня →
+            </Link>
+          </div>
+        </Section>
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+        <p className="text-xs text-ink-3">
+          {rec?.model && isAiModel(rec.model) ? AI_MODELS[rec.model].label : rec?.model} · {formatTimeIn(profile.timezone, rec!.created_at)} · не медицинская консультация ·{" "}
+          <Link href="/insights" className="font-semibold text-accent-ink">
+            как советы учатся
+          </Link>
+        </p>
+        <AdviceFeedback date={today} section="overall" initial={fb.get("overall") ?? null} label="Совет полезен?" />
+      </div>
+    </section>
+  ) : (
+    <Card title="Совет на сегодня" eyebrow={<Sparkles aria-hidden className="size-4" />}>
+      {!aiReady ? (
+        <Notice tone="warn">Claude пока не подключён: нужен ANTHROPIC_API_KEY в настройках Vercel.</Notice>
+      ) : !connected || !t ? (
+        <p className="text-sm text-ink-2">Совет появится, когда придут данные с часов. Обычно он готов к 7:00 по вашему времени.</p>
+      ) : (
+        <div className="space-y-3">
+          <p className="text-sm text-ink-2">
+            {t.sleep ? "Данные за ночь есть, можно составить план на день." : "Сна за эту ночь ещё нет: синхронизируйте часы, или составьте план по тому, что есть."}
+          </p>
+          <RecommendButton label="Составить совет на сегодня" />
+        </div>
+      )}
+    </Card>
+  );
+  const planNode = !hasPlan && connected ? (
+    <Link href="/plan" className="block rounded-3xl transition active:scale-[0.99]">
+      <section className="flex items-center gap-3.5 rounded-3xl border border-accent/25 bg-[linear-gradient(120deg,color-mix(in_srgb,var(--accent)_14%,transparent),color-mix(in_srgb,var(--m-hrv)_8%,transparent))] p-4 sm:p-5">
+        <IconChip color="var(--accent)" size="lg">
+          <Target />
+        </IconChip>
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] font-bold">Составить план под вашу цель</p>
+          <p className="text-sm text-ink-2">Тренировки на 4 недели, калории и меню. Подстраивается каждую неделю.</p>
+        </div>
+        <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
+      </section>
+    </Link>
+  ) : null;
+  const tasksNode = content && content.tasks.length > 0 ? (
+    <Card title="Задачи на сегодня" action={<PointsChip value={PART_MAX.tasks} prefix="до" done={tasksDone} />}>
+      <TaskList date={today} tasks={content.tasks} state={(rec?.task_state as Record<string, boolean>) ?? {}} />
+    </Card>
+  ) : null;
+  const cycleNode = cycleCard ? (
+    <Card
+      title={cycleCard.today ? `${PHASES[cycleCard.today.phase].emoji} День ${cycleCard.today.day} · ${PHASES[cycleCard.today.phase].label.toLowerCase()}` : "Цикл"}
+      action={
+        <Link href="/cycle" className="shrink-0 pt-0.5 text-sm font-semibold text-accent-ink">
+          Календарь →
+        </Link>
+      }
+    >
+      {cycleCard.today ? (
+        <>
+          <p className="text-sm text-ink-2">{PHASES[cycleCard.today.phase].short}</p>
+          {!cycleCard.today.in_period && (
+            <p className="mt-1.5 text-sm">
+              {cycleCard.today.days_to_next < 0
+                ? `Задержка ${-cycleCard.today.days_to_next} ${plural(-cycleCard.today.days_to_next, ["день", "дня", "дней"])}`
+                : cycleCard.today.days_to_next === 0
+                  ? "Месячные ожидаются примерно сегодня"
+                  : `Месячные примерно через ${cycleCard.today.days_to_next} ${plural(cycleCard.today.days_to_next, ["день", "дня", "дней"])}`}
+            </p>
+          )}
+        </>
+      ) : (
+        <p className="text-sm text-ink-2">Отметьте, когда начнутся месячные: с этого дня советы будут учитывать фазу цикла.</p>
+      )}
+      <div className="mt-3">
+        <PeriodButtons inPeriod={Boolean(cycleCard.today?.in_period)} compact />
+      </div>
+      <p className="mb-1.5 mt-3 text-xs font-semibold text-ink-2">Как вы сегодня?</p>
+      <SymptomChips date={today} selected={cycleToday?.symptoms ?? []} only={["cramps", "headache", "fatigue", "bloating", "mood", "high_energy"]} />
+    </Card>
+  ) : null;
+  const sexNode = askSex ? (
+    <Card title="Укажите ваш пол">
+      <p className="text-sm text-ink-2">От этого зависят пульсовые зоны, калории и советы. Для женщин приложение учитывает цикл (это видно только вам).</p>
+      <div className="mt-3">
+        <SexButtons />
+      </div>
+    </Card>
+  ) : null;
+  const foodNode = (
+    <Card
+      title="Еда и вода сегодня"
+      action={
+        <Link href="/food" className="pt-0.5 text-sm font-semibold text-accent-ink">
+          Дневник →
+        </Link>
+      }
+    >
+      <p className="tabular mb-3 text-sm text-ink-2">
+        <span className="text-[17px] font-bold text-ink">{fmt(eaten.kcal)}</span>
+        {content?.nutrition.kcal_target ? <> из {fmt(content.nutrition.kcal_target)} ккал</> : " ккал"} · белок {fmt(eaten.protein)}
+        {content?.nutrition.protein_g ? <> из {content.nutrition.protein_g}</> : null} г
+      </p>
+      {mealsToday.length > 0 && (
+        <ul className="mb-3 space-y-1.5 text-sm">
+          {mealsToday.map((m) => (
+            <li key={m.id} className="flex items-center justify-between gap-2">
+              <span className="min-w-0 truncate">{m.title ?? (m.status === "analyzing" ? "Новый приём пищи" : "Без названия")}</span>
+              <span className="tabular flex shrink-0 items-center gap-1.5 text-ink-2">
+                {m.status === "analyzing" ? (
+                  <>
+                    <Spinner /> считаю
+                  </>
+                ) : m.status === "ready" ? (
+                  `${fmt(m.kcal)} ккал`
+                ) : (
+                  <Link href="/food" className="text-warning">
+                    проверить
+                  </Link>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <MealCapture date={today} compact />
+      {water && (
+        <div className="mt-4 border-t border-line pt-4">
+          <WaterQuick ml={water.day.ml} target={water.target.ml} hint={paceHint(water.day.ml, water.target.ml, localHour(profile.timezone))} />
+        </div>
+      )}
+    </Card>
+  );
+  const nightNode = t ? (
+    <Card
+      title="Ночь и день"
+      action={t.sleep?.bedtime_local && t.sleep.wake_local ? <span className="tabular pt-0.5 text-[13px] font-medium text-ink-2">{t.sleep.bedtime_local} – {t.sleep.wake_local}</span> : undefined}
+    >
+      {t.sleep && <SleepSummary sleep={t.sleep} />}
+      <div className="mt-4 grid grid-cols-3 gap-2">
+        <Stat label="Шаги" value={fmt(t.steps)} hint={stepGoal ? `цель ${fmt(stepGoal)}` : undefined} color="var(--m-steps)" />
+        <Stat label="Стресс" value={y?.stress_avg ?? "—"} hint={y?.stress_avg != null ? `${stressLabel(y.stress_avg)} вчера` : "вчера"} color="var(--m-stress)" />
+        <Stat label="Калории" value={fmt(y?.active_kcal)} hint="активные вчера" color="var(--m-train)" />
+      </div>
+    </Card>
+  ) : null;
+  const checkinNode = (
+    <Card title="Самочувствие и дела" action={<PointsChip value={PART_MAX.checkin} done={isCheckedIn(checkinToday)} />}>
+      {weekGoalRes.data && (
+        <Link href="/focus#energy" className="mb-3 flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 text-sm">
+          <span aria-hidden>{weekGoalRes.data.status === "done" ? "✅" : "🗓"}</span>
+          <span className="min-w-0 flex-1">
+            <span className="text-ink-2">Цель недели: </span>
+            <span className="font-semibold">{weekGoalRes.data.text}</span>
+          </span>
+        </Link>
+      )}
+      <DayCheckin
+        today={checkinToday}
+        yesterday={checkins.find((c) => c.date === addDays(today, -1)) ?? null}
+        tomorrowGoal={checkins.find((c) => c.date === addDays(today, 1))?.goal ?? null}
+        hour={hour}
+      />
+      <p className="mt-3 text-xs text-ink-3">
+        Совет дня учитывает отметки и главное дело, если они есть до его составления: главное удобно задать с вечера.{" "}
+        <Link href="/focus#energy" className="font-semibold text-accent-ink">
+          {weekGoalRes.data ? "Что влияет на продуктивность →" : "Цель недели и что влияет на продуктивность →"}
+        </Link>
+      </p>
+    </Card>
+  );
+  const bodyAgeNode = bodyAge || connected ? <BodyAgeCard cache={bodyAge} /> : null;
+  const progressNode = <ProgressStrip stats={statsRes.data} today={pointsRes.data} me={{ id: userId, name: profile.display_name, avatar: profile.avatar ?? null }} />;
+
+  // Laptop columns: the advice stays in the wide one, tasks and the cycle in the side one, the rest go
+  // where both columns come out about level. Phones stack everything in the order below.
+  const yesterdayRow = (checkins.find((c) => c.date === addDays(today, -1)) ?? null) as (CheckinRow & { updated_at?: string }) | null;
+  let checkinBlock = eveningBlock(hour, yesterdayRow);
+  // The card keeps yesterday's question on screen after it is answered (until the page is opened again): count it till then.
+  if (checkinBlock.kind === "later" && yesterdayRow?.productivity != null && yesterdayRow.updated_at && nowTs - Date.parse(yesterdayRow.updated_at) < 15 * 60_000) {
+    checkinBlock = { kind: "yesterday", goal: yesterdayRow.goal ?? null };
+  }
+  const morningFolded = hour >= EVENING_HOUR && checkinToday?.energy != null && checkinToday.mood != null && checkinToday.drive != null;
+  const sleepStages = Boolean(t?.sleep && STAGES.some((s) => (t.sleep?.[s.key] ?? 0) > 0));
+  const cards: Array<ColumnCard & { node: ReactNode }> = [];
+  const add = (node: ReactNode, card: ColumnCard) => {
+    if (node) cards.push({ ...card, node });
+  };
+  add(weeklyNode, { key: "weekly", height: WEEKLY_LINK, pin: "main" });
+  add(hangoverNode, { key: "hangover", height: hangoverHeight(hangoverTips.slice(0, 5), Boolean(rec?.created_at && lastNight.at > rec.created_at)), pin: "main" });
+  add(adviceNode, { key: "advice", height: content ? adviceHeight(content, { planLine: Boolean(planSession && planSession.kind !== "rest") }) : ADVICE_EMPTY, pin: "main" });
+  add(planNode, { key: "plan", height: PLAN_LINK, pin: "main" });
+  add(tasksNode, { key: "tasks", height: tasksHeight(content?.tasks.map((task) => task.title) ?? []), pin: "side" });
+  add(cycleNode, { key: "cycle", height: cycleHeight(Boolean(cycleCard?.today)), pin: "side" });
+  add(sexNode, { key: "sex", height: SEX_CARD, pin: "side" });
+  const foodH = foodHeight(Boolean(water));
+  add(foodNode, { key: "food", height: foodH, mainHeight: foodH - 16, prefer: "side" });
+  const nightH = nightHeight(t?.sleep ? { stages: sleepStages } : null);
+  add(nightNode, { key: "night", height: nightH, mainHeight: nightH - 20, prefer: "main" });
+  const checkinH = checkinHeight({
+    weekGoal: Boolean(weekGoalRes.data),
+    folded: morningFolded,
+    block: checkinBlock.kind,
+    goalQuestion: checkinBlock.kind === "today" ? Boolean(checkinToday?.goal) : checkinBlock.kind === "yesterday" && Boolean(checkinBlock.goal),
+  });
+  add(checkinNode, { key: "checkin", height: checkinH, mainHeight: checkinH - 16, prefer: "side" });
+  const bodyAgeH = bodyAgeHeight({ cache: Boolean(bodyAge), lever: Boolean(bodyAge?.levers[0]) });
+  add(bodyAgeNode, { key: "body-age", height: bodyAgeH, mainHeight: bodyAgeH - 20, prefer: "main" });
+  add(progressNode, { key: "progress", height: PROGRESS_STRIP, prefer: "side" });
+  const columnOf = balanceColumns(cards);
 
   return (
     <div className="space-y-4 lg:space-y-5">
@@ -308,310 +642,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
 
       <ReadinessHero score={score?.readiness ?? null} components={components} dayType={content ? DAY_TYPE[content.day_type] : null} note={heroNote} vitals={vitals} />
 
-      <Split
-        aside={
-          <>
-            {content && content.tasks.length > 0 && (
-              <Card title="Задачи на сегодня" action={<PointsChip value={PART_MAX.tasks} prefix="до" done={tasksDone} />}>
-                <TaskList date={today} tasks={content.tasks} state={(rec?.task_state as Record<string, boolean>) ?? {}} />
-              </Card>
-            )}
-
-            {cycleCard && (
-              <Card
-                title={cycleCard.today ? `${PHASES[cycleCard.today.phase].emoji} День ${cycleCard.today.day} · ${PHASES[cycleCard.today.phase].label.toLowerCase()}` : "Цикл"}
-                action={
-                  <Link href="/cycle" className="shrink-0 pt-0.5 text-sm font-semibold text-accent-ink">
-                    Календарь →
-                  </Link>
-                }
-              >
-                {cycleCard.today ? (
-                  <>
-                    <p className="text-sm text-ink-2">{PHASES[cycleCard.today.phase].short}</p>
-                    {!cycleCard.today.in_period && (
-                      <p className="mt-1.5 text-sm">
-                        {cycleCard.today.days_to_next < 0
-                          ? `Задержка ${-cycleCard.today.days_to_next} ${plural(-cycleCard.today.days_to_next, ["день", "дня", "дней"])}`
-                          : cycleCard.today.days_to_next === 0
-                            ? "Месячные ожидаются примерно сегодня"
-                            : `Месячные примерно через ${cycleCard.today.days_to_next} ${plural(cycleCard.today.days_to_next, ["день", "дня", "дней"])}`}
-                      </p>
-                    )}
-                  </>
-                ) : (
-                  <p className="text-sm text-ink-2">Отметьте, когда начнутся месячные: с этого дня советы будут учитывать фазу цикла.</p>
-                )}
-                <div className="mt-3">
-                  <PeriodButtons inPeriod={Boolean(cycleCard.today?.in_period)} compact />
-                </div>
-                <p className="mb-1.5 mt-3 text-xs font-semibold text-ink-2">Как вы сегодня?</p>
-                <SymptomChips date={today} selected={cycleToday?.symptoms ?? []} only={["cramps", "headache", "fatigue", "bloating", "mood", "high_energy"]} />
-              </Card>
-            )}
-            {askSex && (
-              <Card title="Укажите ваш пол">
-                <p className="text-sm text-ink-2">От этого зависят пульсовые зоны, калории и советы. Для женщин приложение учитывает цикл (это видно только вам).</p>
-                <div className="mt-3">
-                  <SexButtons />
-                </div>
-              </Card>
-            )}
-
-            <Card
-              title="Еда и вода сегодня"
-              action={
-                <Link href="/food" className="pt-0.5 text-sm font-semibold text-accent-ink">
-                  Дневник →
-                </Link>
-              }
-            >
-              <p className="tabular mb-3 text-sm text-ink-2">
-                <span className="text-[17px] font-bold text-ink">{fmt(eaten.kcal)}</span>
-                {content?.nutrition.kcal_target ? <> из {fmt(content.nutrition.kcal_target)} ккал</> : " ккал"} · белок {fmt(eaten.protein)}
-                {content?.nutrition.protein_g ? <> из {content.nutrition.protein_g}</> : null} г
-              </p>
-              {mealsToday.length > 0 && (
-                <ul className="mb-3 space-y-1.5 text-sm">
-                  {mealsToday.map((m) => (
-                    <li key={m.id} className="flex items-center justify-between gap-2">
-                      <span className="min-w-0 truncate">{m.title ?? (m.status === "analyzing" ? "Новый приём пищи" : "Без названия")}</span>
-                      <span className="tabular flex shrink-0 items-center gap-1.5 text-ink-2">
-                        {m.status === "analyzing" ? (
-                          <>
-                            <Spinner /> считаю
-                          </>
-                        ) : m.status === "ready" ? (
-                          `${fmt(m.kcal)} ккал`
-                        ) : (
-                          <Link href="/food" className="text-warning">
-                            проверить
-                          </Link>
-                        )}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <MealCapture date={today} compact />
-              {water && (
-                <div className="mt-4 border-t border-line pt-4">
-                  <WaterQuick ml={water.day.ml} target={water.target.ml} hint={paceHint(water.day.ml, water.target.ml, localHour(profile.timezone))} />
-                </div>
-              )}
-            </Card>
-
-            {t && (
-              <Card
-                title="Ночь и день"
-                action={t.sleep?.bedtime_local && t.sleep.wake_local ? <span className="tabular pt-0.5 text-[13px] font-medium text-ink-2">{t.sleep.bedtime_local} – {t.sleep.wake_local}</span> : undefined}
-              >
-                {t.sleep && <SleepSummary sleep={t.sleep} />}
-                <div className="mt-4 grid grid-cols-3 gap-2">
-                  <Stat label="Шаги" value={fmt(t.steps)} hint={stepGoal ? `цель ${fmt(stepGoal)}` : undefined} color="var(--m-steps)" />
-                  <Stat label="Стресс" value={y?.stress_avg ?? "—"} hint={y?.stress_avg != null ? `${stressLabel(y.stress_avg)} вчера` : "вчера"} color="var(--m-stress)" />
-                  <Stat label="Калории" value={fmt(y?.active_kcal)} hint="активные вчера" color="var(--m-train)" />
-                </div>
-              </Card>
-            )}
-
-            <Card title="Самочувствие и дела" action={<PointsChip value={PART_MAX.checkin} done={isCheckedIn(checkinToday)} />}>
-              {weekGoalRes.data && (
-                <Link href="/focus#energy" className="mb-3 flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 text-sm">
-                  <span aria-hidden>{weekGoalRes.data.status === "done" ? "✅" : "🗓"}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="text-ink-2">Цель недели: </span>
-                    <span className="font-semibold">{weekGoalRes.data.text}</span>
-                  </span>
-                </Link>
-              )}
-              <DayCheckin
-                today={checkinToday}
-                yesterday={checkins.find((c) => c.date === addDays(today, -1)) ?? null}
-                tomorrowGoal={checkins.find((c) => c.date === addDays(today, 1))?.goal ?? null}
-                hour={localHour(profile.timezone)}
-              />
-              <p className="mt-3 text-xs text-ink-3">
-                Совет дня учитывает отметки и главное дело, если они есть до его составления: главное удобно задать с вечера.{" "}
-                <Link href="/focus#energy" className="font-semibold text-accent-ink">
-                  {weekGoalRes.data ? "Что влияет на продуктивность →" : "Цель недели и что влияет на продуктивность →"}
-                </Link>
-              </p>
-            </Card>
-
-            {(bodyAge || connected) && <BodyAgeCard cache={bodyAge} />}
-
-            <ProgressStrip stats={statsRes.data} today={pointsRes.data} me={{ id: userId, name: profile.display_name, avatar: profile.avatar ?? null }} />
-          </>
-        }
-      >
-        {weekly?.headline && (
-          <Link href="/insights" className="block rounded-3xl transition active:scale-[0.99]">
-            <section className="flex items-center gap-3.5 rounded-3xl border border-accent/25 bg-accent-wash p-4 sm:p-5">
-              <IconChip color="var(--accent)" size="lg">
-                <Sparkles />
-              </IconChip>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-bold uppercase tracking-[0.08em] text-accent-ink">Итоги недели</p>
-                <p className="mt-0.5 text-[15px] font-bold leading-snug">{weekly.headline}</p>
-              </div>
-              <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
-            </section>
-          </Link>
-        )}
-
-        {hangoverTips.length > 0 && (
-          <Card
-            title="После вчерашнего вечера"
-            eyebrow={
-              <span className="text-m-train">
-                <Wine aria-hidden className="inline size-3.5" /> Восстановление
-              </span>
-            }
-            action={
-              <span className="tabular shrink-0 text-sm text-ink-2">
-                {portions(lastNight.std)} {portionsWord(lastNight.std)} · {fmt(lastNight.kcal)} ккал
-              </span>
-            }
-          >
-            <ul className="space-y-1.5 text-sm">
-              {hangoverTips.slice(0, 5).map((t) => (
-                <li key={t} className="flex gap-2">
-                  <span aria-hidden className="text-m-train">•</span>
-                  <span>{t}</span>
-                </li>
-              ))}
-            </ul>
-            {rec?.created_at && lastNight.at > rec.created_at && (
-              <p className="mt-2 text-xs text-ink-3">Совет ниже составлен до этой записи. Нажмите в нём «Пересоставить», чтобы он учёл вчерашний вечер.</p>
-            )}
-          </Card>
-        )}
-
-        {/* Recommendation */}
-        {content ? (
-          <section className="card rounded-3xl p-4 sm:p-5 lg:p-6">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.08em] text-accent-ink">
-                <Sparkles aria-hidden className="size-4" />
-                Совет на сегодня
-              </div>
-              {aiReady && <RecommendButton label="Пересоставить" variant="ghost" />}
-            </div>
-            <h2 className="mt-1.5 text-[21px] font-bold leading-snug tracking-tight lg:text-2xl">{content.headline}</h2>
-            <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{content.summary}</p>
-
-            {content.warnings.length > 0 && (
-              <div className="mt-3 space-y-2">
-                {content.warnings.map((w, i) => (
-                  <Notice key={i} tone="warn">
-                    {w}
-                  </Notice>
-                ))}
-              </div>
-            )}
-
-            <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:gap-3">
-              <Section icon={<Dumbbell />} color="var(--m-train)" label="Тренировка" footer={feedback("training")}>
-                {planSession && planSession.kind !== "rest" && (
-                  <p className={`mb-1 text-xs font-semibold ${content.plan_note ? "text-ink-2" : "text-accent-ink"}`}>
-                    {content.plan_note ? `↻ Изменено: по плану было «${planSession.title}»` : `${KIND_LABELS[planSession.kind].emoji} По вашему плану`}
-                  </p>
-                )}
-                <p className="text-[17px] font-bold leading-snug tracking-tight">{content.training.title}</p>
-                <p className="mt-0.5 text-sm text-ink-2">
-                  {content.training.duration_min > 0 && <>{content.training.duration_min} мин · </>}
-                  {content.training.intensity}
-                  {content.training.hr_low && content.training.hr_high && (
-                    <>
-                      {" "}
-                      · пульс {content.training.hr_low}–{content.training.hr_high}
-                    </>
-                  )}
-                </p>
-                <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-ink/90">{content.training.details}</p>
-                {content.plan_note && <p className="mt-1.5 text-sm text-ink-2">Почему: {content.plan_note}</p>}
-              </Section>
-              <Section icon={<Salad />} color="var(--m-food)" label="Питание" footer={feedback("nutrition")}>
-                <p className="text-[17px] font-bold leading-snug tracking-tight">
-                  {fmt(content.nutrition.kcal_target)} ккал · белок {content.nutrition.protein_g} г
-                </p>
-                <p className="mt-0.5 text-sm text-ink-2">
-                  Съедено {fmt(eaten.kcal)} ккал, белок {fmt(eaten.protein)} г ·{" "}
-                  <Link href="/food" className="font-semibold text-accent-ink">
-                    дневник
-                  </Link>
-                </p>
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
-                  <div className="h-full rounded-full bg-m-food" style={{ width: `${Math.min(100, content.nutrition.kcal_target ? (eaten.kcal / content.nutrition.kcal_target) * 100 : 0)}%` }} />
-                </div>
-                <p className="mt-2 text-sm leading-relaxed text-ink/90">{content.nutrition.advice}</p>
-              </Section>
-              <Section icon={<BedDouble />} color="var(--m-sleep)" label="Сон" footer={feedback("sleep")}>
-                <p className="text-[17px] font-bold leading-snug tracking-tight">Отбой в {content.sleep.bedtime}</p>
-                <p className="mt-1 text-sm leading-relaxed text-ink/90">{content.sleep.advice}</p>
-              </Section>
-              <Section icon={<Brain />} color="var(--m-focus)" label="Фокус" footer={feedback("focus")}>
-                <p className="text-[17px] font-bold leading-snug tracking-tight">Лучшее окно {content.focus.best_window}</p>
-                <p className="mt-1 text-sm leading-relaxed text-ink/90">{content.focus.advice}</p>
-                <div className="mt-2.5 flex flex-wrap gap-2">
-                  <Link href="/focus#timer" className="inline-flex h-8 items-center gap-1.5 rounded-full bg-surface-3 px-3 text-[13px] font-semibold">
-                    <Timer aria-hidden className="size-3.5" />
-                    {focusRes.data ? "Идёт фокус" : "Таймер"}
-                  </Link>
-                  <Link href="/focus?test=1" className="inline-flex h-8 items-center gap-1.5 rounded-full bg-surface-3 px-3 text-[13px] font-semibold">
-                    <Zap aria-hidden className="size-3.5" />
-                    Тест реакции
-                  </Link>
-                  <Link href="/focus" className="inline-flex h-8 items-center px-1.5 text-[13px] font-semibold text-accent-ink">
-                    Голова сегодня →
-                  </Link>
-                </div>
-              </Section>
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
-              <p className="text-xs text-ink-3">
-                {rec?.model && isAiModel(rec.model) ? AI_MODELS[rec.model].label : rec?.model} · {formatTimeIn(profile.timezone, rec!.created_at)} · не медицинская консультация ·{" "}
-                <Link href="/insights" className="font-semibold text-accent-ink">
-                  как советы учатся
-                </Link>
-              </p>
-              <AdviceFeedback date={today} section="overall" initial={fb.get("overall") ?? null} label="Совет полезен?" />
-            </div>
-          </section>
-        ) : (
-          <Card title="Совет на сегодня" eyebrow={<Sparkles aria-hidden className="size-4" />}>
-            {!aiReady ? (
-              <Notice tone="warn">Claude пока не подключён: нужен ANTHROPIC_API_KEY в настройках Vercel.</Notice>
-            ) : !connected || !t ? (
-              <p className="text-sm text-ink-2">Совет появится, когда придут данные с часов. Обычно он готов к 7:00 по вашему времени.</p>
-            ) : (
-              <div className="space-y-3">
-                <p className="text-sm text-ink-2">
-                  {t.sleep ? "Данные за ночь есть, можно составить план на день." : "Сна за эту ночь ещё нет: синхронизируйте часы, или составьте план по тому, что есть."}
-                </p>
-                <RecommendButton label="Составить совет на сегодня" />
-              </div>
-            )}
-          </Card>
-        )}
-
-        {!hasPlan && connected && (
-          <Link href="/plan" className="block rounded-3xl transition active:scale-[0.99]">
-            <section className="flex items-center gap-3.5 rounded-3xl border border-accent/25 bg-[linear-gradient(120deg,color-mix(in_srgb,var(--accent)_14%,transparent),color-mix(in_srgb,var(--m-hrv)_8%,transparent))] p-4 sm:p-5">
-              <IconChip color="var(--accent)" size="lg">
-                <Target />
-              </IconChip>
-              <div className="min-w-0 flex-1">
-                <p className="text-[15px] font-bold">Составить план под вашу цель</p>
-                <p className="text-sm text-ink-2">Тренировки на 4 недели, калории и меню. Подстраивается каждую неделю.</p>
-              </div>
-              <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
-            </section>
-          </Link>
-        )}
-      </Split>
+      <BalancedColumns items={cards.map((c) => ({ key: c.key, node: c.node, column: columnOf[c.key] }))} />
     </div>
   );
 }

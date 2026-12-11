@@ -113,7 +113,9 @@ export function ReadinessHero({
 }) {
   const { text, tone } = readinessLabel(score);
   return (
-    <section className="hero-card relative overflow-hidden rounded-[28px] p-5 sm:p-6 lg:grid lg:grid-cols-[auto_minmax(0,1fr)_minmax(340px,400px)] lg:items-center lg:gap-9 lg:p-8">
+    // Small laptops and tablets in landscape (lg): ring and text side by side, the four numbers in a row below.
+    // From xl the numbers move to a third column on the right.
+    <section className="hero-card relative overflow-hidden rounded-[28px] p-5 sm:p-6 lg:grid lg:grid-cols-[auto_minmax(0,1fr)] lg:items-center lg:gap-x-9 lg:gap-y-6 lg:p-8 xl:grid-cols-[auto_minmax(0,1fr)_minmax(340px,400px)] xl:gap-9">
       <div className="flex justify-center">
         <ReadinessRing score={score} size={176} label="готовность" />
       </div>
@@ -145,7 +147,7 @@ export function ReadinessHero({
         )}
       </div>
       {vitals.length > 0 && (
-        <div className="mt-5 grid grid-cols-2 gap-2.5 lg:mt-0 lg:gap-3">
+        <div className="mt-5 grid grid-cols-2 gap-2.5 lg:col-span-2 lg:mt-0 lg:grid-cols-4 lg:gap-3 xl:col-span-1 xl:grid-cols-2">
           {vitals.map((v) => (
             <VitalTile key={v.key} vital={v} />
           ))}
