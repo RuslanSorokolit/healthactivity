@@ -159,7 +159,8 @@ async function syncUser(userId: string, trigger: SyncTrigger): Promise<SyncOutco
     stats.weights = batch.body.length;
     if (batch.warnings.length) stats.warnings = batch.warnings;
 
-    await persistBatch(db, userId, "garmin", batch);
+    const saved = await persistBatch(db, userId, "garmin", batch);
+    if (saved.warnings.length) stats.sanity = saved.warnings;
 
     const nowIso = new Date().toISOString();
     await db

@@ -6,6 +6,7 @@
  * individual readings are aggregated here too. Dates look like "2026-12-10 07:30:00 +0800"
  * (phone-local time with offset); the calendar date is taken as written, in the phone's zone.
  */
+import { sleepStageOf } from "../sleep-stages";
 import type { ActivityRow, ActivityType, BodyRow, DailyMetricRow, RawRecord, SleepRow, SourceBatch } from "../types";
 import { emptyBatch, mergeDaily } from "../types";
 import { cycleDaysFrom, type AppleCycleDay } from "./cycle";
@@ -79,6 +80,7 @@ function meters(qty: number | null, units: string): number | null {
 function kg(qty: number | null, units: string): number | null {
   if (qty == null) return null;
   if (units === "lb" || units === "lbs") return qty * 0.45359237;
+  if (units === "st") return qty * 6.35029318;
   if (units === "g") return qty / 1000;
   return qty;
 }
@@ -195,14 +197,15 @@ function sleepFromSamples(samples: Json[]): SleepRow[] {
     let hours = num(s.qty);
     if (hours == null && startIso && endIso) hours = (Date.parse(endIso) - Date.parse(startIso)) / 3_600_000;
     hours = hours ?? 0;
-    const stage = String(s.value ?? "").toLowerCase();
-    if (stage.includes("core")) n.core += hours;
-    else if (stage.includes("deep")) n.deep += hours;
-    else if (stage.includes("rem")) n.rem += hours;
-    else if (stage.includes("awake")) n.awake += hours;
-    else if (stage.includes("in bed") || stage === "inbed") n.inBed += hours;
+    // Any language; a stage nobody listed still counts as sleep.
+    const stage = sleepStageOf(String(s.value ?? ""));
+    if (stage === "core") n.core += hours;
+    else if (stage === "deep") n.deep += hours;
+    else if (stage === "rem") n.rem += hours;
+    else if (stage === "awake") n.awake += hours;
+    else if (stage === "inbed") n.inBed += hours;
     else n.asleep += hours;
-    if (stage && !stage.includes("in bed") && !stage.includes("awake")) {
+    if (s.value != null && stage !== "inbed" && stage !== "awake") {
       if (typeof s.startDate === "string" && (!n.start || (toInstant(s.startDate) ?? "") < (toInstant(n.start) ?? ""))) n.start = s.startDate;
       if (!n.end || (endIso ?? "") > (toInstant(n.end) ?? "")) n.end = end;
     }

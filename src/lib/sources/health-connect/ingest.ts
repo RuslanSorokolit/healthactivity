@@ -47,6 +47,8 @@ export interface HcIngestResult {
   weights: number;
   skipped: number;
   unknown: string[];
+  /** What the sanity check dropped or corrected (src/lib/sources/sanity.ts). */
+  warnings: string[];
 }
 
 /**
@@ -99,7 +101,7 @@ export async function ingestHealthConnect(db: SupabaseClient, userId: string, pa
 
   const dates = [...touched].sort();
   const batch = rebuildDays(dates.length ? await loadDays(db, userId, dates) : [], dates);
-  await persistBatch(db, userId, SOURCE, batch);
+  const saved = await persistBatch(db, userId, SOURCE, batch);
 
   // A night whose only session was deleted.
   const stillSlept = new Set(batch.sleep.map((s) => s.date));
@@ -126,5 +128,6 @@ export async function ingestHealthConnect(db: SupabaseClient, userId: string, pa
     weights: batch.body.length,
     skipped: parsed.skipped,
     unknown: parsed.unknownTypes.slice(0, 20),
+    warnings: saved.warnings,
   };
 }

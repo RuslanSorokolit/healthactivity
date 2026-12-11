@@ -3,6 +3,7 @@ import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { formatDayRu, formatTimeIn, localDate } from "@/lib/utils/dates";
 import { SHORTCUT_GET_URL, SHORTCUT_ICLOUD_URL, SHORTCUT_NAME, SHORTCUT_RUN_URL } from "@/lib/sources/apple/shortcut";
 import { buttonClass } from "@/components/button-class";
+import { sanityText } from "@/lib/sources/sanity";
 import { Card, Notice } from "@/components/ui";
 import { AppleConnectButton, CopyField, DisconnectApple, InstallShortcutButton, LangTabs } from "./settings-client";
 
@@ -60,7 +61,10 @@ function problemText(code: string): string {
   if (code === "sleep_no_time") return "У сна пришли даты без времени. В плашках сна «Дата начала» и «Дата окончания» включите «Время ISO 8601».";
   if (code === "sleep_mismatch" || code === "sleep_dates_odd")
     return "Для сна нужны три плашки по порядку: «Дата начала», «Дата окончания» и «Значение», все из шестого действия (сон).";
+  const sanity = sanityText(code);
+  if (sanity) return sanity;
   const section = code.replace(/_mismatch$/, "");
+  if (!code.endsWith("_mismatch")) return "Часть данных пришла в непривычном виде, мы уже знаем об этом.";
   return `В разделе ${SECTION_RU[section] ?? section} дат и значений разное число. Проверьте, что обе плашки взяты из одного и того же действия.`;
 }
 
@@ -464,7 +468,7 @@ export async function AppleCard({ userId, timezone, conn, lastPush }: { userId: 
   const gotData = Boolean(conn?.last_success_at);
   const viaShortcut = lastPush?.format === "shortcut";
   const viaHae = gotData && lastPush?.format !== "shortcut";
-  const problems = viaShortcut ? (lastPush?.problems ?? []) : [];
+  const problems = lastPush?.problems ?? [];
 
   return (
     <Card title="Apple Watch" className="scroll-mt-4">

@@ -20,6 +20,7 @@
 import type { BodyRow, DailyMetricRow, SleepRow, SourceBatch } from "../types";
 import { emptyBatch } from "../types";
 import { addDays, tzOffsetMinutes } from "../../utils/dates";
+import { APPLE_STAGE_CODES, sleepStageOf, type SleepStage } from "../sleep-stages";
 import { cycleDaysFrom, type AppleCycleDay } from "./cycle";
 
 /** The name the app uses to start the shortcut (shortcuts://run-shortcut?name=…). */
@@ -164,21 +165,10 @@ export function readNumber(line: string, max = Infinity): number | null {
   return Number.isFinite(v) ? v : null;
 }
 
-type Stage = "deep" | "rem" | "core" | "awake" | "inbed" | "asleep";
+type Stage = SleepStage;
 
-/** HKCategoryValueSleepAnalysis raw values. */
-const STAGE_CODES: Record<number, Stage> = { 0: "inbed", 1: "asleep", 2: "awake", 3: "core", 4: "deep", 5: "rem" };
-
-export function stageOf(text: string): Stage {
-  const s = text.toLowerCase();
-  if (/deep|глубок|глибок/.test(s)) return "deep";
-  if (/\brem\b|быстр|швидк/.test(s)) return "rem";
-  // Ukrainian iOS: «Повільний» = Core, «Без сну» = Awake.
-  if (/core|light|основн|легк|лёгк|ядр|повільн|медлен/.test(s)) return "core";
-  if (/awake|бодр|бадьор|просып|прокид|пробужд|неспан|не спит|не спить|без сн/.test(s)) return "awake";
-  if (/in ?bed|кроват|постел|ліжк/.test(s)) return "inbed";
-  return "asleep";
-}
+/** A sleep stage word in any of the phone's languages; unknown words come back as "unknown". */
+export const stageOf = sleepStageOf;
 
 // ---------------------------------------------------------------------------
 // Payload → sections
@@ -190,6 +180,38 @@ interface RawSection {
   texts: string[];
   /** Lines that carried their own date: "date | value" or "start | end | stage". */
   rows: Array<{ stamps: Stamp[]; number: number | null; text: string | null }>;
+  /** Units the phone printed ("kg", "lb", "mi", "kJ"…), on their own lines or after a value. */
+  units: Unit[];
+}
+
+export type Unit = "kg" | "lb" | "st" | "g" | "km" | "mi" | "m" | "ft" | "yd" | "kcal" | "kj";
+
+const UNIT_WORDS: Array<[RegExp, Unit]> = [
+  [/^(kg|кг|kilo|kilos|kilogram[a-zа-яёіїєґ]*|килограм[a-zа-яёіїєґ]*|кілограм[a-zа-яёіїєґ]*)$/, "kg"],
+  [/^(lb|lbs|pound[a-zа-яёіїєґ]*|фунт[a-zа-яёіїєґ]*)$/, "lb"],
+  [/^(st|stone|stones)$/, "st"],
+  [/^(g|г|гр|gram[a-zа-яёіїєґ]*|грам[a-zа-яёіїєґ]*)$/, "g"],
+  [/^(km|км|kilomet[a-zа-яёіїєґ]*|километр[a-zа-яёіїєґ]*|кілометр[a-zа-яёіїєґ]*)$/, "km"],
+  [/^(mi|mile[a-zа-яёіїєґ]*|мил[a-zа-яёіїєґ]*|миль)$/, "mi"],
+  [/^(m|м|meter[a-zа-яёіїєґ]*|metre[a-zа-яёіїєґ]*|метр[a-zа-яёіїєґ]*)$/, "m"],
+  [/^(ft|feet|foot|фут[a-zа-яёіїєґ]*)$/, "ft"],
+  [/^(yd|yds|yard[a-zа-яёіїєґ]*|ярд[a-zа-яёіїєґ]*)$/, "yd"],
+  [/^(kcal|cal|ккал|кал|kilocal[a-zа-яёіїєґ]*|килокал[a-zа-яёіїєґ]*|кілокал[a-zа-яёіїєґ]*)$/, "kcal"],
+  [/^(kj|кдж|kilojoule[a-zа-яёіїєґ]*|килоджоул[a-zа-яёіїєґ]*|кілоджоул[a-zа-яёіїєґ]*)$/, "kj"],
+];
+
+/** "kg", "lb", "Kilometers", «ккал»… → a unit; anything else → null. */
+export function unitOf(text: string): Unit | null {
+  const w = text.trim().toLowerCase().replace(/[.\s]+$/g, "").replace(/^[.\s]+/, "");
+  if (!w || w.length > 16) return null;
+  return UNIT_WORDS.find(([re]) => re.test(w))?.[1] ?? null;
+}
+
+/** The unit most lines of a section were in, if any. */
+function unitOfSection(sec: RawSection): Unit | null {
+  const n = new Map<Unit, number>();
+  for (const u of sec.units) n.set(u, (n.get(u) ?? 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
 
 const MAX_VALUE: Record<ShortcutSection, number> = {
@@ -203,6 +225,9 @@ const MAX_VALUE: Record<ShortcutSection, number> = {
   weight: 400,
   cycle: 5,
 };
+
+const METRES: Partial<Record<Unit, number>> = { m: 1, km: 1000, mi: 1609.344, ft: 0.3048, yd: 0.9144 };
+const KILOS: Partial<Record<Unit, number>> = { kg: 1, lb: 0.45359237, st: 6.35029318, g: 0.001 };
 
 /** Accepts the plain text, or JSON whose string fields hold sections (key = section name). */
 export function shortcutText(body: string): string {
@@ -235,7 +260,7 @@ function splitSections(text: string, timeZone: string): Map<ShortcutSection, Raw
     const header = /^#+\s*(.+)$/.exec(line);
     if (header) {
       curName = sectionOf(header[1]);
-      cur = curName ? (out.get(curName) ?? { stamps: [], numbers: [], texts: [], rows: [] }) : null;
+      cur = curName ? (out.get(curName) ?? { stamps: [], numbers: [], texts: [], rows: [], units: [] }) : null;
       if (curName && cur) out.set(curName, cur);
       continue;
     }
@@ -256,7 +281,15 @@ function splitSections(text: string, timeZone: string): Map<ShortcutSection, Raw
       continue;
     }
     const n = readNumber(line, MAX_VALUE[curName]);
-    if (n != null) cur.numbers.push(n);
+    if (n != null) {
+      cur.numbers.push(n);
+      const tail = /[^\d.,\s'’][^\d]*$/.exec(line)?.[0];
+      const u = tail ? unitOf(tail) : null;
+      if (u) cur.units.push(u);
+      continue;
+    }
+    const u = curName === "sleep" ? null : unitOf(line);
+    if (u) cur.units.push(u);
     else cur.texts.push(line);
   }
   return out;
@@ -274,6 +307,8 @@ export interface ShortcutResult {
   counts: Partial<Record<ShortcutSection, number>>;
   /** Short codes of what looked wrong (shown as hints in settings). */
   problems: string[];
+  /** Sleep stage words nobody taught the parser (counted as light sleep when they fill gaps). */
+  unknownStages: string[];
   /** Menstrual flow by day (optional #cycle section; private). */
   cycle: AppleCycleDay[];
 }
@@ -318,17 +353,22 @@ function unionMin(list: Interval[]): number {
   return Math.round(total / 60_000);
 }
 
-function sleepIntervals(sec: RawSection, problems: string[]): Interval[] {
+function sleepIntervals(sec: RawSection, problems: string[], unknownWords: Set<string>): Interval[] {
   const out: Interval[] = [];
+  const stageNoting = (text: string): Stage => {
+    const st = stageOf(text);
+    if (st === "unknown") unknownWords.add(text.trim().slice(0, 40));
+    return st;
+  };
   for (const r of sec.rows) {
-    if (r.stamps.length >= 2) out.push(toInterval(r.stamps[0], r.stamps[1], r.text ? stageOf(r.text) : "asleep"));
+    if (r.stamps.length >= 2) out.push(toInterval(r.stamps[0], r.stamps[1], r.text ? stageNoting(r.text) : "asleep"));
   }
   const n = Math.floor(sec.stamps.length / 2);
   if (n > 0) {
     if (sec.stamps.length % 2) problems.push("sleep_dates_odd");
     // Stages arrive as words ("Core", "Глубокий"), or as Apple's numeric codes.
     const codes = sec.texts.length === 0 && sec.numbers.length === n && sec.numbers.every((v) => Number.isInteger(v) && v >= 0 && v <= 5);
-    const stages: Stage[] = codes ? sec.numbers.map((v) => STAGE_CODES[v]) : sec.texts.map(stageOf);
+    const stages: Stage[] = codes ? sec.numbers.map((v) => APPLE_STAGE_CODES[v]) : sec.texts.map(stageNoting);
     if (stages.length && stages.length !== n) problems.push("sleep_mismatch");
     for (let i = 0; i < n; i++) out.push(toInterval(sec.stamps[i], sec.stamps[n + i], stages[i] ?? "asleep"));
   }
@@ -348,6 +388,21 @@ function toInterval(start: Stamp, end: Stamp, stage: Stage): Interval {
 }
 
 const STAGED: Stage[] = ["deep", "rem", "core"];
+
+/** How much of `u` the intervals in `list` cover, in ms. */
+function overlapMs(u: Interval, list: Interval[]): number {
+  let total = 0;
+  let reached = u.s;
+  for (const i of [...list].sort((a, b) => a.s - b.s)) {
+    const s0 = Math.max(i.s, reached);
+    const e0 = Math.min(i.e, u.e);
+    if (e0 > s0) {
+      total += e0 - s0;
+      reached = e0;
+    }
+  }
+  return total;
+}
 
 /** Groups sleep samples into nights (a gap over 3 h starts a new one), dated by the wake-up day. */
 export function nightsFrom(intervals: Interval[]): SleepRow[] {
@@ -369,6 +424,14 @@ export function nightsFrom(intervals: Interval[]): SleepRow[] {
   for (const s of sessions) {
     const staged = s.filter((i) => STAGED.includes(i.stage));
     const asleep = s.filter((i) => i.stage === "asleep");
+    // A stage word nobody listed (a new language, a renamed stage): when it fills the gaps
+    // between known stages it is a stage too, so it counts as light sleep; when it covers them
+    // (like "in bed" does) it is left out. Without known stages it counts as plain sleep.
+    const unknown = s.filter((i) => i.stage === "unknown");
+    if (unknown.length && staged.length) {
+      const known = [...staged];
+      for (const u of unknown) if (overlapMs(u, known) < 0.5 * (u.e - u.s)) staged.push({ ...u, stage: "core" });
+    } else asleep.push(...unknown);
     const inBed = s.filter((i) => i.stage === "inbed");
     const awake = s.filter((i) => i.stage === "awake");
     const sleepish = staged.length ? staged : asleep.length ? asleep : inBed;
@@ -440,10 +503,15 @@ export function parseShortcut(body: string, timeZone: string, today: string): Sh
     }
     const dates = [...totals.keys()].sort();
     const keep = dates.length >= 2 ? dates.slice(1) : dates;
+    const unit = unitOfSection(sec);
     for (const date of keep) {
       let v = totals.get(date)!;
-      // Distance comes in km (or miles) from Health; anything under 300 is not metres.
-      if (name === "distance" && v < 300) v *= 1000;
+      if (name === "distance") {
+        if (unit) v *= METRES[unit] ?? 1000;
+        // No unit printed: Health gives km (or miles); anything under 300 is not metres.
+        else if (v < 300) v *= 1000;
+      }
+      if (name === "energy" && unit === "kj") v /= 4.184;
       day(date)[col] = Math.round(v);
     }
     counts[name] = keep.length;
@@ -478,8 +546,10 @@ export function parseShortcut(body: string, timeZone: string, today: string): Sh
   batch.daily = [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
 
   const sleepSec = sections.get("sleep");
+  const unknownWords = new Set<string>();
   if (sleepSec) {
-    const nights = nightsFrom(sleepIntervals(sleepSec, problems)).filter((n) => ok(n.date));
+    const nights = nightsFrom(sleepIntervals(sleepSec, problems, unknownWords)).filter((n) => ok(n.date));
+    if (unknownWords.size) problems.push("sleep_unknown_stage");
     // The oldest night may be cut by the window; it was sent complete on an earlier day.
     batch.sleep = nights.length >= 2 ? nights.slice(1) : nights;
     counts.sleep = batch.sleep.length;
@@ -488,7 +558,9 @@ export function parseShortcut(body: string, timeZone: string, today: string): Sh
   const weightSec = sections.get("weight");
   if (weightSec) {
     const byDate = new Map<string, Pair>();
-    for (const p of pairsOf(weightSec, problems, "weight")) {
+    const toKg = KILOS[unitOfSection(weightSec) ?? "kg"] ?? 1;
+    for (const raw of pairsOf(weightSec, problems, "weight")) {
+      const p = { ...raw, value: raw.value * toKg };
       if (!ok(p.stamp.date) || p.value < 20 || p.value > 400) continue;
       byDate.set(p.stamp.date, p);
     }
@@ -518,5 +590,5 @@ export function parseShortcut(body: string, timeZone: string, today: string): Sh
 
   if (!sections.size) problems.push("no_sections");
   const dates = [...batch.daily.map((d) => d.date), ...batch.sleep.map((s) => s.date), ...batch.body.map((b) => b.date)].sort();
-  return { batch, from: dates[0] ?? null, to: dates.at(-1) ?? null, counts, problems: [...new Set(problems)], cycle };
+  return { batch, from: dates[0] ?? null, to: dates.at(-1) ?? null, counts, problems: [...new Set(problems)], unknownStages: [...unknownWords], cycle };
 }
