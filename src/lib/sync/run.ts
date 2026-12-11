@@ -53,6 +53,10 @@ export interface Profile {
   /** Set by the owner (Settings → Владелец); null = the default for new people. See resolveModel. */
   ai_model?: string | null;
   ai_limit_usd?: number | string | null;
+  /** Welcome week from the owner (see activeTrial); ends by itself at ai_trial_until. */
+  ai_trial_model?: string | null;
+  ai_trial_limit_usd?: number | string | null;
+  ai_trial_until?: string | null;
   /** How the account was made: invite, group or open (email code). */
   joined_via?: string | null;
   avatar?: string | null;

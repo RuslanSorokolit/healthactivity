@@ -65,6 +65,54 @@ export interface AiAccess {
   /** Set by the owner for this person; null = the default for new people. */
   model?: string | null;
   limitUsd?: number | string | null;
+  /** Welcome week from the owner: this model and limit until trialUntil (profiles.ai_trial_*). */
+  trialModel?: string | null;
+  trialLimitUsd?: number | string | null;
+  trialUntil?: string | null;
+}
+
+/** The profiles columns that decide a person's Claude. */
+export interface AccessColumns {
+  is_admin?: boolean | null;
+  ai_model?: string | null;
+  ai_limit_usd?: number | string | null;
+  ai_trial_model?: string | null;
+  ai_trial_limit_usd?: number | string | null;
+  ai_trial_until?: string | null;
+}
+
+export function accessOf(p: AccessColumns): AiAccess {
+  return {
+    isAdmin: p.is_admin === true,
+    model: p.ai_model ?? null,
+    limitUsd: p.ai_limit_usd ?? null,
+    trialModel: p.ai_trial_model ?? null,
+    trialLimitUsd: p.ai_trial_limit_usd ?? null,
+    trialUntil: p.ai_trial_until ?? null,
+  };
+}
+
+/** A welcome week that is on right now. limitUsd null = the person's usual limit. */
+export interface AiTrial {
+  model: AiModel;
+  limitUsd: number | null;
+  until: string;
+}
+
+/** What the owner gives for a welcome week when nothing else is set: Opus, $2 a day, 7 days. */
+export const TRIAL_FALLBACK = { model: "claude-opus-5-5" as AiModel, limitUsd: 2, days: 7 };
+
+/**
+ * The person's welcome week, if it is on at `now`. It ends by itself at its date; «Без Claude»
+ * (also set when sign-in is blocked) always wins over it. The owner never has one.
+ */
+export function activeTrial(access: AiAccess, now: number = Date.now()): AiTrial | null {
+  if (access.isAdmin || access.model === "off" || !access.trialUntil || !isAiModel(access.trialModel)) return null;
+  const until = Date.parse(access.trialUntil);
+  if (!Number.isFinite(until) || until <= now) return null;
+  const v = Number(access.trialLimitUsd);
+  const limitUsd = access.trialLimitUsd != null && Number.isFinite(v) && v > 0 ? Math.min(v, MAX_PERSON_LIMIT_USD) : null;
+  return { model: access.trialModel, limitUsd, until: access.trialUntil };
 }
 
 /** The owner's defaults for everyone without a personal setting. */
@@ -82,17 +130,33 @@ export function personChoice(access: AiAccess, defaults: AiDefaults = FALLBACK_D
 
 /**
  * The model that actually runs a task. The owner picks per task in their own settings;
- * everyone else gets the model the owner gave them (or the default). null = Claude is off.
+ * everyone else gets their welcome week's model while it lasts, else the model the owner
+ * gave them (or the default). null = Claude is off.
  */
-export function resolveModel(settings: AiSettings | null | undefined, task: AiTask, access: AiAccess, defaults: AiDefaults = FALLBACK_DEFAULTS): AiModel | null {
+export function resolveModel(
+  settings: AiSettings | null | undefined,
+  task: AiTask,
+  access: AiAccess,
+  defaults: AiDefaults = FALLBACK_DEFAULTS,
+  now: number = Date.now(),
+): AiModel | null {
   if (access.isAdmin) return modelFor(settings, task);
+  const trial = activeTrial(access, now);
+  if (trial) return trial.model;
   const c = personChoice(access, defaults);
   return c === "off" ? null : c;
 }
 
-/** The person's 24-hour limit: the owner's own setting, or what the owner gave this person, or the default. */
-export function resolveLimit(settings: AiSettings | null | undefined, access: AiAccess, defaults: AiDefaults = FALLBACK_DEFAULTS): number {
+/** The person's 24-hour limit: the owner's own setting, a welcome week, what the owner gave this person, or the default. */
+export function resolveLimit(
+  settings: AiSettings | null | undefined,
+  access: AiAccess,
+  defaults: AiDefaults = FALLBACK_DEFAULTS,
+  now: number = Date.now(),
+): number {
   if (access.isAdmin) return dailyBudget(settings, true);
+  const trial = activeTrial(access, now);
+  if (trial?.limitUsd != null) return trial.limitUsd;
   const v = Number(access.limitUsd);
   if (access.limitUsd != null && Number.isFinite(v) && v > 0) return Math.min(v, MAX_PERSON_LIMIT_USD);
   return defaults.limitUsd;
