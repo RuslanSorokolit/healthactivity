@@ -41,6 +41,18 @@ export async function fetchGarminRange(
   const batch = emptyBatch();
   const daily: DailyMetricRow[] = [];
 
+  // Without an access token nothing can be loaded. Ask for it once, up front (the client retries
+  // with pauses); if Garmin will not give one, report it as a single problem instead of letting
+  // every section fail on its own. A rejected key (GarminAuthError) still stops the sync.
+  try {
+    await client.ensureToken();
+  } catch (err) {
+    if (!(err instanceof GarminApiError)) throw err;
+    batch.warnings.push(`token: HTTP ${err.status}`);
+    batch.calls = client.calls;
+    return batch;
+  }
+
   const noteUnmapped = (kind: string, a: string, b: string, json: unknown, found: number) => {
     if (found > 0) return;
     const sample = unmappedSample(json);
