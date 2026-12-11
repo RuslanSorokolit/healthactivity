@@ -17,7 +17,7 @@ import { bestFocusHours, hoursLabel } from "../brain/focus";
 import { buildLearnDays, findPatterns, learnDataDays, minutesToClock, type LearnDay } from "./patterns";
 import { learnedAboutPerson } from "./preferences";
 import { cycleWeekNote, weekNumbers, type WeekNumbers } from "./week-numbers";
-import { loadCycle } from "../cycle/server";
+import { computeCycleProfile, cycleExtrasFor, loadCycle } from "../cycle/server";
 import { waterRetentionLikely } from "../cycle/rules";
 import { sendPush } from "../push/server";
 import { weeklyMessage } from "../push/texts";
@@ -71,6 +71,17 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
     db.from("alcohol_drinks").select("date, std_drinks, kcal").eq("user_id", userId).gte("date", from),
   ]);
   const cycle = await loadCycle(db, userId, today).catch(() => null);
+  // Women's accounts: her own pattern by phase (pulse, HRV, sleep, energy, symptoms) for
+  // readiness and advice, and what the coming days of the cycle look like.
+  const cycleProfile = cycle
+    ? await computeCycleProfile(db, userId, today, cycle).catch((err) => {
+        console.error("[learning] cycle profile failed", err);
+        return null;
+      })
+    : null;
+  const cycleBlock = cycle?.today
+    ? { now: cycleWeekNote(cycle.today), hormonal_contraception: cycle.settings.hormonal, ...cycleExtrasFor(cycle, today, { stored: cycleProfile, losingWeight: plan?.goal === "lose_weight", ahead: 8, mentionDoctor: true }) }
+    : null;
   const tests = testsRes.data ?? [];
   const focus = (focusRes.data ?? []).map((f) => ({ ...f, local_hour: Number(f.local_hour) }));
   const weights = dailyWeights(weightsRaw);
@@ -236,7 +247,7 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
           changes,
           brain,
           extras,
-          cycleNote: cycle?.today ? cycleWeekNote(cycle.today) : null,
+          cycle: cycleBlock,
         });
       } catch (err) {
         review = `error: ${describeAiError(err)}`;
@@ -263,7 +274,7 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
         tasks: taskStats(recsRes.data ?? [], today),
         changes,
         brain,
-        cycleNote: cycle?.today ? cycleWeekNote(cycle.today) : null,
+        cycle: cycleBlock,
         weightTrend: weightTrendKgWeek(weights.filter((w) => w.date >= addDays(today, -28))),
       });
     } catch (err) {
@@ -292,6 +303,8 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
     patterns: found.length,
     brain,
     review,
+    // Private: her numbers by cycle phase (only for cycle tracking, never shown to others).
+    ...(cycleProfile ? { cycle: cycleProfile } : {}),
   };
   const { error } = await db.from("learning").upsert({ user_id: userId, week_of: week, stats, targets }, { onConflict: "user_id" });
   if (error) throw new Error(`learning: ${error.message}`);
@@ -315,7 +328,7 @@ async function reviewWeek(
     changes: TargetChange[];
     brain: Record<string, unknown>;
     extras: { numbers: WeekNumbers; learned: string[] };
-    cycleNote: string | null;
+    cycle: Record<string, unknown> | null;
   },
 ): Promise<string> {
   const { plan, sessions, activities, today, week, remaining } = ctx;
@@ -369,7 +382,7 @@ async function reviewWeek(
     },
     numbers_vs_previous_week: ctx.extras.numbers,
     brain: ctx.brain,
-    cycle: ctx.cycleNote,
+    cycle: ctx.cycle,
     days_to_plan: upcoming,
   };
 
@@ -428,7 +441,7 @@ async function digestWeek(
     tasks: ReturnType<typeof taskStats>;
     changes: TargetChange[];
     brain: Record<string, unknown>;
-    cycleNote: string | null;
+    cycle: Record<string, unknown> | null;
     weightTrend: number | null;
   },
 ): Promise<string> {
@@ -464,7 +477,7 @@ async function digestWeek(
       target_changes: ctx.changes.map((c) => c.reason),
     },
     brain: ctx.brain,
-    cycle: ctx.cycleNote,
+    cycle: ctx.cycle,
   };
   const { data, model } = await callStructured({
     userId: profile.id,

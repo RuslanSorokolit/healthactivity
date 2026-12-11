@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { addDays, weekdayShortRu } from "../utils/dates";
+import { addDays, weekdayIndex, weekdayShortRu } from "../utils/dates";
 import { loadPlanWindow } from "../plan/load";
 import { sessionForPrompt } from "../plan/rows";
 import { adherence, calendarWeek, sessionOutcome, weekOf, type ActivityLite } from "../plan/sessions";
@@ -11,7 +11,7 @@ import type { Targets } from "./targets";
 import type { DayRecord } from "../data/days";
 import { bedtimeMinutes } from "./patterns";
 import { learnedAboutPerson } from "./preferences";
-import { loadCycle } from "../cycle/server";
+import { cycleExtrasFor, loadCycle, storedProfileOf } from "../cycle/server";
 import { cycleForPrompt } from "../cycle/rules";
 
 /**
@@ -82,7 +82,19 @@ export async function loadAdviceContext(db: SupabaseClient, userId: string, toda
       limitations: plan.params.limitations || null,
     };
   }
-  const cycleBlock = cycle ? cycleForPrompt(cycle.today, cycle.days, cycle.settings, today) : null;
+  const cycleBase = cycle ? cycleForPrompt(cycle.today, cycle.days, cycle.settings, today) : null;
+  const cycleBlock =
+    cycle && cycleBase && cycle.today
+      ? {
+          ...cycleBase,
+          ...cycleExtrasFor(cycle, today, {
+            stored: storedProfileOf(learnRes.data?.stats),
+            losingWeight: plan?.goal === "lose_weight",
+            ahead: 7,
+            mentionDoctor: weekdayIndex(today) === 0,
+          }),
+        }
+      : cycleBase;
   return { plan: planBlock, learning, cycle: cycleBlock, hasPlanToday: Boolean(plan && byDateHas(sessions, today)) };
 }
 

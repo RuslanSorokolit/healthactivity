@@ -9,6 +9,8 @@ import { refreshGame } from "../game/refresh";
 import { addDays, localDate, weekdayShortRu } from "../utils/dates";
 import { clamp, mean, round } from "../utils/num";
 import { computeTargets, trackerTdee } from "./nutrition";
+import { cycleExtrasFor, loadCycle, storedProfileOf } from "../cycle/server";
+import { PHASES } from "../cycle/rules";
 import { daySlots, sessionRows } from "./rows";
 import { PlanOverviewSchema, PlanTrainingSchema, type PlanContent } from "./schema";
 import {
@@ -67,10 +69,12 @@ export async function buildPlan(db: SupabaseClient, userId: string, planId: stri
     const today = localDate(profile.timezone);
     const startsOn = row.starts_on as string;
 
-    const [days, activities, weightsRaw] = await Promise.all([
+    const [days, activities, weightsRaw, cycle, learnRes] = await Promise.all([
       loadDays(db, userId, addDays(today, -28), today),
       loadActivities(db, userId, addDays(today, -60), today),
       loadWeights(db, userId, addDays(today, -60), today),
+      loadCycle(db, userId, today, { sex: profile.sex ?? params.sex }).catch(() => null),
+      db.from("learning").select("stats").eq("user_id", userId).maybeSingle(),
     ]);
     const age = Number(today.slice(0, 4)) - params.birth_year;
     const complete = days.filter((d) => d.date < today);
@@ -144,6 +148,16 @@ export async function buildPlan(db: SupabaseClient, userId: string, planId: stri
         delta_kcal: targets.nutrition.delta_kcal,
       },
       days: slots,
+      // Women's accounts (strictly private): the cycle over the plan's 4 weeks.
+      cycle: cycle?.today
+        ? {
+            phase_today: PHASES[cycle.today.phase].label,
+            cycle_len: cycle.today.cycle_len,
+            confidence: cycle.today.confidence,
+            hormonal_contraception: cycle.settings.hormonal,
+            ...cycleExtrasFor(cycle, today, { stored: storedProfileOf(learnRes.data?.stats), losingWeight: params.goal === "lose_weight", ahead: PLAN_DAYS + 1, mentionDoctor: true }),
+          }
+        : null,
     };
 
     // Two parallel calls (strategy + nutrition, and training) instead of one long one:

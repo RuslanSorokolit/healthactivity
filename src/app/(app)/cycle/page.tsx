@@ -4,10 +4,11 @@ import { Suspense } from "react";
 import clsx from "clsx";
 import { ChevronLeft, Lock } from "lucide-react";
 import { requireUser } from "@/lib/auth";
-import { loadCycle } from "@/lib/cycle/server";
+import { computeCycleProfile, loadCycle, periodsOf, type CycleState } from "@/lib/cycle/server";
+import { BODY_PHASES, cycleFlags, shiftOn } from "@/lib/cycle/physiology";
 import { PHASES, calendarMarks, cycleStats, periodsFrom, type CycleToday, type Phase } from "@/lib/cycle/rules";
 import { addDays, daysBetween, formatDayRu, isIsoDate, plural, weekdayIndex } from "@/lib/utils/dates";
-import { Card, PageHeader, PageSkeleton, Split } from "@/components/ui";
+import { Card, Notice, PageHeader, PageSkeleton, Split } from "@/components/ui";
 import { CycleEnableButton, CycleSettingsForm, DeleteCycleButton, FlowPicker, PeriodButtons, SymptomChips } from "./cycle-client";
 
 export const metadata: Metadata = { title: "Цикл" };
@@ -31,7 +32,7 @@ function PrivacyLine() {
   return (
     <p className="flex items-start gap-1.5 text-xs text-ink-3">
       <Lock aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-      Видно только вам. Не попадает в ленту, группы, «Люди» и уведомления. Claude получает только фазу и симптомы, чтобы подстроить советы.
+      Видно только вам. Не попадает в ленту, группы, «Люди» и уведомления. Claude получает фазу, симптомы и ваши средние по фазам, чтобы подстроить советы.
     </p>
   );
 }
@@ -64,10 +65,11 @@ async function Cycle({ searchParams }: { searchParams: PageProps<"/cycle">["sear
         )}
         <Card title="Зачем это нужно">
           <ul className="space-y-2 text-sm">
-            <li>🌒 После месячных энергии больше: хорошее время для тяжёлых тренировок и новых рекордов.</li>
-            <li>🌖 Во второй половине цикла пульс покоя выше, а HRV ниже. Приложение не примет это за переутомление.</li>
-            <li>🌘 Перед месячными советы станут мягче, а прибавку веса из-за воды приложение не посчитает жиром.</li>
-            <li>🍽️ Калории и питание подстроятся под фазу: аппетит во второй половине цикла выше.</li>
+            <li>🫀 Во второй половине цикла пульс покоя выше, а HRV ниже. Готовность сравнивает их с нормой для вашей фазы и не примет гормоны за переутомление.</li>
+            <li>📈 Через 2 цикла приложение покажет, как фазы влияют именно на вас: сон, пульс, энергия, симптомы. Советы будут опираться на это, а не на средние цифры.</li>
+            <li>🏃 Самые тяжёлые тренировки — на дни, когда вам обычно легче. При спазмах — лёгкое движение: оно уменьшает боль.</li>
+            <li>🍽️ Железо в дни месячных, жара и вода во второй половине цикла. Прибавку веса из-за воды перед месячными приложение не посчитает жиром.</li>
+            <li>🩺 Приложение подскажет, если что-то в цикле стоит обсудить с врачом.</li>
           </ul>
           <div className="mt-3">
             <PrivacyLine />
@@ -167,6 +169,12 @@ async function Cycle({ searchParams }: { searchParams: PageProps<"/cycle">["sear
       >
         <StatusCard c={c} today={today} />
 
+        {c && !settings.hormonal && (
+          <Suspense fallback={<Card title="Как цикл влияет на вас"><p className="text-sm text-ink-3">Считаю по вашим данным…</p></Card>}>
+            <PersonalCard state={state} today={today} />
+          </Suspense>
+        )}
+
         {info && phase && (
           <Card title="Как подстроиться" eyebrow={<span style={{ color: info.color }}>{info.emoji} {info.label}</span>}>
             <ul className="space-y-3 text-sm">
@@ -200,6 +208,8 @@ async function Cycle({ searchParams }: { searchParams: PageProps<"/cycle">["sear
             )}
           </Card>
         )}
+
+        <ScienceCard hormonal={settings.hormonal} />
 
         <Card title="Календарь">
           <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
@@ -335,5 +345,139 @@ function Month({
         })}
       </div>
     </div>
+  );
+}
+
+const PHASE_SHORT: Record<(typeof BODY_PHASES)[number], string> = {
+  menstrual: "🌑 Месячные",
+  follicular: "🌒 После месячных",
+  ovulation: "🌕 Овуляция",
+  luteal: "🌖 Вторая половина",
+  late_luteal: "🌘 Перед месячными",
+};
+
+const signed = (v: number | null | undefined, digits = 0, unit = "") =>
+  v == null ? "—" : `${v > 0 ? "+" : v < 0 ? "−" : "±"}${String(Math.abs(Number(v.toFixed(digits)))).replace(".", ",")}${unit}`;
+
+/** Her own pattern by phase, what readiness allows for today, and signs worth a doctor's look. */
+async function PersonalCard({ state, today }: { state: CycleState; today: string }) {
+  const { supabase, userId } = await requireUser();
+  const p = periodsOf(state, today);
+  if (!p) return null;
+  const [profile, planRes] = await Promise.all([
+    computeCycleProfile(supabase, userId, today, state).catch(() => null),
+    supabase.from("plans").select("goal").eq("user_id", userId).eq("status", "active").maybeSingle(),
+  ]);
+  const shift = shiftOn(today, { periods: p.periods, stats: p.stats, hormonal: false, profile: profile?.phases });
+  const flags = cycleFlags(p.periods, p.stats, state.days, today, { losingWeight: planRes.data?.goal === "lose_weight" });
+  const rows = BODY_PHASES.filter((ph) => profile?.phases[ph]);
+  return (
+    <Card title="Как цикл влияет на вас">
+      {flags.length > 0 && (
+        <div className="mb-4 space-y-2">
+          {flags.map((f) => (
+            <Notice key={f.key} tone="warn">
+              {f.text}
+            </Notice>
+          ))}
+        </div>
+      )}
+      {profile?.facts.length ? (
+        <ul className="space-y-1.5 text-sm">
+          {profile.facts.map((f) => (
+            <li key={f}>• {f}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-ink-2">
+          {p.periods.length < 2
+            ? "Когда будет отмечено хотя бы два цикла, здесь появится, как фазы влияют именно на вас: сон, пульс покоя, HRV, энергия и частые симптомы. Советы будут опираться на это."
+            : rows.length
+              ? "Заметных различий между фазами у вас пока нет: цикл почти не влияет на сон, пульс и энергию. Это хороший знак."
+              : "Пока мало данных часов по фазам. Носите часы и отмечайте самочувствие: через цикл-два здесь появятся ваши личные закономерности."}
+        </p>
+      )}
+      {rows.length > 0 && (
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[420px] text-sm tabular">
+            <thead>
+              <tr className="text-left text-xs text-ink-3">
+                <th className="pb-1.5 font-medium">Фаза</th>
+                <th className="pb-1.5 font-medium">Пульс покоя</th>
+                <th className="pb-1.5 font-medium">HRV</th>
+                <th className="pb-1.5 font-medium">Сон</th>
+                <th className="pb-1.5 font-medium">Энергия</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {rows.map((ph) => {
+                const n = profile!.phases[ph]!;
+                return (
+                  <tr key={ph}>
+                    <td className="py-1.5 pr-2">{PHASE_SHORT[ph]}</td>
+                    <td className="py-1.5 pr-2">{signed(n.rhr, 1)}</td>
+                    <td className="py-1.5 pr-2">{signed(n.hrv_pct, 0, "%")}</td>
+                    <td className="py-1.5 pr-2">{signed(n.sleep_min, 0, " мин")}</td>
+                    <td className="py-1.5">{signed(n.energy, 1)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p className="mt-1.5 text-xs text-ink-3">Разница с вашим средним за полгода. Энергия — по вашим отметкам (шкала 1–5).</p>
+        </div>
+      )}
+      {shift && (Math.abs(shift.rhr) >= 0.5 || Math.abs(shift.hrvPct) >= 2) && (
+        <p className="mt-4 border-t border-line pt-3 text-xs text-ink-3">
+          Готовность сегодня сравнивает пульс покоя с вашей нормой {signed(shift.rhr, 1, " уд/мин")}, а HRV — с нормой {signed(shift.hrvPct, 0, "%")}: так обычно бывает в этой фазе{" "}
+          {shift.personal ? "по вашим прошлым циклам" : "по исследованиям (пока нет ваших данных за 2 цикла)"}. Гормональный сдвиг не снизит готовность, а настоящую усталость приложение заметит.
+        </p>
+      )}
+    </Card>
+  );
+}
+
+/** What the advice is based on, in plain words, with sources. */
+function ScienceCard({ hormonal }: { hormonal: boolean }) {
+  return (
+    <Card title="На чём основаны советы">
+      <details className="group">
+        <summary className="cursor-pointer list-none text-sm font-semibold text-accent-ink">Что говорит наука →</summary>
+        <ul className="mt-3 space-y-2.5 text-sm text-ink-2">
+          <li>
+            <b className="text-ink">Сила и выносливость</b> в среднем почти не меняются по фазам, а у разных женщин всё по-разному. Поэтому приложение не режет тренировки по календарю, а смотрит на ваше самочувствие и ваши данные.{" "}
+            <a className="text-accent-ink" href="https://pmc.ncbi.nlm.nih.gov/articles/PMC7497427/" target="_blank" rel="noreferrer">
+              McNulty 2020
+            </a>
+            ,{" "}
+            <a className="text-accent-ink" href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10076834/" target="_blank" rel="noreferrer">
+              Colenso-Semple 2023
+            </a>
+          </li>
+          {!hormonal && (
+            <li>
+              <b className="text-ink">Пульс покоя и HRV</b> меняются по циклу: пульс ниже всего в конце месячных и выше всего перед ними (в среднем на 2–3 удара), HRV наоборот. Готовность учитывает этот сдвиг.
+            </li>
+          )}
+          <li>
+            <b className="text-ink">Спазмы:</b> регулярные упражнения заметно уменьшают менструальную боль.{" "}
+            <a className="text-accent-ink" href="https://www.cochranelibrary.com/cdsr/doi/10.1002/14651858.CD004142.pub4/full" target="_blank" rel="noreferrer">
+              Cochrane
+            </a>
+          </li>
+          <li>
+            <b className="text-ink">Железо:</b> у активных женщин его часто не хватает, особенно при обильных месячных. Помогают продукты с железом вместе с витамином C, а чай и кофе лучше пить отдельно. При постоянной усталости стоит сдать анализ на ферритин.
+          </li>
+          {!hormonal && (
+            <li>
+              <b className="text-ink">Вторая половина цикла:</b> температура тела выше на 0,3–0,5 °C, жара переносится хуже, аппетит бывает выше. Расход энергии растёт совсем немного (примерно до 100 ккал), поэтому калории не меняются.
+            </li>
+          )}
+          <li>
+            <b className="text-ink">Нормы цикла:</b> 24–38 дней, месячные до 8 дней. Сильно короткие или длинные циклы, отсутствие месячных больше 90 дней или очень обильные месячные — повод поговорить с врачом. При большом дефиците калорий цикл сбивается одним из первых.
+          </li>
+        </ul>
+      </details>
+    </Card>
   );
 }

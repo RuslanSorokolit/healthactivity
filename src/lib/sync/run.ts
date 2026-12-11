@@ -19,6 +19,7 @@ import { updateGame } from "../game/engine";
 import { brainForPrompt, loadBrain } from "../brain/context";
 import { loadAdviceContext } from "../learning/context";
 import { maybeRunWeekly } from "../learning/weekly";
+import { loadCycleShift } from "../cycle/server";
 import { notifyEvening } from "../push/notify";
 import { notifyChallengeReminders } from "../challenges/remind-server";
 import { sendPush } from "../push/server";
@@ -278,12 +279,17 @@ async function settleChallenges(db: SupabaseClient, userId: string, stats: Recor
 
 export async function recomputeScores(db: SupabaseClient, userId: string, from: string, to: string): Promise<number> {
   const historyFrom = addDays(from, -29);
-  const [days, activities] = await Promise.all([
+  const [days, activities, cycleShift] = await Promise.all([
     loadDays(db, userId, historyFrom, to),
     loadActivities(db, userId, historyFrom, to),
+    // Women's accounts: readiness allows for the normal shifts of the cycle (never blocks scoring).
+    loadCycleShift(db, userId, to).catch((err) => {
+      console.error("[scores] cycle shift failed", err);
+      return null;
+    }),
   ]);
   const dates = days.map((d) => d.date).filter((d) => d >= from && d <= to);
-  const scored = scoreDays(days, activities, dates);
+  const scored = scoreDays(days, activities, dates, cycleShift);
   if (scored.length) {
     const { error } = await db
       .from("daily_scores")
@@ -371,7 +377,8 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
   ]);
 
   const historyStart = addDays(today, -29);
-  const scoredList = scoreDays(days, activities180.filter((a) => a.local_date >= historyStart), [today]);
+  const cycleShift = await loadCycleShift(db, userId, today).catch(() => null);
+  const scoredList = scoreDays(days, activities180.filter((a) => a.local_date >= historyStart), [today], cycleShift);
   const scored = scoredList[0] ?? null;
 
   const maxObserved = activities180.reduce((m, a) => Math.max(m, a.max_hr ?? 0), 0);

@@ -1,7 +1,10 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays } from "../utils/dates";
-import { cycleToday, isFlow, type CycleDay, type CycleSettings, type CycleToday, type Flow } from "./rules";
+import { loadDays } from "../data/days";
+import type { CycleShift } from "../metrics/readiness";
+import { cycleStats, cycleToday, isFlow, periodsFrom, type CycleDay, type CycleSettings, type CycleStats, type CycleToday, type Flow, type Period } from "./rules";
+import { cycleExtras, phaseProfile, shiftOn, type BodyDay, type PhaseProfile } from "./physiology";
 
 export interface CycleState {
   settings: CycleSettings;
@@ -83,4 +86,91 @@ export async function importCycleDays(db: SupabaseClient, userId: string, rows: 
   }
   if (clear.length) await db.from("cycle_days").update({ flow: null }).eq("user_id", userId).eq("source", source).in("date", clear);
   return upserts.length + clear.length;
+}
+
+/** Her own numbers by phase, saved by the weekly run in learning.stats.cycle. */
+export interface StoredCycleProfile {
+  phases: PhaseProfile["phases"];
+  facts: string[];
+  computed_on: string;
+}
+
+export function storedProfileOf(stats: unknown): StoredCycleProfile | null {
+  const c = (stats as { cycle?: StoredCycleProfile } | null | undefined)?.cycle;
+  return c && typeof c === "object" && c.phases && typeof c.phases === "object" ? { phases: c.phases, facts: Array.isArray(c.facts) ? c.facts : [], computed_on: c.computed_on } : null;
+}
+
+/** Logged periods up to today and the lengths learned from them. Null without any period. */
+export function periodsOf(state: CycleState, today: string): { periods: Period[]; stats: CycleStats } | null {
+  const periods = periodsFrom(state.days.filter((d) => d.date <= today));
+  if (!periods.length) return null;
+  return { periods, stats: cycleStats(periods, state.settings) };
+}
+
+/**
+ * For readiness: date → what is normal that day because of the cycle (resting pulse a little
+ * higher and HRV lower before the period, and so on). Null when nothing is adjusted: no cycle
+ * tracking, hormonal contraception (no natural cycle) or no period logged yet.
+ */
+export async function loadCycleShift(
+  db: SupabaseClient,
+  userId: string,
+  today: string,
+  state?: CycleState | null,
+): Promise<((date: string) => CycleShift | null) | null> {
+  const cycle = state !== undefined ? state : await loadCycle(db, userId, today);
+  if (!cycle || cycle.settings.hormonal) return null;
+  const p = periodsOf(cycle, today);
+  if (!p) return null;
+  const { data } = await db.from("learning").select("stats").eq("user_id", userId).maybeSingle();
+  const profile = storedProfileOf(data?.stats)?.phases ?? null;
+  return (date) => shiftOn(date, { periods: p.periods, stats: p.stats, hormonal: false, profile });
+}
+
+/** Her own pattern by phase from about half a year of watch data, check-ins and symptoms. */
+export async function computeCycleProfile(db: SupabaseClient, userId: string, today: string, state: CycleState): Promise<StoredCycleProfile | null> {
+  if (state.settings.hormonal) return null;
+  const p = periodsOf(state, today);
+  if (!p || p.periods.length < 2) return { phases: {}, facts: [], computed_on: today };
+  const from = addDays(today, -183);
+  const to = addDays(today, -1);
+  const [days, checkins, scores] = await Promise.all([
+    loadDays(db, userId, from, to),
+    db.from("checkins").select("date, energy, mood").eq("user_id", userId).gte("date", from).lte("date", to),
+    db.from("daily_scores").select("date, readiness").eq("user_id", userId).gte("date", from).lte("date", to),
+  ]);
+  const check = new Map((checkins.data ?? []).map((c) => [c.date as string, c]));
+  const score = new Map((scores.data ?? []).map((s) => [s.date as string, s.readiness as number | null]));
+  const dates = new Set([...days.map((d) => d.date), ...check.keys()]);
+  const byDay = new Map(days.map((d) => [d.date, d]));
+  const body: BodyDay[] = [...dates].sort().map((date) => {
+    const d = byDay.get(date);
+    const c = check.get(date);
+    return {
+      date,
+      rhr: d?.resting_hr ?? null,
+      hrv: d?.hrv_ms ?? null,
+      sleep_min: d?.sleep?.total_min ?? null,
+      readiness: score.get(date) ?? null,
+      energy: c?.energy != null ? Number(c.energy) : null,
+      mood: c?.mood != null ? Number(c.mood) : null,
+    };
+  });
+  const profile = phaseProfile(p.periods, p.stats, body, state.days);
+  return { phases: profile.phases, facts: profile.facts, computed_on: today };
+}
+
+/** The extra cycle fields for Claude (advice, weekly review, plan). */
+export function cycleExtrasFor(
+  state: CycleState,
+  today: string,
+  opts: { stored?: StoredCycleProfile | null; losingWeight?: boolean; ahead?: number; mentionDoctor?: boolean } = {},
+) {
+  const p = periodsOf(state, today);
+  if (!p) return null;
+  return cycleExtras(
+    { days: state.days, hormonal: state.settings.hormonal, stats: p.stats, periods: p.periods, phase: state.today?.phase ?? null },
+    today,
+    { profile: opts.stored?.phases ?? null, facts: opts.stored?.facts, losingWeight: opts.losingWeight, ahead: opts.ahead, mentionDoctor: opts.mentionDoctor },
+  );
 }

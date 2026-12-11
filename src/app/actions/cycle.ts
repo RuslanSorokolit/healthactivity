@@ -1,8 +1,11 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
+import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
+import { recomputeScores } from "@/lib/sync/run";
 import { endPeriodRows, isFlow, isSymptom, startPeriodRow, type CycleDay } from "@/lib/cycle/rules";
 import { addDays, isIsoDate } from "@/lib/utils/dates";
 import type { FormState } from "./auth";
@@ -24,6 +27,31 @@ async function loadDays(supabase: Db, userId: string, from: string, to: string):
 
 async function ensureSettings(supabase: Db, userId: string) {
   await supabase.from("cycle_settings").upsert({ user_id: userId, enabled: true }, { onConflict: "user_id", ignoreDuplicates: true });
+}
+
+/**
+ * Readiness allows for the normal shifts of the cycle, so after a change to periods or
+ * settings the last five weeks are scored again, in the background. Deleting everything also
+ * forgets the personal phase numbers the weekly run saved.
+ */
+function rescore(userId: string, today: string, opts: { forgetProfile?: boolean } = {}) {
+  if (!hasAdminKey()) return;
+  after(async () => {
+    const admin = createAdminClient();
+    try {
+      if (opts.forgetProfile) {
+        const { data } = await admin.from("learning").select("stats").eq("user_id", userId).maybeSingle();
+        const stats = (data?.stats ?? null) as Record<string, unknown> | null;
+        if (stats && "cycle" in stats) {
+          delete stats.cycle;
+          await admin.from("learning").update({ stats }).eq("user_id", userId);
+        }
+      }
+      await recomputeScores(admin, userId, addDays(today, -34), today);
+    } catch (err) {
+      console.error("[cycle] rescore failed", err);
+    }
+  });
 }
 
 function rowOf(userId: string, d: CycleDay) {
@@ -57,6 +85,7 @@ export async function saveCycleSettings(_prev: FormState, formData: FormData): P
     const days = await loadDays(supabase, userId, f.last_start, f.last_start);
     if (!days[0]?.flow) await supabase.from("cycle_days").upsert(rowOf(userId, { date: f.last_start, flow: "medium", symptoms: days[0]?.symptoms ?? [] }), { onConflict: "user_id,date" });
   }
+  rescore(userId, today);
   refresh();
   return { ok: "Сохранено. Советы будут учитывать цикл." };
 }
@@ -68,6 +97,7 @@ export async function startPeriod(): Promise<FormState> {
   const days = await loadDays(supabase, userId, today, today);
   const { error } = await supabase.from("cycle_days").upsert(rowOf(userId, startPeriodRow(days, today)), { onConflict: "user_id,date" });
   if (error) return { error: "Не получилось сохранить." };
+  rescore(userId, today);
   refresh();
   return { ok: "Отмечено" };
 }
@@ -82,6 +112,7 @@ export async function endPeriod(): Promise<FormState> {
   await supabase.from("cycle_days").update({ ended: false }).eq("user_id", userId).gte("date", addDays(today, -20)).eq("ended", true);
   const { error } = await supabase.from("cycle_days").upsert(rows.map((r) => rowOf(userId, r)), { onConflict: "user_id,date" });
   if (error) return { error: "Не получилось сохранить." };
+  rescore(userId, today);
   refresh();
   return { ok: "Отмечено" };
 }
@@ -119,24 +150,27 @@ export async function setFlow(date: string, flow: string): Promise<FormState> {
       .upsert(rowOf(userId, { date, flow: value, symptoms: row?.symptoms ?? [], ended: value ? row?.ended : false }), { onConflict: "user_id,date" });
     if (error) return { error: "Не получилось сохранить." };
   }
+  if (Boolean(value) !== Boolean(row?.flow)) rescore(userId, today);
   refresh();
   return { ok: "Сохранено" };
 }
 
 /** Turns cycle tracking on or off (off keeps the data; the advice stops using it). */
 export async function setCycleEnabled(enabled: boolean): Promise<FormState> {
-  const { supabase, userId } = await requireUser();
+  const { supabase, userId, today } = await requireUser();
   const { error } = await supabase.from("cycle_settings").upsert({ user_id: userId, enabled }, { onConflict: "user_id" });
   if (error) return { error: "Не получилось сохранить." };
+  rescore(userId, today);
   refresh();
   return { ok: enabled ? "Включено" : "Выключено" };
 }
 
 /** Deletes every logged day and the settings. */
 export async function deleteCycleData(): Promise<FormState> {
-  const { supabase, userId } = await requireUser();
+  const { supabase, userId, today } = await requireUser();
   await supabase.from("cycle_days").delete().eq("user_id", userId);
   await supabase.from("cycle_settings").update({ enabled: false, cycle_len: null, period_len: null, hormonal: false }).eq("user_id", userId);
+  rescore(userId, today, { forgetProfile: true });
   refresh();
   return { ok: "Все записи о цикле удалены." };
 }

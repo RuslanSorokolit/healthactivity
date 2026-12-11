@@ -55,10 +55,23 @@ function pct(value: number, base: number): number {
   return round(((value - base) / base) * 100, 0);
 }
 
+/**
+ * What is normal today because of the menstrual cycle: resting heart rate a little higher
+ * and HRV a little lower in the second half of the cycle, the other way round after the
+ * period. Readiness compares the day with that, so a normal hormonal shift is not read as
+ * poor recovery. `personal` = from her own data.
+ */
+export interface CycleShift {
+  rhr: number;
+  hrvPct: number;
+  personal: boolean;
+}
+
 export function computeReadiness(
   today: ReadinessDay,
   history: ReadinessDay[],
   load?: LoadSummary | null,
+  cycle?: CycleShift | null,
 ): ReadinessResult {
   const prior = history.filter((d) => d.date < today.date).slice(-28);
   const hrvBase = baselineOf(prior.map((d) => d.hrv_ms), 3);
@@ -73,8 +86,9 @@ export function computeReadiness(
     let z: number | null = null;
     let base: number | null = null;
     if (hrvBase) {
-      z = (today.hrv_ms - hrvBase.mean) / hrvBase.sd;
-      base = hrvBase.mean;
+      const expected = hrvBase.mean * (1 + (cycle?.hrvPct ?? 0) / 100);
+      z = (today.hrv_ms - expected) / hrvBase.sd;
+      base = expected;
     } else if (today.hrv_baseline_low != null && today.hrv_baseline_high != null && today.hrv_baseline_high > today.hrv_baseline_low) {
       const mid = (today.hrv_baseline_low + today.hrv_baseline_high) / 2;
       const half = (today.hrv_baseline_high - today.hrv_baseline_low) / 2;
@@ -92,15 +106,19 @@ export function computeReadiness(
         unit: "мс",
         baseline: base,
         deltaPct: d,
-        note: z <= -1 ? "ниже вашей нормы: нервная система восстанавливается хуже" : z >= 1 ? "выше нормы: хорошее восстановление" : "в пределах нормы",
+        note:
+          (z <= -1 ? "ниже вашей нормы: нервная система восстанавливается хуже" : z >= 1 ? "выше нормы: хорошее восстановление" : "в пределах нормы") +
+          (cycle && hrvBase && Math.abs(cycle.hrvPct) >= 2 ? ` (норма с поправкой на фазу цикла: ${cycle.hrvPct > 0 ? "+" : "−"}${Math.abs(Math.round(cycle.hrvPct))}%)` : ""),
       });
     }
   }
 
   // Resting heart rate: lower than usual is good.
   if (today.resting_hr != null && rhrBase) {
-    const z = (rhrBase.mean - today.resting_hr) / rhrBase.sd;
-    const diff = round(today.resting_hr - rhrBase.mean, 0);
+    const expected = rhrBase.mean + (cycle?.rhr ?? 0);
+    const z = (expected - today.resting_hr) / rhrBase.sd;
+    const diff = round(today.resting_hr - expected, 0);
+    const cycleNote = cycle && Math.abs(cycle.rhr) >= 0.5 ? ` (норма с поправкой на фазу цикла: ${cycle.rhr > 0 ? "+" : "−"}${String(Math.abs(round(cycle.rhr, 1))).replace(".", ",")})` : "";
     components.push({
       key: "rhr",
       label: "Пульс покоя",
@@ -108,9 +126,9 @@ export function computeReadiness(
       weight: WEIGHTS.rhr,
       value: today.resting_hr,
       unit: "уд/мин",
-      baseline: round(rhrBase.mean, 0),
-      deltaPct: pct(today.resting_hr, rhrBase.mean),
-      note: diff >= 5 ? `на ${diff} выше нормы: недосып, стресс, алкоголь или начало болезни` : diff >= 3 ? `на ${diff} выше нормы` : diff <= -3 ? "ниже нормы: хороший знак" : "в пределах нормы",
+      baseline: round(expected, 0),
+      deltaPct: pct(today.resting_hr, expected),
+      note: (diff >= 5 ? `на ${diff} выше нормы: недосып, стресс, алкоголь или начало болезни` : diff >= 3 ? `на ${diff} выше нормы` : diff <= -3 ? "ниже нормы: хороший знак" : "в пределах нормы") + cycleNote,
     });
   }
 
