@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { SideNav, TabBar } from "@/components/nav";
 import { SideProfile } from "@/components/side-profile";
 import { CelebrationLoader } from "@/components/celebration-loader";
+import { ResumeRefresh } from "@/components/app-recovery";
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
@@ -17,6 +18,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         {children}
       </main>
       <TabBar />
+      <ResumeRefresh />
       <Suspense fallback={null}>
         <CelebrationLoader />
       </Suspense>
