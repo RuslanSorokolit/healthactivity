@@ -155,6 +155,8 @@ export async function disconnectAndroid(_prev: FormState, _formData: FormData): 
 
 export async function updateAiSettings(_prev: FormState, formData: FormData): Promise<FormState> {
   const { supabase, userId, profile } = await requireUser();
+  // Everyone else gets their model and limit from the owner (Settings → Владелец).
+  if (!profile.is_admin) return { error: "Модель и лимит назначает владелец приложения." };
   const models: Partial<Record<AiTask, keyof typeof AI_MODELS>> = {};
   for (const task of Object.keys(AI_TASKS) as AiTask[]) {
     const v = formData.get(`model_${task}`);

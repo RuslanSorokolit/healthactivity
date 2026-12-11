@@ -1,7 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { callStructured, describeAiError } from "../ai/client";
-import { modelFor } from "../ai/models";
 import { PLAN_SYSTEM } from "../ai/prompts";
 import { dailyWeights, loadActivities, loadDays, loadWeights } from "../data/days";
 import { getProfile, writeRecommendation, type Profile } from "../sync/run";
@@ -177,7 +176,6 @@ export async function buildPlan(db: SupabaseClient, userId: string, planId: stri
     const common = {
       userId,
       task: "plan" as const,
-      model: modelFor(profile.ai_settings, "plan"),
       settings: profile.ai_settings,
       system: PLAN_SYSTEM,
     };

@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { callStructured } from "./client";
-import { modelFor, type AiSettings } from "./models";
+import type { AiSettings } from "./models";
 import { DAILY_SYSTEM } from "./prompts";
 
 export const RecommendationSchema = z.object({
@@ -54,7 +54,6 @@ export async function generateDailyRecommendation(input: {
   const { data, model, costUsd } = await callStructured({
     userId: input.userId,
     task: "daily",
-    model: modelFor(input.settings, "daily"),
     settings: input.settings,
     system: DAILY_SYSTEM,
     effort: "high",

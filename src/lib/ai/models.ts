@@ -21,15 +21,81 @@ export const DEFAULT_DAILY_BUDGET_USD = 1;
 /** The highest daily limit a person can set; the administrator (who pays for the key) up to $50. */
 export const MAX_BUDGET_USD = 3;
 export const MAX_ADMIN_BUDGET_USD = 50;
+/** What new people get until the owner changes it (Settings → Владелец). */
+export const NEW_PERSON_MODEL: AiModel = "claude-sonnet-5-5";
+export const NEW_PERSON_LIMIT_USD = 1;
+/** The highest daily limit the owner can give one person. */
+export const MAX_PERSON_LIMIT_USD = 50;
+/** The highest app-wide daily limit the owner can set. */
+export const MAX_APP_LIMIT_USD = 500;
+
+/** A model, or "off": no Claude for this person. */
+export type AiChoice = AiModel | "off";
+
+export function isAiChoice(v: unknown): v is AiChoice {
+  return v === "off" || isAiModel(v);
+}
+
+/** Rough Claude cost of one active person per month on each model (daily advice, food photos, weekly review). */
+export const MONTHLY_PER_PERSON_USD: Record<AiModel, number> = {
+  "claude-opus-5-5": 9.6,
+  "claude-sonnet-5-5": 4.8,
+  "claude-haiku-5-5": 0.25,
+};
+
+export function choiceLabel(c: AiChoice): string {
+  return c === "off" ? "Claude выключен" : AI_MODELS[c].label;
+}
 /**
  * A safety net for the whole app: all people together in 24 hours. A runaway loop or many
  * new accounts stop here instead of draining the key. AI_APP_DAILY_LIMIT_USD in Vercel overrides it.
  */
 export const DEFAULT_APP_DAILY_LIMIT_USD = 20;
 
-export function appDailyLimit(env: string | undefined = process.env.AI_APP_DAILY_LIMIT_USD): number {
+/** The app-wide 24-hour limit: the owner's setting, else AI_APP_DAILY_LIMIT_USD in Vercel, else $20. */
+export function appDailyLimit(env: string | undefined = process.env.AI_APP_DAILY_LIMIT_USD, owner?: number | null): number {
+  if (typeof owner === "number" && Number.isFinite(owner) && owner > 0) return Math.min(owner, MAX_APP_LIMIT_USD);
   const v = Number(env);
   return Number.isFinite(v) && v > 0 ? v : DEFAULT_APP_DAILY_LIMIT_USD;
+}
+
+/** Who the person is for Claude: the owner (picks own models) or someone whose model and limit the owner sets. */
+export interface AiAccess {
+  isAdmin: boolean;
+  /** Set by the owner for this person; null = the default for new people. */
+  model?: string | null;
+  limitUsd?: number | string | null;
+}
+
+/** The owner's defaults for everyone without a personal setting. */
+export interface AiDefaults {
+  model: AiChoice;
+  limitUsd: number;
+}
+
+export const FALLBACK_DEFAULTS: AiDefaults = { model: NEW_PERSON_MODEL, limitUsd: NEW_PERSON_LIMIT_USD };
+
+/** The person's own choice from the owner: their model, or the default for new people. */
+export function personChoice(access: AiAccess, defaults: AiDefaults = FALLBACK_DEFAULTS): AiChoice {
+  return isAiChoice(access.model) ? access.model : defaults.model;
+}
+
+/**
+ * The model that actually runs a task. The owner picks per task in their own settings;
+ * everyone else gets the model the owner gave them (or the default). null = Claude is off.
+ */
+export function resolveModel(settings: AiSettings | null | undefined, task: AiTask, access: AiAccess, defaults: AiDefaults = FALLBACK_DEFAULTS): AiModel | null {
+  if (access.isAdmin) return modelFor(settings, task);
+  const c = personChoice(access, defaults);
+  return c === "off" ? null : c;
+}
+
+/** The person's 24-hour limit: the owner's own setting, or what the owner gave this person, or the default. */
+export function resolveLimit(settings: AiSettings | null | undefined, access: AiAccess, defaults: AiDefaults = FALLBACK_DEFAULTS): number {
+  if (access.isAdmin) return dailyBudget(settings, true);
+  const v = Number(access.limitUsd);
+  if (access.limitUsd != null && Number.isFinite(v) && v > 0) return Math.min(v, MAX_PERSON_LIMIT_USD);
+  return defaults.limitUsd;
 }
 
 export interface AiSettings {

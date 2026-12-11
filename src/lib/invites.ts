@@ -4,9 +4,18 @@ import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 const GROUP_CODE = /^[A-Za-z0-9_-]{10,40}$/;
 export const MAX_GROUP_MEMBERS = 20;
 
+export interface GroupInfo {
+  id: string;
+  name: string;
+  emoji: string;
+  members: string[];
+}
+
 export type GroupInvite =
-  | { ok: true; id: string; name: string; emoji: string; members: string[] }
-  | { ok: false; reason: "not_found" | "not_admin" | "full" };
+  | ({ ok: true } & GroupInfo)
+  | { ok: false; reason: "not_found" | "full" }
+  /** The owner is not the app's owner: the link registers new people only through open sign-up (email code). */
+  | ({ ok: false; reason: "not_admin" } & GroupInfo);
 
 /** Whether a group link can register new people: the group exists, an admin owns it and it has room. */
 export async function checkGroupInvite(code: string): Promise<GroupInvite> {
@@ -19,8 +28,8 @@ export async function checkGroupInvite(code: string): Promise<GroupInvite> {
   const { data: people } = ids.length ? await admin.from("profiles").select("id, display_name, is_admin").in("id", ids) : { data: [] };
   const owner = (members ?? []).find((m) => m.role === "owner");
   const ownerAdmin = (people ?? []).some((p) => p.id === owner?.user_id && p.is_admin);
-  if (!ownerAdmin) return { ok: false, reason: "not_admin" };
   if (ids.length >= MAX_GROUP_MEMBERS) return { ok: false, reason: "full" };
-  return { ok: true, id: group.id, name: group.name, emoji: group.emoji, members: (people ?? []).map((p) => p.display_name as string).filter(Boolean) };
+  const info: GroupInfo = { id: group.id, name: group.name, emoji: group.emoji, members: (people ?? []).map((p) => p.display_name as string).filter(Boolean) };
+  return ownerAdmin ? { ok: true, ...info } : { ok: false, reason: "not_admin", ...info };
 }
 

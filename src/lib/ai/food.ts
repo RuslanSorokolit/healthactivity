@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { callStructured } from "./client";
-import { modelFor, type AiSettings } from "./models";
+import type { AiSettings } from "./models";
 import { FOOD_SYSTEM } from "./prompts";
 
 export const FoodAnalysisSchema = z.object({
@@ -75,7 +75,6 @@ export async function analyzeFoodPhoto(input: {
   const { data, model, costUsd } = await callStructured({
     userId: input.userId,
     task: "food",
-    model: modelFor(input.settings, "food"),
     settings: input.settings,
     system: FOOD_SYSTEM,
     effort: "high",

@@ -2,7 +2,6 @@ import "server-only";
 import { bodyAgeForPrompt, readBodyAgeCache } from "../body-age/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { callStructured, describeAiError, hasAiKey } from "../ai/client";
-import { modelFor } from "../ai/models";
 import { WEEKLY_DIGEST_SYSTEM, WEEKLY_SYSTEM } from "../ai/prompts";
 import { dailyWeights, loadActivities, loadDays, loadWeights } from "../data/days";
 import { loadActivePlan, loadSessions } from "../plan/load";
@@ -420,7 +419,6 @@ async function reviewWeek(
   const { data, model } = await callStructured({
     userId: profile.id,
     task: "weekly",
-    model: modelFor(profile.ai_settings, "weekly"),
     settings: profile.ai_settings,
     system: WEEKLY_SYSTEM,
     effort: "medium",
@@ -520,7 +518,6 @@ async function digestWeek(
   const { data, model } = await callStructured({
     userId: profile.id,
     task: "weekly",
-    model: modelFor(profile.ai_settings, "weekly"),
     settings: profile.ai_settings,
     system: WEEKLY_DIGEST_SYSTEM,
     effort: "medium",
