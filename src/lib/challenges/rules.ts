@@ -214,3 +214,48 @@ export function shares(values: number[], target: number | null): number[] {
   const top = Math.max(target ?? 0, ...values, 1);
   return values.map((v) => Math.max(0, Math.min(1, v / top)));
 }
+
+// ---------------------------------------------------------------------------
+// Team challenges
+// ---------------------------------------------------------------------------
+
+export interface TeamDef {
+  name: string;
+  emoji: string;
+}
+
+export interface TeamScore extends TeamDef {
+  team: 1 | 2;
+  /** People in the team who accepted. */
+  members: number;
+  total: number;
+  /** Per member who accepted: the team's score, fair for teams of different sizes. */
+  avg: number;
+  won: boolean;
+}
+
+/**
+ * Team scores of a standard challenge. The higher average per member wins; equal averages
+ * (rounded to a tenth) are a draw, and a team with nobody in it cannot win.
+ */
+export function teamScores(teams: TeamDef[], values: Map<string, number>, teamOf: Map<string, number | null>): { scores: TeamScore[]; winner: 1 | 2 | null } {
+  const scores = ([1, 2] as const).map((team) => {
+    const vals = [...values.entries()].filter(([id]) => teamOf.get(id) === team).map(([, v]) => v);
+    const total = vals.reduce((a, b) => a + b, 0);
+    return { ...teams[team - 1], team, members: vals.length, total, avg: vals.length ? total / vals.length : 0, won: false };
+  });
+  const [a, b] = scores;
+  let winner: 1 | 2 | null = null;
+  if (a.members && b.members) {
+    const ra = Math.round(a.avg * 10);
+    const rb = Math.round(b.avg * 10);
+    if (ra !== rb) winner = ra > rb ? 1 : 2;
+  }
+  for (const s of scores) s.won = s.team === winner;
+  return { scores, winner };
+}
+
+export const TEAM_DEFAULTS: TeamDef[] = [
+  { name: "Наша команда", emoji: "🔵" },
+  { name: "Соперники", emoji: "🔴" },
+];

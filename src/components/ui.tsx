@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import type { CSSProperties, ReactNode } from "react";
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from "lucide-react";
+import { SlowLoadHint } from "./app-recovery";
 
 export function Card({
   children,
@@ -144,6 +145,7 @@ export function Skeleton({ className }: { className?: string }) {
 export function PageSkeleton() {
   return (
     <div className="space-y-4 lg:space-y-5" aria-busy="true" aria-label="Загрузка">
+      <SlowLoadHint />
       <Skeleton className="h-16 w-2/3 max-w-md" />
       <Skeleton className="h-56" />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(320px,1fr)] lg:gap-5">

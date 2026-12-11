@@ -132,8 +132,14 @@ async function People() {
     ) : (
       <Card title="Эта неделя" eyebrow={<><Users aria-hidden className="size-3.5" /> Все в приложении</>}>
         <PeopleList people={people} myPoints={myPoints} />
-        {bigGroups.length > 0 && (
+        {people.length >= 2 && (
           <div className="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">
+            <Link
+              href="/people/new?teams=1"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line-2 bg-surface-2 px-3 text-sm font-medium text-ink-2 hover:bg-surface-3"
+            >
+              <span aria-hidden>⚔️</span> Команда на команду
+            </Link>
             {bigGroups.map((g) => (
               <Link
                 key={g.id}

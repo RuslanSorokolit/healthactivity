@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Camera, Check, Upload, X } from "lucide-react";
 import type { FormState } from "@/app/actions/auth";
 import { createChallenge, leaveChallenge, respondChallenge, submitProof, voteProof } from "@/app/actions/challenges";
-import { METRICS, METRIC_KEYS, autoTitle, defaultTarget, type Metric, type Mode, type ProofKind } from "@/lib/challenges/rules";
+import { METRICS, METRIC_KEYS, TEAM_DEFAULTS, autoTitle, defaultTarget, periodWord, type Metric, type Mode, type ProofKind } from "@/lib/challenges/rules";
 import { resizeImage } from "@/lib/image-client";
 import { Avatar } from "@/components/game";
 import { SubmitButton, Spinner, buttonClass } from "@/components/submit-button";
@@ -240,6 +240,8 @@ export interface PickGroup {
   name: string;
   emoji: string;
   members: number;
+  /** Everyone in the group (for filling a team in one tap). */
+  memberIds: string[];
 }
 
 const PERIODS = [
@@ -290,7 +292,7 @@ export function ChallengeForm({
 }: {
   people: PickPerson[];
   groups: PickGroup[];
-  preset: { with: string[]; group: string | null; kind: "metric" | "custom" };
+  preset: { with: string[]; group: string | null; kind: "metric" | "custom"; teams?: boolean; me: string };
 }) {
   const [state, action] = useActionState<FormState, FormData>(createChallenge, {});
   const [group, setGroup] = useState<string | null>(preset.group);
@@ -304,15 +306,51 @@ export function ChallengeForm({
   const [title, setTitle] = useState("");
   const [proof, setProof] = useState<ProofKind>("video");
   const [q, setQ] = useState("");
+  // Team against team.
+  const [teamMode, setTeamMode] = useState(Boolean(preset.teams));
+  const [teamA, setTeamA] = useState<Set<string>>(() => new Set());
+  const [teamB, setTeamB] = useState<Set<string>>(() => new Set());
+  const [names, setNames] = useState<[string, string]>([TEAM_DEFAULTS[0].name, TEAM_DEFAULTS[1].name]);
+  const [emojis, setEmojis] = useState<[string, string]>([TEAM_DEFAULTS[0].emoji, TEAM_DEFAULTS[1].emoji]);
   const query = q.toLocaleLowerCase("ru").replaceAll("ё", "е").trim();
   // A long list gets a search; the people already picked always stay in view.
   const pickable = query ? people.filter((p) => picked.has(p.id) || p.name.toLocaleLowerCase("ru").replaceAll("ё", "е").includes(query)) : people;
 
   const suggested = useMemo(() => defaultTarget(metric, days), [metric, days]);
   const targetNum = Number(target.replace(/\s/g, "").replace(",", ".")) || suggested;
-  const metricTitle = autoTitle(metric, mode, mode === "target" ? targetNum : null, days);
+  const metricTitle = teamMode
+    ? `${names[0] || TEAM_DEFAULTS[0].name} vs ${names[1] || TEAM_DEFAULTS[1].name}: ${METRICS[metric].label.toLowerCase()} ${periodWord(days)}`
+    : autoTitle(metric, mode, mode === "target" ? targetNum : null, days);
   const who = group ? groups.find((g) => g.id === group) : null;
-  const count = who ? who.members - 1 : picked.size;
+  const count = teamMode ? teamA.size + teamB.size : who ? who.members - 1 : picked.size;
+
+  /** Puts a person into team 1 or 2 (out of the other one), or takes them out. */
+  const toggleTeam = (team: 1 | 2, id: string) => {
+    const [mine, setMine, setOther] = team === 1 ? [teamA, setTeamA, setTeamB] : [teamB, setTeamB, setTeamA];
+    const adding = !mine.has(id);
+    setMine((prev) => {
+      const next = new Set(prev);
+      if (adding) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+    if (adding)
+      setOther((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+  };
+  /** One tap: the whole group becomes this team (you always play for your own team). */
+  const fillTeam = (team: 1 | 2, g: PickGroup) => {
+    const ids = g.memberIds.filter((id) => id !== preset.me && (team === 1 || !teamA.has(id)));
+    if (team === 1) {
+      setTeamA(new Set(ids));
+      setTeamB((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
+    } else setTeamB(new Set(ids));
+    setNames((n) => (team === 1 ? [g.name, n[1]] : [n[0], g.name]));
+    setEmojis((e) => (team === 1 ? [g.emoji, e[1]] : [e[0], g.emoji]));
+  };
 
   const toggle = (id: string) => {
     setGroup(null);
@@ -332,57 +370,143 @@ export function ChallengeForm({
       <input type="hidden" name="days" value={days} />
       <input type="hidden" name="start" value={start} />
       <input type="hidden" name="proof" value={proof} />
-      <input type="hidden" name="with" value={group ? "" : [...picked].join(",")} />
-      <input type="hidden" name="group" value={group ?? ""} />
+      <input type="hidden" name="with" value={group || teamMode ? "" : [...picked].join(",")} />
+      <input type="hidden" name="group" value={teamMode ? "" : (group ?? "")} />
+      {teamMode && (
+        <>
+          <input type="hidden" name="teams" value="1" />
+          <input type="hidden" name="team_a" value={[...teamA].join(",")} />
+          <input type="hidden" name="team_b" value={[...teamB].join(",")} />
+          <input type="hidden" name="team_a_emoji" value={emojis[0]} />
+          <input type="hidden" name="team_b_emoji" value={emojis[1]} />
+        </>
+      )}
       {kind === "metric" && <input type="hidden" name="target" value={mode === "target" ? String(targetNum) : ""} />}
 
       <fieldset>
         <legend className="mb-2 text-sm font-semibold">Кого вызываете</legend>
-        {people.length > 8 && (
-          <input
-            type="search"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            // Enter must not send the whole challenge form.
-            onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
-            placeholder="Найти по имени"
-            aria-label="Найти человека"
-            className="field mb-2"
-            enterKeyHint="search"
-            autoComplete="off"
-          />
-        )}
-        <div className="flex flex-wrap gap-2">
-          {pickable.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              aria-pressed={!group && picked.has(p.id)}
-              onClick={() => toggle(p.id)}
-              className={clsx(
-                "inline-flex min-h-11 items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-sm font-medium transition-colors",
-                !group && picked.has(p.id) ? "border-accent/60 bg-accent-wash text-ink" : "border-line-2 bg-surface-2 text-ink-2 hover:bg-surface-3",
-              )}
-            >
-              <Avatar id={p.id} name={p.name} avatar={p.avatar} size={32} />
-              {p.name}
-              {!group && picked.has(p.id) && <Check aria-hidden className="size-4 text-accent" />}
-            </button>
-          ))}
+        <div className="mb-3 grid grid-cols-2 gap-2">
+          <Chip active={!teamMode} onClick={() => setTeamMode(false)}>
+            👤 Людей
+          </Chip>
+          <Chip
+            active={teamMode}
+            onClick={() => {
+              setTeamMode(true);
+              setKind("metric");
+              setMode("most");
+            }}
+          >
+            ⚔️ Команда на команду
+          </Chip>
         </div>
-        {groups.length > 0 && (
-          <div className="mt-3 flex flex-wrap gap-2">
-            {groups.map((g) => (
-              <Chip key={g.id} active={group === g.id} onClick={() => setGroup(group === g.id ? null : g.id)}>
-                <span aria-hidden>{g.emoji}</span> Вся группа «{g.name}»
-              </Chip>
+        {teamMode ? (
+          <div className="space-y-4">
+            {([1, 2] as const).map((team) => {
+              const members = team === 1 ? teamA : teamB;
+              const other = team === 1 ? teamB : teamA;
+              return (
+                <div key={team} className="rounded-2xl border border-line bg-surface-2/60 p-3">
+                  <div className="mb-2 flex items-center gap-2">
+                    <span aria-hidden className="text-xl">
+                      {emojis[team - 1]}
+                    </span>
+                    <input
+                      className="field !py-2"
+                      name={team === 1 ? "team_a_name" : "team_b_name"}
+                      value={names[team - 1]}
+                      onChange={(e) => setNames((n) => (team === 1 ? [e.target.value, n[1]] : [n[0], e.target.value]))}
+                      maxLength={30}
+                      aria-label={team === 1 ? "Название вашей команды" : "Название команды соперников"}
+                    />
+                  </div>
+                  <p className="mb-2 text-xs text-ink-2">{team === 1 ? "Ваша команда: вы уже в ней. Добавьте, кто играет с вами." : "Команда соперников."}</p>
+                  {groups.length > 0 && (
+                    <div className="mb-2 flex flex-wrap gap-1.5">
+                      {groups.map((g) => (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => fillTeam(team, g)}
+                          className="inline-flex min-h-8 items-center gap-1 rounded-full border border-dashed border-line-2 px-2.5 text-xs font-medium text-ink-2 hover:bg-surface-3"
+                        >
+                          <span aria-hidden>{g.emoji}</span> Вся группа «{g.name}»
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-1.5">
+                    {pickable.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        aria-pressed={members.has(p.id)}
+                        onClick={() => toggleTeam(team, p.id)}
+                        className={clsx(
+                          "inline-flex min-h-10 items-center gap-1.5 rounded-full border py-1 pl-1 pr-2.5 text-sm font-medium transition-colors",
+                          members.has(p.id) ? "border-accent/60 bg-accent-wash text-ink" : other.has(p.id) ? "border-line bg-transparent text-ink-3" : "border-line-2 bg-surface-2 text-ink-2 hover:bg-surface-3",
+                        )}
+                      >
+                        <Avatar id={p.id} name={p.name} avatar={p.avatar} size={28} />
+                        {p.name}
+                        {members.has(p.id) && <Check aria-hidden className="size-4 text-accent" />}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+            <p className="text-xs text-ink-3">Побеждает команда, у которой больше в среднем на человека: честно, даже если в командах разное число людей.</p>
+          </div>
+        ) : (
+          <>
+          {people.length > 8 && (
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              // Enter must not send the whole challenge form.
+              onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
+              placeholder="Найти по имени"
+              aria-label="Найти человека"
+              className="field mb-2"
+              enterKeyHint="search"
+              autoComplete="off"
+            />
+          )}
+          <div className="flex flex-wrap gap-2">
+            {pickable.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                aria-pressed={!group && picked.has(p.id)}
+                onClick={() => toggle(p.id)}
+                className={clsx(
+                  "inline-flex min-h-11 items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-sm font-medium transition-colors",
+                  !group && picked.has(p.id) ? "border-accent/60 bg-accent-wash text-ink" : "border-line-2 bg-surface-2 text-ink-2 hover:bg-surface-3",
+                )}
+              >
+                <Avatar id={p.id} name={p.name} avatar={p.avatar} size={32} />
+                {p.name}
+                {!group && picked.has(p.id) && <Check aria-hidden className="size-4 text-accent" />}
+              </button>
             ))}
           </div>
+          {groups.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {groups.map((g) => (
+                <Chip key={g.id} active={group === g.id} onClick={() => setGroup(group === g.id ? null : g.id)}>
+                  <span aria-hidden>{g.emoji}</span> Вся группа «{g.name}»
+                </Chip>
+              ))}
+            </div>
+          )}
+          <p className="mt-2 text-xs text-ink-3">Можно выбрать одного человека, нескольких или всю группу.</p>
+          </>
         )}
-        <p className="mt-2 text-xs text-ink-3">Можно выбрать одного человека, нескольких или всю группу.</p>
       </fieldset>
 
-      <fieldset>
+      <fieldset hidden={teamMode}>
         <legend className="mb-2 text-sm font-semibold">Какой вызов</legend>
         <div className="grid grid-cols-2 gap-2">
           <Chip active={kind === "metric"} onClick={() => setKind("metric")}>
@@ -410,7 +534,7 @@ export function ChallengeForm({
               соревнование между разными людьми.
             </p>
           </fieldset>
-          <fieldset>
+          <fieldset hidden={teamMode}>
             <legend className="mb-2 text-sm font-semibold">Как побеждают</legend>
             <div className="grid grid-cols-2 gap-2">
               <Chip active={mode === "most"} onClick={() => setMode("most")}>

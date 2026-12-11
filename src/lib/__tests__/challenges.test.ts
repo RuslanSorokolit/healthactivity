@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   approvalsNeeded,
+  teamScores,
   autoTitle,
   dayValue,
   defaultTarget,
@@ -83,5 +84,24 @@ describe("challenge rules", () => {
   it("scales bars to the leader or the target", () => {
     expect(shares([50, 100], null)).toEqual([0.5, 1]);
     expect(shares([50, 100], 200)).toEqual([0.25, 0.5]);
+  });
+});
+
+describe("team challenges", () => {
+  const teams = [
+    { name: "Семья", emoji: "🏡" },
+    { name: "Друзья", emoji: "🤝" },
+  ];
+  it("compares the average per member, so team size does not matter", () => {
+    const values = new Map([["a", 9000], ["b", 11000], ["c", 12000]]);
+    const teamOf = new Map<string, number | null>([["a", 1], ["b", 1], ["c", 2]]);
+    const { scores, winner } = teamScores(teams, values, teamOf);
+    expect(scores.map((s) => [s.members, s.total, s.avg])).toEqual([[2, 20000, 10000], [1, 12000, 12000]]);
+    expect(winner).toBe(2);
+    expect(scores[1].won).toBe(true);
+  });
+  it("is a draw on equal averages, and an empty team cannot win", () => {
+    expect(teamScores(teams, new Map([["a", 5], ["c", 5]]), new Map([["a", 1], ["c", 2]])).winner).toBeNull();
+    expect(teamScores(teams, new Map([["a", 5]]), new Map([["a", 1]])).winner).toBeNull();
   });
 });

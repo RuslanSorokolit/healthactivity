@@ -134,3 +134,14 @@ export function resultMessage(
     tag: `ch-${c.id}`,
   };
 }
+
+/** The result of a team challenge for one player. */
+export function teamResultMessage(c: ChallengeRef, teams: Array<{ name: string; emoji: string }>, myTeam: 1 | 2 | null, winner: 1 | 2 | null): PushMessage {
+  const w = winner ? teams[winner - 1] : null;
+  const body = !w
+    ? "Ничья: команды набрали поровну."
+    : myTeam === winner
+      ? `🏆 Ваша команда ${w.emoji} ${clip(w.name, 30)} победила!`
+      : `Победила команда ${w.emoji} ${clip(w.name, 30)}. Реванш?`;
+  return { kind: "challenges", title: `Итоги: ${quote(c.title)}`, body, url: challengeUrl(c.id), tag: `ch-${c.id}` };
+}

@@ -57,6 +57,12 @@ export function outcomeText(v: ChallengeView): { text: string; good: boolean } {
       reason === "no_answer" ? "Никто не ответил на вызов" : reason === "declined" ? "Вызов не приняли" : reason === "left" ? "Участники вышли из вызова" : "Вызов отменён";
     return { text, good: false };
   }
+  if (v.teams) {
+    if (c.result.reason === "team_empty") return { text: "Одна из команд так и не собралась", good: false };
+    const w = v.teams.find((t) => t.won);
+    if (!w) return { text: "🤝 Ничья: команды набрали поровну", good: false };
+    return w.team === v.myTeam ? { text: `🏆 Ваша команда ${w.emoji} ${w.name} победила!`, good: true } : { text: `🏆 Победила команда ${w.emoji} ${w.name}`, good: false };
+  }
   const winners = v.players.filter((p) => p.won);
   const meWon = winners.some((p) => p.is_me);
   if (c.kind === "custom") {
@@ -126,6 +132,64 @@ export function MetricStandings({ v, limit }: { v: ChallengeView; limit?: number
   );
 }
 
+/**
+ * Team against team: each team's average per member (that is what decides), and with
+ * `members` the people of each team under it.
+ */
+export function TeamStandings({ v, members = false }: { v: ChallengeView; members?: boolean }) {
+  const { c } = v;
+  if (!c.metric || !v.teams) return null;
+  const def = METRICS[c.metric];
+  const color = challengeColor(v);
+  const leader = v.teams[0].avg === v.teams[1].avg ? null : v.teams[0].avg > v.teams[1].avg ? 1 : 2;
+  return (
+    <div className="space-y-4">
+      {v.teams.map((t) => {
+        const people = v.players.filter((p) => p.team === t.team);
+        const waiting = v.others.filter((p) => p.team === t.team && p.status === "invited");
+        return (
+          <div key={t.team}>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className={clsx("min-w-0 truncate text-[15px]", t.team === v.myTeam ? "font-bold" : "font-semibold")}>
+                <span aria-hidden>{t.emoji} </span>
+                {t.name}
+                {t.team === v.myTeam && <span className="ml-1.5 text-xs font-normal text-ink-2">ваша</span>}
+                {t.won && " 🏆"}
+              </span>
+              <span className="tabular shrink-0 text-[13px] text-ink-2">
+                {t.members ? def.format(t.avg) : "—"}
+                <span className="text-ink-3"> на чел.</span>
+              </span>
+            </div>
+            <div className="mt-1.5">
+              <ProgressBar share={t.share} color={color} good={t.won || (c.status !== "finished" && leader === t.team && t.members > 0)} />
+            </div>
+            {members && (
+              <ul className="mt-2.5 space-y-1.5">
+                {people.map((p) => (
+                  <li key={p.user_id} className="flex items-center gap-2 text-sm">
+                    <Avatar id={p.user_id} name={p.name} avatar={p.avatar} size={26} badge={false} />
+                    <span className={clsx("min-w-0 flex-1 truncate", p.is_me ? "font-bold" : "font-medium")}>{p.is_me ? "Вы" : p.name}</span>
+                    <span className="tabular shrink-0 text-[13px] text-ink-2">{def.format(p.value ?? 0)}</span>
+                  </li>
+                ))}
+                {waiting.map((p) => (
+                  <li key={p.user_id} className="flex items-center gap-2 text-sm text-ink-3">
+                    <Avatar id={p.user_id} name={p.name} avatar={p.avatar} size={26} badge={false} />
+                    <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                    <span className="shrink-0 text-xs">ещё не ответил(а)</span>
+                  </li>
+                ))}
+                {people.length === 0 && waiting.length === 0 && <li className="text-xs text-ink-3">В команде никого не осталось.</li>}
+              </ul>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /** Players of a custom challenge with where their proof stands. */
 export function ProofStandings({ v }: { v: ChallengeView }) {
   return (
@@ -159,7 +223,12 @@ export function ChallengeCard({ v }: { v: ChallengeView }) {
         </div>
         <ChevronRight aria-hidden className="mt-2 size-5 shrink-0 text-ink-3" />
       </div>
-      {open && v.players.length > 1 && (
+      {open && v.teams && (
+        <div className="mt-3">
+          <TeamStandings v={v} />
+        </div>
+      )}
+      {open && !v.teams && v.players.length > 1 && (
         <div className="mt-3">{c.kind === "metric" ? <MetricStandings v={v} limit={3} /> : <ProofStandings v={v} />}</div>
       )}
       {open && waiting.length > 0 && <p className="mt-2 text-xs text-ink-2">Ждём ответа: {names(waiting)}</p>}

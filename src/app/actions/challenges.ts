@@ -7,7 +7,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { addDays, nowMs } from "@/lib/utils/dates";
-import { METRIC_KEYS, autoTitle, defaultTarget, hasEnded, isMetric } from "@/lib/challenges/rules";
+import { METRICS, METRIC_KEYS, autoTitle, defaultTarget, hasEnded, isMetric, periodWord } from "@/lib/challenges/rules";
 import { PROOF_BUCKET, loadChallenges, recountProof, settleOne } from "@/lib/challenges/server";
 import { notifyInvited, notifyProof, notifyResponse, notifyVerdict } from "@/lib/push/notify";
 import type { FormState } from "./auth";
@@ -29,7 +29,17 @@ const CreateSchema = z.object({
   start: z.enum(["today", "tomorrow"]).catch("today"),
   with: z.string().optional(),
   group: z.string().optional(),
+  // Team against team.
+  teams: z.literal("1").optional(),
+  team_a: z.string().optional(),
+  team_b: z.string().optional(),
+  team_a_name: z.string().trim().max(30).optional(),
+  team_b_name: z.string().trim().max(30).optional(),
+  team_a_emoji: z.string().trim().max(8).optional(),
+  team_b_emoji: z.string().trim().max(8).optional(),
 });
+
+const ids = (raw: string | undefined, userId: string) => [...new Set((raw ?? "").split(",").map((s) => s.trim()).filter((s) => UUID.test(s) && s !== userId))];
 
 /** "Бросить вызов": one person, several people, or a whole group. */
 export async function createChallenge(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -40,24 +50,45 @@ export async function createChallenge(_prev: FormState, formData: FormData): Pro
   const f = parsed.data;
   const admin = createAdminClient();
 
-  // Who is invited: a whole group, or anyone this person may see in «Люди».
+  // Who is invited: a whole group, two teams, or anyone this person may see in «Люди».
   let groupId: string | null = null;
   let invited: string[] = [];
-  if (f.group && UUID.test(f.group)) {
+  let teams: Array<{ name: string; emoji: string }> | null = null;
+  const teamOf = new Map<string, 1 | 2>();
+  if (f.teams === "1") {
+    const a = ids(f.team_a, userId);
+    const b = ids(f.team_b, userId).filter((id) => !a.includes(id));
+    if (!b.length) return { error: "Добавьте хотя бы одного человека в команду соперников." };
+    for (const id of [...a, ...b]) {
+      let check = await supabase.rpc("can_see_person", { p_user: id });
+      if (check.error) check = await supabase.rpc("is_group_mate", { p_user: id });
+      if (check.data !== true) return { error: "Кого-то из выбранных нет в списке «Люди». Обновите страницу и выберите снова." };
+    }
+    if (f.kind !== "metric") return { error: "Команда на команду соревнуется по данным часов." };
+    const clean = (v: string | undefined, fallback: string) => (v && v.length ? v : fallback);
+    teams = [
+      { name: clean(f.team_a_name, "Наша команда"), emoji: clean(f.team_a_emoji, "🔵") },
+      { name: clean(f.team_b_name, "Соперники"), emoji: clean(f.team_b_emoji, "🔴") },
+    ];
+    invited = [...a, ...b];
+    for (const id of a) teamOf.set(id, 1);
+    for (const id of b) teamOf.set(id, 2);
+    teamOf.set(userId, 1);
+  } else if (f.group && UUID.test(f.group)) {
     const { data: me } = await supabase.from("group_members").select("group_id").eq("group_id", f.group).eq("user_id", userId).maybeSingle();
     if (!me) return { error: "Вы не в этой группе." };
     const { data: members } = await supabase.from("group_members").select("user_id").eq("group_id", f.group);
     groupId = f.group;
     invited = (members ?? []).map((m) => m.user_id as string).filter((id) => id !== userId);
   } else {
-    const ids = [...new Set((f.with ?? "").split(",").map((s) => s.trim()).filter((s) => UUID.test(s) && s !== userId))];
-    for (const id of ids) {
+    const picked = ids(f.with, userId);
+    for (const id of picked) {
       let check = await supabase.rpc("can_see_person", { p_user: id });
       // Before the directory migration: group mates only.
       if (check.error) check = await supabase.rpc("is_group_mate", { p_user: id });
       if (check.data !== true) return { error: "Этого человека нет в списке «Люди». Обновите страницу и выберите снова." };
     }
-    invited = ids;
+    invited = picked;
   }
   if (!invited.length) return { error: groupId ? "В группе пока никого, кроме вас." : "Выберите, кого вызвать." };
   if (invited.length + 1 > MAX_PLAYERS) return { error: `В одном вызове до ${MAX_PLAYERS} человек.` };
@@ -71,14 +102,17 @@ export async function createChallenge(_prev: FormState, formData: FormData): Pro
   let row: Record<string, unknown>;
   if (f.kind === "metric") {
     if (!isMetric(f.metric)) return { error: "Выберите, в чём соревнуемся." };
-    const target = f.mode === "target" ? (f.target ?? defaultTarget(f.metric, f.days)) : null;
+    const mode = teams ? "most" : f.mode;
+    const target = mode === "target" ? (f.target ?? defaultTarget(f.metric, f.days)) : null;
     row = {
       kind: "metric",
       metric: f.metric,
-      mode: f.mode,
+      mode,
       target,
-      title: f.title || autoTitle(f.metric, f.mode, target, f.days),
+      title: f.title || (teams ? `${teams[0].name} vs ${teams[1].name}: ${METRICS[f.metric].label.toLowerCase()} ${periodWord(f.days)}`.slice(0, 80) : autoTitle(f.metric, mode, target, f.days)),
       details: f.details || null,
+      // Only team challenges carry the column, so ordinary ones work before the migration.
+      ...(teams ? { teams } : {}),
     };
   } else {
     if (!f.title) return { error: "Напишите, что нужно сделать." };
@@ -93,8 +127,8 @@ export async function createChallenge(_prev: FormState, formData: FormData): Pro
   if (error || !created) return { error: error?.message ?? "Не удалось создать вызов." };
   const now = new Date().toISOString();
   const { error: pErr } = await admin.from("challenge_participants").insert([
-    { challenge_id: created.id, user_id: userId, status: "accepted", responded_at: now },
-    ...invited.map((id) => ({ challenge_id: created.id, user_id: id, status: "invited" })),
+    { challenge_id: created.id, user_id: userId, status: "accepted", responded_at: now, ...(teams ? { team: 1 } : {}) },
+    ...invited.map((id) => ({ challenge_id: created.id, user_id: id, status: "invited", ...(teams ? { team: teamOf.get(id) } : {}) })),
   ]);
   if (pErr) {
     await admin.from("challenges").delete().eq("id", created.id);

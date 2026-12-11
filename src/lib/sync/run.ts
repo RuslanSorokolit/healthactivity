@@ -13,6 +13,7 @@ import { generateDailyRecommendation } from "../ai/recommendation";
 import { describeAiError, hasAiKey } from "../ai/client";
 import type { AiSettings } from "../ai/models";
 import { settleForUser } from "../challenges/server";
+import { settleSeason } from "../game/season-server";
 import { alcoholForPrompt, type DrinkRow } from "../alcohol/rules";
 import { updateGame } from "../game/engine";
 import { brainForPrompt, loadBrain } from "../brain/context";
@@ -40,6 +41,7 @@ export interface Profile {
   is_admin: boolean;
   avatar?: string | null;
   share?: unknown;
+  created_at?: string;
 }
 
 export interface SyncOutcome {
@@ -253,13 +255,18 @@ export async function afterNewData(
   return stats;
 }
 
-/** Sums up challenges whose time has come, now that the day totals are fresh. Never fails the sync. */
+/** Sums up challenges (and last month's season) whose time has come, now that the day totals are fresh. Never fails the sync. */
 async function settleChallenges(db: SupabaseClient, userId: string, stats: Record<string, unknown>) {
   try {
     const settled = await settleForUser(db, userId, Date.now());
     if (settled) stats.challenges_settled = settled;
   } catch (err) {
     stats.challenge_error = err instanceof Error ? err.message : String(err);
+  }
+  try {
+    if (await settleSeason(db, Date.now())) stats.season_settled = true;
+  } catch (err) {
+    stats.season_error = err instanceof Error ? err.message : String(err);
   }
 }
 
