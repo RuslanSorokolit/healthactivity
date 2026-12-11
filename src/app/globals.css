@@ -196,3 +196,47 @@ body::before {
 @media (prefers-reduced-motion: reduce) {
   .animate-pop-in, .animate-float-up, .animate-flicker, .animate-grow-x, .animate-grow-y, .animate-frame-glow { animation: none; }
 }
+
+/* ---------- PREVIEW ONLY: background ideas (components/backdrop-preview.tsx) ---------- */
+html[data-bgv] body::before { display: none; }
+html[data-bgv="photo"] body::before, html[data-bgv="sections"] body::before { display: block; }
+
+/* 1. Living gradient: soft colored light that follows today's readiness and drifts very slowly.
+   Only transform is animated (GPU), the gradients are painted once. */
+.bg-aurora { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; transition: opacity 1s; }
+.bg-aurora .blob { position: absolute; border-radius: 50%; will-change: transform; transition: background 1.2s ease; }
+.bg-aurora .b1 { width: 110vmax; height: 80vmax; left: -35vmax; top: -45vmax; animation: drift-a 48s ease-in-out infinite alternate; }
+.bg-aurora .b2 { width: 90vmax; height: 70vmax; right: -40vmax; top: -38vmax; animation: drift-b 60s ease-in-out infinite alternate; }
+.bg-aurora .b3 { width: 80vmax; height: 60vmax; left: 10vmax; top: -20vmax; animation: drift-c 72s ease-in-out infinite alternate; }
+.bg-aurora[data-tone="good"] .b1 { background: radial-gradient(closest-side, rgba(61, 220, 151, 0.34), transparent); }
+.bg-aurora[data-tone="good"] .b2 { background: radial-gradient(closest-side, rgba(34, 211, 238, 0.24), transparent); }
+.bg-aurora[data-tone="good"] .b3 { background: radial-gradient(closest-side, rgba(163, 230, 53, 0.10), transparent); }
+.bg-aurora[data-tone="ok"] .b1 { background: radial-gradient(closest-side, rgba(251, 191, 36, 0.32), transparent); }
+.bg-aurora[data-tone="ok"] .b2 { background: radial-gradient(closest-side, rgba(251, 113, 133, 0.26), transparent); }
+.bg-aurora[data-tone="ok"] .b3 { background: radial-gradient(closest-side, rgba(251, 146, 60, 0.12), transparent); }
+.bg-aurora[data-tone="low"] .b1 { background: radial-gradient(closest-side, rgba(99, 102, 241, 0.38), transparent); }
+.bg-aurora[data-tone="low"] .b2 { background: radial-gradient(closest-side, rgba(56, 189, 248, 0.20), transparent); }
+.bg-aurora[data-tone="low"] .b3 { background: radial-gradient(closest-side, rgba(139, 92, 246, 0.12), transparent); }
+.bg-aurora[data-tone="none"] .b1 { background: radial-gradient(closest-side, rgba(61, 220, 151, 0.12), transparent); }
+@keyframes drift-a { to { transform: translate3d(8vmax, 6vmax, 0) scale(1.08); } }
+@keyframes drift-b { to { transform: translate3d(-10vmax, 8vmax, 0) scale(0.94); } }
+@keyframes drift-c { to { transform: translate3d(6vmax, -4vmax, 0) scale(1.12); } }
+
+/* 2–3. A picture only at the top: already blurred in the file (no CSS blur filter), darkened,
+   melting into the page color. It scrolls with the page, so nothing repaints while scrolling. */
+.bg-photo { position: absolute; top: 0; left: 0; right: 0; height: 520px; z-index: 0; pointer-events: none;
+  background-size: cover; background-position: 50% 70%; }
+.bg-photo .shade { position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(7, 8, 11, 0.34) 0%, rgba(7, 8, 11, 0.10) 22%, rgba(7, 8, 11, 0.16) 50%, rgba(7, 8, 11, 0.66) 80%, var(--page) 100%); }
+.bg-photo[data-photo="eda-svezhaya"] .shade { background: linear-gradient(180deg, rgba(7, 8, 11, 0.66) 0%, rgba(7, 8, 11, 0.6) 30%, rgba(7, 8, 11, 0.66) 60%, rgba(7, 8, 11, 0.84) 80%, var(--page) 100%); }
+@media (min-width: 1024px) { .bg-photo { left: 248px; height: 600px; background-position: 50% 58%; } }
+html[data-bgv="photo"] main, html[data-bgv="sections"] main { position: relative; z-index: 1; }
+/* The readiness card turns to frosted glass over the picture (one element, so the blur is cheap). */
+html[data-bgv="photo"] .hero-card, html[data-bgv="sections"] .hero-card {
+  background: linear-gradient(180deg, rgba(14, 16, 22, 0.54), rgba(12, 14, 19, 0.68));
+  -webkit-backdrop-filter: blur(22px) saturate(1.3);
+  backdrop-filter: blur(22px) saturate(1.3);
+  border-color: rgba(255, 255, 255, 0.11); }
+/* Small grey text in page headers gets a touch lighter over color or pictures. */
+html[data-bgv] main header .text-ink-2 { color: #c3c9d2; }
+@media (prefers-reduced-motion: reduce) { .bg-aurora .blob { animation: none; } }

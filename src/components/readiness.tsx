@@ -113,7 +113,7 @@ export function ReadinessHero({
 }) {
   const { text, tone } = readinessLabel(score);
   return (
-    <section className="hero-card relative overflow-hidden rounded-[28px] p-5 sm:p-6 lg:grid lg:grid-cols-[auto_minmax(0,1fr)_minmax(340px,400px)] lg:items-center lg:gap-9 lg:p-8">
+    <section data-readiness={tone} className="hero-card relative overflow-hidden rounded-[28px] p-5 sm:p-6 lg:grid lg:grid-cols-[auto_minmax(0,1fr)_minmax(340px,400px)] lg:items-center lg:gap-9 lg:p-8">
       <div className="flex justify-center">
         <ReadinessRing score={score} size={176} label="готовность" />
       </div>
