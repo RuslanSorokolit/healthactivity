@@ -171,3 +171,70 @@ describe("Health Sync shortcut: whole text", () => {
     expect(noTime.problems).toContain("sleep_no_time");
   });
 });
+
+describe("Health Sync shortcut: the ready-made one (scripts/shortcut), iPhone in Ukrainian", () => {
+  const text = [
+    "#ver 1",
+    "#steps",
+    "2026-12-08T00:00:00+08:00",
+    "2026-12-09T00:00:00+08:00",
+    "2026-12-10T00:00:00+08:00",
+    "4 120",
+    "9\u00a0876",
+    "2 301",
+    "#energy",
+    "2026-12-09T00:00:00+08:00",
+    "2026-12-10T00:00:00+08:00",
+    "512,345",
+    "120,5",
+    "#exercise",
+    "#distance",
+    "2026-12-09T00:00:00+08:00",
+    "2026-12-10T00:00:00+08:00",
+    "3,4",
+    "7,25",
+    "#rhr",
+    "2026-12-10T08:05:00+08:00",
+    "61",
+    "#hrv",
+    "2026-12-10T01:12:00+08:00",
+    "2026-12-10T05:40:00+08:00",
+    "38,5",
+    "44,5",
+    "#weight",
+    "#sleep",
+    "2026-12-09T23:30:00+08:00",
+    "2026-12-10T01:00:00+08:00",
+    "2026-12-10T02:00:00+08:00",
+    "2026-12-10T02:10:00+08:00",
+    "2026-12-10T01:00:00+08:00",
+    "2026-12-10T02:00:00+08:00",
+    "2026-12-10T02:10:00+08:00",
+    "2026-12-10T06:30:00+08:00",
+    "Основний",
+    "Глибокий",
+    "Неспання",
+    "REM",
+    "#end",
+  ].join("\n");
+
+  it("reads every section and the night", () => {
+    const r = parseShortcut(text, TZ, TODAY);
+    const d = new Map(r.batch.daily.map((x) => [x.date, x]));
+    expect(d.get("2026-12-09")).toMatchObject({ steps: 9876 });
+    expect(d.get("2026-12-09")?.distance_m).toBeUndefined(); // the oldest day of a list is cut by the window
+    expect(d.get("2026-12-10")).toMatchObject({ steps: 2301, active_kcal: 121, distance_m: 7250, resting_hr: 61, hrv_ms: 41.5 });
+    expect(r.batch.sleep[0]).toMatchObject({ date: "2026-12-10", deep_min: 60, rem_min: 260, light_min: 90, awake_min: 10, total_min: 410 });
+    expect(r.problems).toEqual([]);
+  });
+
+  it("knows Ukrainian stage names and dates", () => {
+    expect(stageOf("Глибокий")).toBe("deep");
+    expect(stageOf("Основний")).toBe("core");
+    expect(stageOf("Неспання")).toBe("awake");
+    expect(stageOf("У ліжку")).toBe("inbed");
+    expect(stageOf("Швидкий сон")).toBe("rem");
+    expect(readStamp("10 груд. 2026 р. о 07:30", TZ)).toMatchObject({ date: "2026-12-10", time: "07:30:00" });
+    expect(readStamp("3 квіт. 2026 р., 23:05", TZ)).toMatchObject({ date: "2026-04-03", time: "23:05:00" });
+  });
+});
