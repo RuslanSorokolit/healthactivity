@@ -29,6 +29,14 @@ export const SHORTCUT_RUN_URL = `shortcuts://run-shortcut?name=${encodeURICompon
  * It asks for the personal link once, while it is being added, so one file serves everyone.
  */
 export const SHORTCUT_INSTALL_URL = "/shortcuts/health-sync.shortcut";
+/**
+ * The same shortcut shared from the Shortcuts app as an iCloud link. An installed iPhone web app
+ * opens other sites in an in-app browser that shows a blank page for a .shortcut download, but an
+ * iCloud page has a «Get Shortcut» button that opens the Shortcuts app. Empty = use the file.
+ */
+export const SHORTCUT_ICLOUD_URL: string = "";
+/** Where «Установить команду» leads. */
+export const SHORTCUT_GET_URL = SHORTCUT_ICLOUD_URL || SHORTCUT_INSTALL_URL;
 
 /** Days older than this are ignored. */
 const KEEP_DAYS = 120;

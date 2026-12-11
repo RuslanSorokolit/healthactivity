@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { formatDayRu, formatTimeIn, localDate } from "@/lib/utils/dates";
-import { SHORTCUT_INSTALL_URL, SHORTCUT_NAME, SHORTCUT_RUN_URL } from "@/lib/sources/apple/shortcut";
+import { SHORTCUT_GET_URL, SHORTCUT_ICLOUD_URL, SHORTCUT_NAME, SHORTCUT_RUN_URL } from "@/lib/sources/apple/shortcut";
 import { buttonClass } from "@/components/button-class";
 import { Card, Notice } from "@/components/ui";
 import { AppleConnectButton, CopyField, DisconnectApple, InstallShortcutButton, LangTabs } from "./settings-client";
@@ -120,6 +120,9 @@ const LABELS = {
     runNow: "Запускать сразу",
     askBefore: "Спрашивать до запуска",
     next: "Далее",
+    open: "Открыть",
+    getShortcut: "Получить быструю команду",
+    setUp: "Настроить быструю команду",
     addShortcut: "Добавить быструю команду",
     paste: "Вставить",
     download: "Загрузить",
@@ -166,6 +169,9 @@ const LABELS = {
     runNow: "Запускати одразу",
     askBefore: "Запитувати перед запуском",
     next: "Далі",
+    open: "Відкрити",
+    getShortcut: "Отримати швидку команду",
+    setUp: "Налаштувати швидку команду",
     addShortcut: "Додати швидку команду",
     paste: "Вставити",
     download: "Завантажити",
@@ -174,6 +180,9 @@ const LABELS = {
 } as const;
 
 type Labels = (typeof LABELS)[keyof typeof LABELS];
+
+/** First step number of part 2: the iCloud page adds one step to part 1. */
+const PART2 = SHORTCUT_ICLOUD_URL ? 6 : 5;
 
 /** The ready-made shortcut: one button installs it, the link is pasted once. */
 function ReadyShortcutSteps({ t, link }: { t: Labels; link: string }) {
@@ -184,24 +193,46 @@ function ReadyShortcutSteps({ t, link }: { t: Labels; link: string }) {
         <li>Делайте всё на том iPhone, к которому подключены часы. Откройте на нём эту страницу.</li>
         <li>
           Нажмите кнопку ниже. Она скопирует вашу личную ссылку и откроет готовую команду.
-          <div className="mt-2">{link ? <InstallShortcutButton link={link} href={SHORTCUT_INSTALL_URL} /> : null}</div>
-          <span className="mt-2 block text-xs text-ink-2">
-            Если iPhone спросит, загрузить ли файл, нажмите <Q>{t.download}</Q>. Потом нажмите на значок загрузок (кружок со стрелкой вниз) в адресной строке Safari и выберите{" "}
-            <Code>{SHORTCUT_NAME}</Code>.
-          </span>
+          <div className="mt-2">{link ? <InstallShortcutButton link={link} href={SHORTCUT_GET_URL} /> : null}</div>
+          {!SHORTCUT_ICLOUD_URL && (
+            <span className="mt-2 block text-xs text-ink-2">
+              Если iPhone спросит, загрузить ли файл, нажмите <Q>{t.download}</Q>. Потом нажмите на значок загрузок (кружок со стрелкой вниз) в адресной строке Safari и выберите{" "}
+              <Code>{SHORTCUT_NAME}</Code>.
+            </span>
+          )}
         </li>
-        <li>
-          Откроется приложение <Q>{t.app}</Q> с командой <Code>{SHORTCUT_NAME}</Code>. Нажмите <Q>{t.addShortcut}</Q>
-          <En>Add Shortcut</En>.
-        </li>
-        <li>
-          Появится поле для ссылки. Нажмите на него, затем <Q>{t.paste}</Q>
-          <En>Paste</En>: вставится ваша ссылка. Нажмите синюю кнопку внизу экрана.
-        </li>
+        {SHORTCUT_ICLOUD_URL ? (
+          <>
+            <li>
+              Откроется страница iCloud с красным сердечком <Code>{SHORTCUT_NAME}</Code>. Нажмите на ней <Q>{t.getShortcut}</Q>
+              <En>Get Shortcut</En>. Если iPhone спросит, открыть ли <Q>{t.app}</Q>, нажмите <Q>{t.open}</Q>.
+            </li>
+            <li>
+              В приложении <Q>{t.app}</Q> нажмите <Q>{t.setUp}</Q>
+              <En>Set Up Shortcut</En>.
+            </li>
+            <li>
+              Появится поле для ссылки. Нажмите на него, затем <Q>{t.paste}</Q>
+              <En>Paste</En>: вставится ваша ссылка. Нажмите <Q>{t.addShortcut}</Q>
+              <En>Add Shortcut</En> внизу.
+            </li>
+          </>
+        ) : (
+          <>
+            <li>
+              Откроется приложение <Q>{t.app}</Q> с командой <Code>{SHORTCUT_NAME}</Code>. Нажмите <Q>{t.addShortcut}</Q>
+              <En>Add Shortcut</En>.
+            </li>
+            <li>
+              Появится поле для ссылки. Нажмите на него, затем <Q>{t.paste}</Q>
+              <En>Paste</En>: вставится ваша ссылка. Нажмите синюю кнопку внизу экрана.
+            </li>
+          </>
+        )}
       </ol>
 
       <p className="mt-4 font-medium">Часть 2. Первый запуск</p>
-      <ol start={5} className="mt-2 list-decimal space-y-2.5 pl-5">
+      <ol start={PART2} className="mt-2 list-decimal space-y-2.5 pl-5">
         <li>
           Вернитесь на эту страницу и нажмите:
           <a href={SHORTCUT_RUN_URL} className={`${buttonClass("secondary")} mt-2 flex w-full sm:w-auto`}>
@@ -217,7 +248,7 @@ function ReadyShortcutSteps({ t, link }: { t: Labels; link: string }) {
       </ol>
 
       <p className="mt-4 font-medium">Часть 3. Чтобы данные отправлялись сами</p>
-      <ol start={8} className="mt-2 list-decimal space-y-2.5 pl-5">
+      <ol start={PART2 + 3} className="mt-2 list-decimal space-y-2.5 pl-5">
         <li>
           Откройте <Q>{t.app}</Q>, внизу нажмите <Q>{t.automation}</Q>, потом <Q>+</Q> (или <Q>{t.newAutomation}</Q>) и выберите <Q>{t.timeOfDay}</Q>. Поставьте 9:00 и <Q>{t.daily}</Q>,
           выберите <Q>{t.runNow}</Q> (на старых iOS выключите <Q>{t.askBefore}</Q>). Нажмите <Q>{t.next}</Q> и выберите <Code>{SHORTCUT_NAME}</Code>.
