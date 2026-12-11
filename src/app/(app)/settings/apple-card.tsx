@@ -43,6 +43,7 @@ const METRICS = [
   "Sleep Analysis",
   "Weight & Body Mass",
   "Body Fat Percentage",
+  "Dietary Water (вода, если отмечаете её в «Здоровье»)",
 ];
 
 const SECTION_RU: Record<string, string> = {
@@ -53,6 +54,7 @@ const SECTION_RU: Record<string, string> = {
   hrv: "#hrv (вариабельность)",
   weight: "#weight (вес)",
   distance: "#distance (расстояние)",
+  water: "#water (вода)",
 };
 
 /** What looked wrong in the last text from the shortcut, as a hint to fix it. */

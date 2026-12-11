@@ -16,6 +16,8 @@ export interface WeekNumbers {
   /** Standard drinks over the week (null for people who do not log alcohol). */
   alcohol: { now: number; prev: number } | null;
   food_days: number;
+  /** Drinks per day, ml, over the days with anything logged (null for people who do not log drinks). */
+  water?: { now: number | null; prev: number | null; days: number } | null;
 }
 
 /** Last week (the 7 days before `week`) against the week before it. Pure. */
@@ -24,6 +26,7 @@ export function weekNumbers(
   week: string,
   alcohol: Array<{ date: string; std_drinks: number }> | null,
   meals: Array<{ local_date: string; status: string }>,
+  water: Array<{ date: string; volume_ml: number }> | null = null,
 ): WeekNumbers {
   const last = new Set(dateRange(addDays(week, -7), addDays(week, -1)));
   const prev = new Set(dateRange(addDays(week, -14), addDays(week, -8)));
@@ -35,6 +38,11 @@ export function weekNumbers(
   const a = pick(last);
   const b = pick(prev);
   const both = (f: (d: LearnDay) => number | null, digits = 0) => ({ now: avg(a, f, digits), prev: avg(b, f, digits) });
+  const waterAvg = (set: Set<string>) => {
+    const by = new Map<string, number>();
+    for (const w of water ?? []) if (set.has(w.date)) by.set(w.date, (by.get(w.date) ?? 0) + w.volume_ml);
+    return { avg: by.size ? Math.round([...by.values()].reduce((x, y) => x + y, 0) / by.size) : null, days: by.size };
+  };
   const sumAlcohol = (set: Set<string>) => round((alcohol ?? []).filter((x) => set.has(x.date)).reduce((s, x) => s + x.std_drinks, 0), 1);
   return {
     days_with_data: a.filter((d) => d.steps != null || d.sleep_min != null || d.hrv != null).length,
@@ -46,6 +54,7 @@ export function weekNumbers(
     resting_hr: both((d) => d.rhr),
     alcohol: alcohol ? { now: sumAlcohol(last), prev: sumAlcohol(prev) } : null,
     food_days: new Set(meals.filter((m) => m.status === "ready" && last.has(m.local_date)).map((m) => m.local_date)).size,
+    water: water?.length ? { now: waterAvg(last).avg, prev: waterAvg(prev).avg, days: waterAvg(last).days } : null,
   };
 }
 

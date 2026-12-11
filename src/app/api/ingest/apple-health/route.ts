@@ -5,6 +5,7 @@ import { isHealthAutoExport, mapHealthAutoExport } from "@/lib/sources/apple/map
 import { parseShortcut } from "@/lib/sources/apple/shortcut";
 import type { AppleCycleDay } from "@/lib/sources/apple/cycle";
 import { importCycleDays } from "@/lib/cycle/server";
+import { importWater } from "@/lib/water/server";
 import { localDate } from "@/lib/utils/dates";
 import type { SourceBatch } from "@/lib/sources/types";
 import { persistBatch } from "@/lib/sync/persist";
@@ -71,15 +72,16 @@ export async function POST(request: Request) {
   const format = isHealthAutoExport(payload) ? "hae" : "shortcut";
   let batch: SourceBatch, from: string | null, to: string | null;
   let cycle: AppleCycleDay[] = [];
+  let water: Array<{ date: string; ml: number }> = [];
   const extra: Record<string, unknown> = { format };
   if (format === "hae") {
     const mapped = mapHealthAutoExport(payload);
-    ({ batch, from, to, cycle } = mapped);
+    ({ batch, from, to, cycle, water } = mapped);
     extra.automation = request.headers.get("automation-name");
     extra.unknown = mapped.unknownMetrics.slice(0, 20);
   } else {
     const parsed = parseShortcut(body, profile.timezone, localDate(profile.timezone));
-    ({ batch, from, to, cycle } = parsed);
+    ({ batch, from, to, cycle, water } = parsed);
     extra.sections = parsed.counts;
     if (parsed.problems.length) extra.problems = parsed.problems;
     if (parsed.unknownStages.length) extra.unknown_stages = parsed.unknownStages.slice(0, 10);
@@ -94,6 +96,15 @@ export async function POST(request: Request) {
     if (saved.warnings.length) extra.problems = [...new Set([...((extra.problems as string[] | undefined) ?? []), ...saved.warnings])];
     // Menstrual flow (private; a failure here never fails the sync).
     if (cycle.length) extra.cycle_days = await importCycleDays(db, userId, cycle, "apple").catch((e) => `error: ${e instanceof Error ? e.message : String(e)}`);
+    // Water from «Здоровье» (a daily total per day; what the person logs in the app stays separate).
+    if (water.length) {
+      extra.water_days = await importWater(
+        db,
+        userId,
+        water.map((w) => ({ date: w.date, volume_ml: w.ml, ext_key: `day:${w.date}` })),
+        "apple",
+      ).catch((e) => `error: ${e instanceof Error ? e.message : String(e)}`);
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await db.from("source_connections").update({ status: "error", last_sync_at: now, last_error: message.slice(0, 500) }).eq("id", conn.id);

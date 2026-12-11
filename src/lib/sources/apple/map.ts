@@ -301,6 +301,8 @@ export interface AppleSummary {
   unknownMetrics: string[];
   /** Menstrual flow by day, if Health Auto Export sent it (private). */
   cycle: AppleCycleDay[];
+  /** Water drunk by day, ml (metric "Dietary Water"). */
+  water: Array<{ date: string; ml: number }>;
 }
 
 /** Health Auto Export sends `{ data: { metrics, workouts } }` (or the same without `data`). */
@@ -321,11 +323,21 @@ export function mapHealthAutoExport(payload: unknown): AppleSummary {
   const unknown: string[] = [];
   const raw: RawRecord[] = [];
   const cycleSamples: Array<{ date: string; value: unknown }> = [];
+  const water = new Map<string, number>();
 
   for (const m of metrics) {
     const key = metricKey(m.name);
     const units = typeof m.units === "string" ? m.units.toLowerCase() : "";
     const entries = Array.isArray(m.data) ? m.data.filter(isObj) : [];
+    if (key === "dietary_water" || key === "water") {
+      const toMl = units === "l" || units === "liter" || units === "litre" ? 1000 : /fl/.test(units) ? 29.5735 : /cup/.test(units) ? 236.588 : 1;
+      for (const e of entries) {
+        const date = localDay(e.date ?? e.startDate ?? e.start);
+        const q = num(e.qty ?? e.value);
+        if (date && q != null && q > 0) water.set(date, (water.get(date) ?? 0) + q * toMl);
+      }
+      continue;
+    }
     if (/menstrua/.test(key)) {
       for (const e of entries) {
         const date = localDay(e.date ?? e.startDate ?? e.start);
@@ -449,5 +461,12 @@ export function mapHealthAutoExport(payload: unknown): AppleSummary {
   batch.raw = raw;
 
   const dates = [...batch.daily.map((d) => d.date), ...batch.sleep.map((s) => s.date), ...activities.map((a) => a.local_date), ...bodyRows.map((b) => b.date)].sort();
-  return { batch, from: dates[0] ?? null, to: dates.at(-1) ?? null, unknownMetrics: [...new Set(unknown)], cycle: cycleDaysFrom(cycleSamples) };
+  return {
+    batch,
+    from: dates[0] ?? null,
+    to: dates.at(-1) ?? null,
+    unknownMetrics: [...new Set(unknown)],
+    cycle: cycleDaysFrom(cycleSamples),
+    water: [...water.entries()].filter(([, ml]) => ml <= 10_000).map(([date, ml]) => ({ date, ml: Math.round(ml) })),
+  };
 }

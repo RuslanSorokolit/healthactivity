@@ -4,10 +4,10 @@ import type { NutritionTargets } from "@/lib/plan/types";
 import type { Targets } from "@/lib/learning/targets";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ChevronLeft, ChevronRight, Lightbulb, Wine } from "lucide-react";
+import { ChevronLeft, ChevronRight, Droplets, Lightbulb, Wine } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import type { Recommendation } from "@/lib/ai/recommendation";
-import { addDays, formatDayRu, formatTimeIn, isIsoDate, nowMs } from "@/lib/utils/dates";
+import { addDays, formatDayRu, formatTimeIn, isIsoDate, localHour, nowMs } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/num";
 import { Card, Split, Notice, PageHeader, PageSkeleton } from "@/components/ui";
 import { Spinner } from "@/components/submit-button";
@@ -16,6 +16,9 @@ import { DeleteItemButton, GramsInput, MealCapture, MealTools, MealTypeSelect, R
 import { effectiveStatus, repeatCandidates } from "@/lib/food/rules";
 import { AlcoholLog, type DrinkItem } from "./alcohol-client";
 import { eveningOf, type DrinkKind } from "@/lib/alcohol/rules";
+import { WaterBar, WaterLog, type WaterItem } from "./water-client";
+import { loadWaterView } from "@/lib/water/server";
+import { litres, paceHint } from "@/lib/water/rules";
 
 export const metadata: Metadata = { title: "Еда" };
 // Claude analyses the photo right after the server action answers (after()).
@@ -62,7 +65,7 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
 
   // Drinks after midnight still belong to last night, so today's list may show yesterday's evening.
   const evening = isToday ? eveningOf(profile.timezone, new Date()) : date;
-  const [mealsRes, recRes, planRes, learnRes, drinksRes, recentRes] = await Promise.all([
+  const [mealsRes, recRes, planRes, learnRes, drinksRes, recentRes, water] = await Promise.all([
     supabase
       .from("meals")
       .select("id, eaten_at, meal_type, title, note, photo_path, status, ai_comment, ai_confidence, tip, error, updated_at, kcal, protein_g, fat_g, carbs_g, fiber_g, meal_items(id, name, grams, kcal_per_100g, protein_per_100g, fat_per_100g, carbs_per_100g, confidence, edited, position)")
@@ -86,7 +89,18 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
       .gte("local_date", addDays(today, -30))
       .order("eaten_at", { ascending: false })
       .limit(80),
+    loadWaterView(supabase, userId, profile, date),
   ]);
+  const waterItems: WaterItem[] = water.entries.map((w) => ({
+    id: w.id,
+    kind: w.kind,
+    volume_ml: w.volume_ml,
+    caffeine_mg: w.caffeine_mg,
+    kcal: w.kcal,
+    source: w.source ?? "manual",
+    time: formatTimeIn(profile.timezone, w.logged_at),
+  }));
+  const waterHint = isToday ? paceHint(water.day.ml, water.target.ml, localHour(profile.timezone)) : null;
   const drinkRows = (drinksRes.data ?? []) as Array<{ id: string; date: string; drank_at: string; kind: DrinkKind; volume_ml: number; abv: number; count: number; std_drinks: number; kcal: number }>;
   const drinks: DrinkItem[] = drinkRows
     .filter((d) => d.date === evening)
@@ -124,7 +138,7 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
 
   const ready = meals.filter((m) => m.status === "ready");
   const total = {
-    kcal: ready.reduce((s, m) => s + Number(m.kcal), 0) + alcoholKcal,
+    kcal: ready.reduce((s, m) => s + Number(m.kcal), 0) + alcoholKcal + water.day.kcal,
     protein: ready.reduce((s, m) => s + Number(m.protein_g), 0),
     fat: ready.reduce((s, m) => s + Number(m.fat_g), 0),
     carbs: ready.reduce((s, m) => s + Number(m.carbs_g), 0),
@@ -156,7 +170,12 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
           <div className="space-y-3">
             <Meter label="Калории" value={total.kcal} target={target?.kcal_target} unit="ккал" color="var(--m-food)" />
             <Meter label="Белок" value={total.protein} target={target?.protein_g} unit="г" color="var(--m-hrv)" />
-            {alcoholKcal > 0 && <p className="-mt-1 text-xs text-ink-2">в том числе алкоголь {fmt(alcoholKcal)} ккал</p>}
+            {(alcoholKcal > 0 || water.day.kcal > 0) && (
+              <p className="-mt-1 text-xs text-ink-2">
+                в том числе {[water.day.kcal > 0 && `напитки ${fmt(water.day.kcal)} ккал`, alcoholKcal > 0 && `алкоголь ${fmt(alcoholKcal)} ккал`].filter(Boolean).join(", ")}
+              </p>
+            )}
+            <WaterBar ml={water.day.ml} target={water.target.ml} />
             <p className="text-sm text-ink-2">
               Жиры {fmt(total.fat)} г · углеводы {fmt(total.carbs)} г
               {planNutrition && <> из {fmt(planNutrition.fat_g)} и {fmt(planNutrition.carbs_g)} г по плану</>}
@@ -255,6 +274,45 @@ async function Food({ searchParams }: { searchParams: PageProps<"/food">["search
           {m.status !== "analyzing" && <MealTools mealId={m.id} ready={m.status === "ready" && m.meal_items.length > 0} canRetry={Boolean(m.photo_path || m.note)} />}
         </Card>
       ))}
+
+      <Card
+        title="Вода и напитки"
+        eyebrow={
+          <span className="text-m-water">
+            <Droplets aria-hidden className="inline size-3.5" /> {litres(water.day.ml)} из {litres(water.target.ml)} л
+          </span>
+        }
+      >
+        {waterHint && (
+          <div className="mb-3">
+            <Notice tone="info">{waterHint}</Notice>
+          </div>
+        )}
+        <WaterLog date={isToday ? undefined : date} entries={waterItems} />
+        {(water.day.caffeine_mg >= 300 || water.day.caffeine_late_mg >= 80 || water.day.sugar_g >= 25) && (
+          <ul className="mt-3 space-y-1 text-xs text-ink-2">
+            {water.day.caffeine_mg >= 300 && (
+              <li>☕ Кофеина {water.day.caffeine_mg} мг{water.day.caffeine_mg > 400 ? ": больше безопасных 400 мг в день" : ": близко к безопасному пределу 400 мг в день"}.</li>
+            )}
+            {water.day.caffeine_late_mg >= 80 && <li>🌙 {water.day.caffeine_late_mg} мг кофеина после 14:00: он действует 5–6 часов и может укоротить сон.</li>}
+            {water.day.sugar_g >= 25 && <li>🍬 В напитках около {water.day.sugar_g} г сахара. ВОЗ советует меньше 25–50 г свободного сахара в день из всех источников.</li>}
+          </ul>
+        )}
+        <details className="mt-3 border-t border-line pt-3 text-sm">
+          <summary className="cursor-pointer list-none font-semibold text-accent-ink">Откуда цель {litres(water.target.ml)} л →</summary>
+          <ul className="mt-2 space-y-1 text-ink-2">
+            {water.target.parts.map((p) => (
+              <li key={p.label} className="flex justify-between gap-3">
+                <span>{p.label}</span>
+                <span className="tabular shrink-0">+{litres(p.ml)} л</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-ink-3">
+            Это только напитки: ещё около пятой части воды приходит с едой. Считаются все напитки, кроме алкоголя: чай и кофе поят почти как вода. Простая проверка: светлая, соломенного цвета моча означает, что воды достаточно. Не пейте больше литра в час: при долгих тренировках в жару лучше вода с электролитами.
+          </p>
+        </details>
+      </Card>
 
       <Card
         title="Алкоголь"
