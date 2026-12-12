@@ -152,11 +152,26 @@ async function BodyAge() {
                       </li>
                     ))}
                   </ul>
-                  {state.achievable != null && (
-                    <p className="mt-4 rounded-2xl border border-accent/25 bg-accent-wash px-3.5 py-3 text-sm">
-                      Всё вместе за 3–6 месяцев: возраст тела около <b className="tabular text-accent-ink">{fmt(state.achievable)}</b>{" "}
-                      {YEARS(state.achievable)}.
-                    </p>
+                  {state.outlook.length > 0 && (
+                    <div className="mt-4 rounded-2xl border border-accent/25 bg-accent-wash px-3.5 py-3 text-sm">
+                      <p>Если делать всё это спокойным темпом, возраст тела будет примерно:</p>
+                      <ul className="tabular mt-1.5 space-y-0.5">
+                        {state.outlook.map((o) => {
+                          const age = shownAge(o.age, o.delta);
+                          return (
+                            <li key={o.weeks}>
+                              {o.weeks === 13 ? "через 3 месяца" : o.weeks === 26 ? "через полгода" : "через год"} —{" "}
+                              <b className="text-accent-ink">
+                                {fmt(age)} {YEARS(age)}
+                              </b>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      <Link href={`/goals?text=${encodeURIComponent(goalText(state.outlook.at(-1)!))}`} className="mt-2.5 inline-block font-semibold text-accent-ink">
+                        Поставить цель по возрасту тела →
+                      </Link>
+                    </div>
                   )}
                 </>
               ) : (
@@ -253,7 +268,7 @@ async function BodyAge() {
               </span>
               {state.achievable != null && (
                 <span className="flex items-center gap-1.5">
-                  <span aria-hidden className="size-2.5 rounded-full border-2 border-accent" /> достижимо
+                  <span aria-hidden className="size-2.5 rounded-full border-2 border-accent" /> через полгода
                 </span>
               )}
             </div>
@@ -342,6 +357,12 @@ async function BodyAge() {
       </Split>
     </div>
   );
+}
+
+/** Prefilled text for «Цели»: «Возраст тела 33 года». */
+function goalText(o: { age: number; delta: number }): string {
+  const age = shownAge(o.age, o.delta);
+  return `Возраст тела ${age} ${YEARS(age)}`;
 }
 
 function MethodCard() {
