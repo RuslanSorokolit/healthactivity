@@ -3,7 +3,9 @@
 import { refresh } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
-import { MAX_APP_LIMIT_USD, MAX_PERSON_LIMIT_USD, choiceLabel, isAiChoice } from "@/lib/ai/models";
+import { AI_MODELS, MAX_APP_LIMIT_USD, MAX_PERSON_LIMIT_USD, choiceLabel, isAiChoice, isAiModel } from "@/lib/ai/models";
+import { getAppSettings } from "@/lib/app-settings-server";
+import { plural } from "@/lib/utils/dates";
 import type { FormState } from "./auth";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -109,4 +111,56 @@ export async function setBlocked(userId: string, blocked: boolean): Promise<Form
   else await admin.from("profiles").update({ ai_model: null }).eq("id", userId).eq("ai_model", "off");
   refresh();
   return { ok: blocked ? "Вход заблокирован." : "Вход снова разрешён." };
+}
+
+/** The welcome week for the next people who join by the owner's links: model, limit, length and places left. */
+export async function updateTrialSettings(_prev: FormState, formData: FormData): Promise<FormState> {
+  let ctx;
+  try {
+    ctx = await requireOwner();
+  } catch (err) {
+    return { error: (err as Error).message };
+  }
+  const model = formData.get("trial_model");
+  if (!isAiModel(model)) return { error: "Выберите модель." };
+  const limit = dollars(formData.get("trial_limit_usd"), MAX_PERSON_LIMIT_USD);
+  if (limit === "bad") return { error: `Лимит: от $0.01 до $${MAX_PERSON_LIMIT_USD} в сутки (пусто = обычный лимит человека).` };
+  const days = Number(formData.get("trial_days"));
+  if (!Number.isInteger(days) || days < 1 || days > 90) return { error: "Сколько дней: от 1 до 90." };
+  const slots = Number(formData.get("trial_slots"));
+  if (!Number.isInteger(slots) || slots < 0 || slots > 100) return { error: "Сколько новых людей: от 0 до 100." };
+  const { error } = await createAdminClient()
+    .from("app_settings")
+    .update({ trial_model: model, trial_limit_usd: limit, trial_days: days, trial_slots: slots, updated_at: new Date().toISOString(), updated_by: ctx.userId })
+    .eq("id", true);
+  if (error) return { error: error.message };
+  refresh();
+  if (slots === 0) return { ok: "Сохранено. Новые люди сразу получают модель для новых, без пробной недели." };
+  return {
+    ok: `Сохранено. Следующие ${slots} ${plural(slots, ["человек", "человека", "человек"])} получат ${AI_MODELS[model].short} на ${days} ${plural(days, ["день", "дня", "дней"])}.`,
+  };
+}
+
+/** Starts a welcome week for one person now (with the current welcome-week model, limit and length), or ends it. */
+export async function setTrial(userId: string, on: boolean): Promise<FormState> {
+  let ctx;
+  try {
+    ctx = await requireOwner();
+  } catch (err) {
+    return { error: (err as Error).message };
+  }
+  if (!UUID.test(userId) || userId === ctx.userId) return { error: "У владельца пробной недели не бывает." };
+  const admin = createAdminClient();
+  const now = Date.now();
+  const update = on
+    ? await getAppSettings(admin).then(({ trial }) => ({
+        ai_trial_model: trial.model,
+        ai_trial_limit_usd: trial.limitUsd,
+        ai_trial_until: new Date(now + trial.days * 86_400_000).toISOString(),
+      }))
+    : { ai_trial_until: new Date(now).toISOString() };
+  const { error } = await admin.from("profiles").update(update).eq("id", userId);
+  if (error) return { error: error.message };
+  refresh();
+  return { ok: on ? "Пробная неделя началась." : "Пробная неделя закончена." };
 }

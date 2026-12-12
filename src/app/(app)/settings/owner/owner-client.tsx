@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
-import { setBlocked, updateAiDefaults, updatePerson, updateSignupSettings } from "@/app/actions/owner";
+import { setBlocked, setTrial, updateAiDefaults, updatePerson, updateSignupSettings, updateTrialSettings } from "@/app/actions/owner";
 import type { FormState } from "@/app/actions/auth";
 import { SubmitButton } from "@/components/submit-button";
 import { Notice } from "@/components/ui";
@@ -94,6 +94,7 @@ export function PersonForm({
   defaultLabel,
   defaultLimit,
   models,
+  caption,
 }: {
   userId: string;
   model: string;
@@ -101,11 +102,14 @@ export function PersonForm({
   defaultLabel: string;
   defaultLimit: number;
   models: Array<{ id: string; label: string }>;
+  /** Shown above the fields, e.g. while a welcome week is on. */
+  caption?: string;
 }) {
   const [state, action] = useActionState<FormState, FormData>(updatePerson, {});
   return (
     <form action={action} className="space-y-2">
       <input type="hidden" name="user_id" value={userId} />
+      {caption && <p className="text-xs text-ink-2">{caption}</p>}
       <div className="grid grid-cols-[minmax(0,1fr)_7.5rem] gap-2">
         <label className="block min-w-0">
           <span className="mb-1 block text-xs text-ink-2">Модель</span>
@@ -162,6 +166,71 @@ export function BlockButton({ userId, blocked, name }: { userId: string; blocked
           Заблокировать вход
         </button>
       )}
+      {state.error && <Notice tone="error">{state.error}</Notice>}
+    </div>
+  );
+}
+
+export function TrialSettingsForm({
+  models,
+  model,
+  limit,
+  days,
+  slots,
+}: {
+  models: Array<{ id: string; label: string }>;
+  model: string;
+  limit: number | null;
+  days: number;
+  slots: number;
+}) {
+  const [state, action] = useActionState<FormState, FormData>(updateTrialSettings, {});
+  return (
+    <form action={action} className="space-y-3">
+      <div className="grid grid-cols-2 gap-3">
+        <label className="block">
+          <span className="mb-1 block text-sm text-ink-2">Модель</span>
+          <select className="field" name="trial_model" defaultValue={model}>
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-sm text-ink-2">Лимит в сутки, $</span>
+          <input className="field" name="trial_limit_usd" type="number" inputMode="decimal" min={0.01} max={50} step="0.01" defaultValue={limit ?? ""} placeholder="обычный" />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-sm text-ink-2">Сколько дней</span>
+          <input className="field" name="trial_days" type="number" inputMode="numeric" min={1} max={90} step={1} defaultValue={days} required />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-sm text-ink-2">Скольким новым людям</span>
+          <input className="field" name="trial_slots" type="number" inputMode="numeric" min={0} max={100} step={1} defaultValue={slots} required />
+        </label>
+      </div>
+      <Result state={state} />
+      <SubmitButton pendingText="Сохраняю…">Сохранить</SubmitButton>
+    </form>
+  );
+}
+
+/** Starts a welcome week for this person now, or ends the one that is on. */
+export function TrialButton({ userId, on, label }: { userId: string; on: boolean; label: string }) {
+  const [pending, start] = useTransition();
+  const [state, setState] = useState<FormState>({});
+  return (
+    <div className="space-y-2 text-sm">
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => start(async () => setState(await setTrial(userId, !on)))}
+        className={on ? "text-ink-3 underline disabled:opacity-50" : "font-medium text-accent-ink underline disabled:opacity-50"}
+      >
+        {pending ? "Сохраняю…" : label}
+      </button>
       {state.error && <Notice tone="error">{state.error}</Notice>}
     </div>
   );

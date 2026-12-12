@@ -5,7 +5,7 @@ import type * as z from "zod/v4";
 import { createAdminClient } from "../supabase/admin";
 import { getAppSettings } from "../app-settings-server";
 import { aiDefaultsOf } from "../app-settings";
-import { appDailyLimit, costUsd, resolveLimit, resolveModel, type AiAccess, type AiDefaults, type AiModel, type AiSettings, type AiTask } from "./models";
+import { accessOf, appDailyLimit, costUsd, resolveLimit, resolveModel, type AccessColumns, type AiAccess, type AiDefaults, type AiModel, type AiSettings, type AiTask } from "./models";
 
 let client: Anthropic | null = null;
 
@@ -73,11 +73,11 @@ async function aiStateFor(userId: string): Promise<{ mine: number; app: number; 
     app += c;
     if (r.user_id === userId) mine += c;
   }
-  const p = (profile.data ?? {}) as { is_admin?: boolean; ai_model?: string | null; ai_limit_usd?: number | string | null };
+  const p = (profile.data ?? {}) as AccessColumns & { is_admin?: boolean };
   return {
     mine,
     app,
-    access: { isAdmin: p.is_admin === true, model: p.ai_model ?? null, limitUsd: p.ai_limit_usd ?? null },
+    access: accessOf(p),
     defaults: aiDefaultsOf(appSettings),
     appLimitUsd: appSettings.appDailyLimitUsd,
   };

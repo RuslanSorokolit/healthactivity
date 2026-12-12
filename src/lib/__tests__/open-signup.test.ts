@@ -134,7 +134,7 @@ describe("app settings row", () => {
       default_limit_usd: "0.50",
       app_daily_limit_usd: null,
     });
-    expect(s).toEqual({ signupOpen: false, signupDailyCap: 5, defaultModel: "claude-haiku-5-5", defaultLimitUsd: 0.5, appDailyLimitUsd: null });
+    expect(s).toMatchObject({ signupOpen: false, signupDailyCap: 5, defaultModel: "claude-haiku-5-5", defaultLimitUsd: 0.5, appDailyLimitUsd: null });
     expect(aiDefaultsOf(s)).toEqual({ model: "claude-haiku-5-5", limitUsd: 0.5 });
     expect(parseAppSettings({ default_model: "gpt" }).defaultModel).toBe("claude-sonnet-5-5");
   });
