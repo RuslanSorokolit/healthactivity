@@ -5,6 +5,8 @@ import { addDays } from "../utils/dates";
 import { changeOver, computeBodyAge, leversFor, missingFor, type BodyAgeInput, type BodyAgeResult, type Lever, type Missing } from "./model";
 import { bodyAgeInputOn, bodyAgeSeries, type BodyAgeData, type BodyAgeProfile, type SeriesPoint } from "./window";
 import { cacheOf, readBodyAgeCache, type BodyAgeCache } from "./cache";
+import { bodyAgeAt } from "../goals/model";
+import { round } from "../utils/num";
 
 export { readBodyAgeCache, type BodyAgeCache };
 
@@ -17,7 +19,10 @@ export interface BodyAgeState {
   result: BodyAgeResult | null;
   missing: Missing[];
   levers: Lever[];
+  /** Half a year of doing everything at the realistic pace (the same forecast as «Цели»). */
   achievable: number | null;
+  /** Body age in 3, 6 and 12 months at the realistic pace (only when it gets younger). */
+  outlook: Array<{ weeks: number; age: number; delta: number }>;
   series: SeriesPoint[];
   /** Change of the gap to the passport age over 4 weeks (negative = getting younger). */
   change28: number | null;
@@ -63,7 +68,18 @@ export function bodyAgeState(
 ): BodyAgeState {
   const input = bodyAgeInputOn(data, today);
   const result = computeBodyAge(input);
-  const { levers, achievable } = result ? leversFor(input, { weightGoalKg: data.weightGoalKg }) : { levers: [], achievable: null };
+  const { levers } = result ? leversFor(input, { weightGoalKg: data.weightGoalKg }) : { levers: [] };
+  // The same forecast as on «Цели»: everything at the realistic pace, week by week.
+  const goalData = { today, input, bodyAge: result, trainingPerWeek: null, waterL: null, weightGoalKg: data.weightGoalKg };
+  const outlook = result
+    ? [13, 26, 52]
+        .map((weeks) => {
+          const r = bodyAgeAt(goalData, weeks, "real");
+          return r ? { weeks, age: round(r.bodyAge, 1), delta: round(r.delta, 2) } : null;
+        })
+        .filter((x): x is { weeks: number; age: number; delta: number } => x != null && x.delta < result.delta - 0.3)
+    : [];
+  const achievable = outlook.find((o) => o.weeks === 26)?.age ?? null;
   const series = bodyAgeSeries(data, addDays(today, -historyDays), today);
   const garminDay = [...data.days].reverse().find((d) => d.fitness_age_garmin != null && d.date >= addDays(today, -60));
   return {
@@ -73,6 +89,7 @@ export function bodyAgeState(
     missing: missingFor(input),
     levers,
     achievable,
+    outlook,
     series,
     change28: changeOver(series, 28, today),
     garmin: garminDay ? { value: garminDay.fitness_age_garmin!, date: garminDay.date } : null,

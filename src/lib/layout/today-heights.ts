@@ -92,5 +92,10 @@ export function bodyAgeHeight(o: { cache: boolean; lever: boolean }): number {
   return o.cache ? (o.lever ? 172 : 120) : 106;
 }
 
+/** «Цели»: title row plus one row per goal (at most 3). */
+export function goalsHeight(n: number): number {
+  return 84 + 78 * Math.min(3, n);
+}
+
 /** The points / streak / level strip at the bottom. */
 export const PROGRESS_STRIP = 98;

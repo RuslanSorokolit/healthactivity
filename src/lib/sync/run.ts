@@ -29,6 +29,7 @@ import { notifyChallengeReminders } from "../challenges/remind-server";
 import { sendPush } from "../push/server";
 import { morningMessage } from "../push/texts";
 import { refreshBodyAge } from "../body-age/server";
+import { goalsForPrompt, goalRowOf, refreshGoals, GOAL_COLS, type GoalRow } from "../goals/server";
 import { bodyAgeForPrompt, readBodyAgeCache } from "../body-age/cache";
 import { workForPrompt } from "../work/server";
 import { compositionForPrompt, loadComposition } from "../body/composition";
@@ -225,6 +226,8 @@ async function syncUser(userId: string, trigger: SyncTrigger): Promise<SyncOutco
     if (trigger !== "cron_refresh") stats.weekly = await maybeRunWeekly(db, profile, today, { allowAi: true, notify: trigger === "cron" || trigger === "cron_retry" });
     // Body age (cached for the Today card, awards and the advice).
     stats.body_age = await refreshBodyAge(db, userId, profile, today);
+    // Goals: today's value, forecast and pace (Today card and advice read them).
+    stats.goals = await refreshGoals(db, userId, profile, today);
 
     // The morning recommendation.
     const rec = trigger === "cron_refresh" ? "skipped" : await maybeRecommend(db, profile, today, trigger);
@@ -353,6 +356,7 @@ export async function afterNewData(
     stats.weekly = await maybeRunWeekly(db, profile, today, { allowAi: true, notify: recommendTrigger !== "manual" });
   }
   stats.body_age = await refreshBodyAge(db, profile.id, profile, today);
+  stats.goals = await refreshGoals(db, profile.id, profile, today);
   if (recommendTrigger) stats.recommendation = await maybeRecommend(db, profile, today, recommendTrigger);
   try {
     const game = await updateGame(db, profile.id, { from: lo <= hi ? lo : today });
@@ -497,7 +501,7 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
     loadActivities(db, userId, addDays(today, -180), today),
     loadWeights(db, userId, addDays(today, -60), today),
     db.from("daily_scores").select("date, readiness").eq("user_id", userId).gte("date", addDays(today, -8)).lte("date", today),
-    db.from("goals").select("kind, target_value, start_value, start_date, target_date, rate_per_week").eq("user_id", userId).eq("active", true),
+    db.from("goals").select(GOAL_COLS).eq("user_id", userId).eq("active", true).order("created_at"),
     db.from("meals").select("local_date, kcal, protein_g, fat_g, carbs_g, status").eq("user_id", userId).gte("local_date", addDays(today, -8)).lt("local_date", today),
     db.from("recommendations").select("content, task_state").eq("user_id", userId).eq("date", addDays(today, -1)).eq("kind", "daily").maybeSingle(),
     db.from("checkins").select("energy, mood, focus, drive, note").eq("user_id", userId).eq("date", today).maybeSingle(),
@@ -590,7 +594,7 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
     activities: activities180,
     hrMaxObserved: maxObserved > 100 ? maxObserved : null,
     weights: dailyWeights(weightsRaw),
-    goals: (goalsRes.data ?? []).map((g) => ({ ...g, target_value: Number(g.target_value) })),
+    goals: goalsForPrompt((goalsRes.data ?? []).map((g) => goalRowOf(g as Record<string, unknown>)).filter((g): g is GoalRow => g != null)),
     meals: [...mealDays.values()].map((m) => ({
       ...m,
       kcal: Math.round(m.kcal),

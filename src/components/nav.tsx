@@ -15,6 +15,7 @@ import {
   Scale,
   Settings,
   Sparkles,
+  Target,
   Trophy,
   Users,
   Utensils,
@@ -39,6 +40,7 @@ const ITEMS: Item[] = [
   // «Цикл» opens from a card on «Сегодня» and from settings.
   { href: "/", label: "Сегодня", icon: HeartPulse, phone: "tab", also: ["/cycle"] },
   { href: "/plan", label: "План", icon: ClipboardList, phone: "tab" },
+  { href: "/goals", label: "Цели", icon: Target, phone: "more", hint: "Цели своими словами и честный прогноз", color: "var(--accent)" },
   { href: "/focus", label: "Фокус", icon: Brain, phone: "more", hint: "Таймер, тест реакции, энергия", color: "var(--m-focus)" },
   { href: "/food", label: "Еда", icon: Utensils, phone: "tab" },
   { href: "/trends", label: "Тренды", icon: ChartLine, phone: "more", hint: "Как меняются сон, пульс и вес", color: "var(--m-hrv)" },
@@ -51,7 +53,7 @@ const ITEMS: Item[] = [
 ];
 
 // The order of the «Ещё» sheet: the most used first.
-const MORE_ORDER = ["/trends", "/body", "/insights", "/age", "/focus", "/settings"];
+const MORE_ORDER = ["/goals", "/trends", "/body", "/insights", "/age", "/focus", "/settings"];
 const MORE = MORE_ORDER.map((href) => ITEMS.find((i) => i.href === href)!);
 const TABS = ITEMS.filter((i) => i.phone === "tab");
 

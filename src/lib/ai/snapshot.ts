@@ -22,14 +22,8 @@ export interface SnapshotProfile {
   health?: unknown;
 }
 
-export interface SnapshotGoal {
-  kind: string;
-  target_value: number;
-  start_value?: number | null;
-  start_date?: string | null;
-  target_date?: string | null;
-  rate_per_week?: number | null;
-}
+/** A goal from «Цели» (goalsForPrompt): the person's words, the numbers and the app's own forecast. */
+export type SnapshotGoal = Record<string, unknown>;
 
 export interface SnapshotMealDay {
   date: string;
@@ -217,14 +211,7 @@ export function buildSnapshot(input: SnapshotInput) {
           change_28d_kg: weightAt(28) != null ? r1(latestW.weight_kg - weightAt(28)!) : null,
         }
       : null,
-    goals: input.goals.map((g) => ({
-      kind: g.kind,
-      target: g.target_value,
-      start: g.start_value ?? null,
-      start_date: g.start_date ?? null,
-      target_date: g.target_date ?? null,
-      rate_per_week: g.rate_per_week ?? null,
-    })),
+    goals: input.goals.length ? input.goals : null,
     nutrition: {
       yesterday: input.meals.find((m) => m.date === addDays(today, -1)) ?? null,
       avg_7d:

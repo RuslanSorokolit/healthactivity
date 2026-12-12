@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import clsx from "clsx";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { Wine, Activity, BatteryMedium, BedDouble, Brain, ChevronRight, Dumbbell, Footprints, Heart, Moon, RefreshCw, Salad, Settings, Sparkles, Target, Timer, TriangleAlert, Zap } from "lucide-react";
@@ -25,7 +26,9 @@ import { AutoRefresh, RecommendButton, SyncButton, TaskList } from "./today-clie
 import { DayCheckin } from "./focus/work-client";
 import { EVENING_HOUR, eveningBlock, isCheckedIn, type CheckinRow } from "@/lib/work/rules";
 import { balanceColumns, type ColumnCard } from "@/lib/layout/balance";
-import { ADVICE_EMPTY, PLAN_LINK, PROGRESS_STRIP, SEX_CARD, WEEKLY_LINK, adviceHeight, bodyAgeHeight, checkinHeight, cycleHeight, foodHeight, hangoverHeight, nightHeight, tasksHeight } from "@/lib/layout/today-heights";
+import { ADVICE_EMPTY, PLAN_LINK, PROGRESS_STRIP, SEX_CARD, WEEKLY_LINK, adviceHeight, bodyAgeHeight, checkinHeight, cycleHeight, foodHeight, goalsHeight, hangoverHeight, nightHeight, tasksHeight } from "@/lib/layout/today-heights";
+import { customNow, loadGoals, type GoalRow } from "@/lib/goals/server";
+import { KIND_EMOJI, VERDICT, perText, valueText } from "@/lib/goals/texts";
 import { MealCapture } from "./food/food-client";
 import { WaterQuick } from "./food/water-client";
 import { loadWaterView } from "@/lib/water/server";
@@ -90,7 +93,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
     pendingActions(supabase, userId).catch(() => ({ invites: 0, reviews: 0 })),
     supabase.from("alcohol_drinks").select("std_drinks, kcal, created_at").eq("user_id", userId).eq("date", addDays(today, -1)),
   ]);
-  const [cycle, weeklyRes, water, anyWeightRes, weekGoalRes] = await Promise.all([
+  const [cycle, weeklyRes, water, anyWeightRes, weekGoalRes, goals] = await Promise.all([
     loadCycle(supabase, userId, today, { sex: profile.sex ?? null }).catch(() => null),
     weekdayIndex(today) <= 2
       ? supabase.from("recommendations").select("content").eq("user_id", userId).eq("kind", "weekly").eq("date", weekStart(today)).maybeSingle()
@@ -101,6 +104,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
       ? Promise.resolve({ data: [{ id: "" }] })
       : supabase.from("body_measurements").select("id").eq("user_id", userId).not("weight_kg", "is", null).limit(1),
     supabase.from("week_goals").select("text, status").eq("user_id", userId).eq("week_of", weekStart(today)).maybeSingle(),
+    loadGoals(supabase, userId).catch(() => [] as GoalRow[]),
   ]);
   const checkins = (checkinRes.data ?? []) as CheckinRow[];
   const checkinToday = checkins.find((c) => c.date === today) ?? null;
@@ -490,6 +494,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
     </Card>
   );
   const bodyAgeNode = bodyAge || connected ? <BodyAgeCard cache={bodyAge} /> : null;
+  const goalsNode = goals.length ? <GoalsCard goals={goals} today={today} /> : null;
   const progressNode = <ProgressStrip stats={statsRes.data} today={pointsRes.data} me={{ id: userId, name: profile.display_name, avatar: profile.avatar ?? null }} />;
 
   // Laptop columns: the advice stays in the wide one, tasks and the cycle in the side one, the rest go
@@ -526,6 +531,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
   add(checkinNode, { key: "checkin", height: checkinH, mainHeight: checkinH - 16, prefer: "side" });
   const bodyAgeH = bodyAgeHeight({ cache: Boolean(bodyAge), lever: Boolean(bodyAge?.levers[0]) });
   add(bodyAgeNode, { key: "body-age", height: bodyAgeH, mainHeight: bodyAgeH - 20, prefer: "main" });
+  add(goalsNode, { key: "goals", height: goalsHeight(goals.length), prefer: "side" });
   add(progressNode, { key: "progress", height: PROGRESS_STRIP, prefer: "side" });
   const columnOf = balanceColumns(cards);
 
@@ -830,5 +836,67 @@ function BodyAgeCard({ cache }: { cache: BodyAgeCache | null }) {
         )}
       </section>
     </Link>
+  );
+}
+
+/** «Цели»: the person's own goals with today's value, the target and the next milestone. */
+function GoalsCard({ goals, today }: { goals: GoalRow[]; today: string }) {
+  const shown = goals.slice(0, 3);
+  return (
+    <Card
+      title="Цели"
+      action={
+        <Link href="/goals" className="pt-0.5 text-sm font-semibold text-accent-ink">
+          {goals.length > 3 ? `Все ${goals.length} →` : "Подробнее →"}
+        </Link>
+      }
+    >
+      <ul className="space-y-3.5">
+        {shown.map((g) => {
+          const last = g.params.last;
+          const now = g.kind === "custom" ? customNow(g) : (last?.now ?? null);
+          const unit = g.params.unit ?? null;
+          const start = g.kind === "custom" ? (g.params.log?.[0]?.v ?? null) : g.start_value;
+          const share = start != null && now != null && g.target_value != null && start !== g.target_value ? Math.min(1, Math.max(0, (now - start) / (g.target_value - start))) : null;
+          const verdict = last?.verdict ?? null;
+          const next = last?.next && last.next.d > today ? last.next : null;
+          return (
+            <li key={g.id}>
+              <Link href="/goals" className="block">
+                <div className="flex items-center gap-2">
+                  <span aria-hidden className="text-base">
+                    {KIND_EMOJI[g.kind]}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate font-semibold">{g.title}</span>
+                  {verdict && verdict !== "unknown" && (
+                    <span
+                      className={clsx(
+                        "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold",
+                        VERDICT[verdict].tone === "good" ? "bg-accent-wash text-good-ink" : VERDICT[verdict].tone === "accent" ? "bg-surface-2 text-[var(--m-hrv)]" : VERDICT[verdict].tone === "muted" ? "bg-surface-2 text-ink-2" : "bg-surface-2 text-warning",
+                      )}
+                    >
+                      {VERDICT[verdict].label}
+                    </span>
+                  )}
+                </div>
+                <p className="tabular mt-1 text-sm text-ink-2">
+                  {now != null ? valueText(g.kind, now, unit) : "—"} → <b className="text-accent-ink">{g.target_value != null ? `${valueText(g.kind, g.target_value, unit)}${perText(g.kind)}` : "—"}</b>
+                  {next && (
+                    <>
+                      {" "}· {next.v === g.target_value ? `цель к ${formatDayRu(next.d)}` : `к ${formatDayRu(next.d)} — ${valueText(g.kind, next.v, unit)}`}
+                    </>
+                  )}
+                </p>
+                {share != null && share >= 0.01 && (
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-3">
+                    <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(2, Math.round(share * 100))}%` }} />
+                  </div>
+                )}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
   );
 }
