@@ -8,13 +8,13 @@ import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { getAppSettings } from "@/lib/app-settings-server";
 import { mailConfigured } from "@/lib/mail";
 import { pageAll } from "@/lib/data/days";
-import { AI_MODELS, MONTHLY_PER_PERSON_USD, appDailyLimit, isAiChoice, isAiModel, type AiModel } from "@/lib/ai/models";
+import { AI_MODELS, MONTHLY_PER_PERSON_USD, accessOf, activeTrial, appDailyLimit, isAiChoice, isAiModel, type AccessColumns, type AiModel, type AiTrial } from "@/lib/ai/models";
 import { summarizeUsage, spendOf, usd, type UsageRow } from "@/lib/owner/usage";
 import { openSignupsToday } from "@/lib/signup/server";
-import { formatDayRu, localDate, nowMs } from "@/lib/utils/dates";
+import { formatDayRu, localDate, nowMs, plural } from "@/lib/utils/dates";
 import { Card, Notice, PageHeader, PageSkeleton, Stat } from "@/components/ui";
 import { Avatar } from "@/components/game";
-import { AiDefaultsForm, BlockButton, PersonForm, SignupSettingsForm } from "./owner-client";
+import { AiDefaultsForm, BlockButton, PersonForm, SignupSettingsForm, TrialButton, TrialSettingsForm } from "./owner-client";
 
 export const metadata: Metadata = { title: "Владелец" };
 
@@ -52,6 +52,10 @@ interface Person {
   createdAt: string | null;
   lastSignIn: string | null;
   blocked: boolean;
+  /** Welcome week that is on now. */
+  trial: AiTrial | null;
+  /** When a past welcome week ended. */
+  trialEnded: string | null;
 }
 
 async function Owner() {
@@ -76,6 +80,8 @@ async function Owner() {
   const people: Person[] = ((profiles.data ?? []) as Array<Record<string, unknown>>).map((p) => {
     const u = authById.get(p.id as string);
     const banned = u?.banned_until ? Date.parse(u.banned_until) > now : false;
+    const trial = activeTrial(accessOf(p as AccessColumns), now);
+    const trialUntil = (p.ai_trial_until as string | null) ?? null;
     return {
       id: p.id as string,
       name: (p.display_name as string) || "Без имени",
@@ -88,6 +94,8 @@ async function Owner() {
       createdAt: u?.created_at ?? (p.created_at as string | null) ?? null,
       lastSignIn: u?.last_sign_in_at ?? null,
       blocked: banned,
+      trial,
+      trialEnded: !trial && trialUntil && Date.parse(trialUntil) <= now ? trialUntil : null,
     };
   });
   // Newest first, the owner on top.
@@ -105,6 +113,9 @@ async function Owner() {
   }));
   const modelSplit = [...spend.byModel.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const mail = mailConfigured();
+  const t = settings.trial;
+  const onTrial = people.filter((p) => p.trial);
+  const trialWhat = `${AI_MODELS[t.model].short}${t.limitUsd != null ? ` и $${t.limitUsd} в сутки` : ""} на ${t.days} ${plural(t.days, ["день", "дня", "дней"])}`;
 
   return (
     <div className="space-y-4 lg:columns-2 lg:gap-5 lg:space-y-0 lg:[&>*]:mb-5 [&>*]:break-inside-avoid">
@@ -176,6 +187,33 @@ async function Owner() {
         <AiDefaultsForm models={models} model={settings.defaultModel} limit={settings.defaultLimitUsd} appLimit={settings.appDailyLimitUsd} appLimitShown={appLimit} />
       </Card>
 
+      <Card title="Пробная неделя" className="scroll-mt-4">
+        <div id="trial" />
+        <p className="mb-3 text-sm text-ink-2">
+          {t.slots > 0 ? (
+            <>
+              Следующие <b>{t.slots}</b> {plural(t.slots, ["человек", "человека", "человек"])}, которые зарегистрируются по вашим ссылкам, получат <b>{trialWhat}</b>.
+            </>
+          ) : (
+            <>Сейчас новые люди сразу получают модель для новых. Чтобы дать им пробную неделю, укажите, скольким новым людям её дать.</>
+          )}{" "}
+          Когда неделя закончится, у человека сама включится его обычная модель: {defaultShort}, ${settings.defaultLimitUsd} в сутки, если вы не выбрали ему другую.
+        </p>
+        {onTrial.length > 0 && (
+          <p className="mb-3 text-sm">
+            Сейчас на пробной неделе: {onTrial.map((p) => `${p.name} (до ${day(p.trial!.until)})`).join(", ")}.
+          </p>
+        )}
+        <TrialSettingsForm
+          models={models.map((m) => ({ id: m.id, label: AI_MODELS[m.id].short }))}
+          model={t.model}
+          limit={t.limitUsd}
+          days={t.days}
+          slots={t.slots}
+        />
+        <p className="mt-3 text-xs text-ink-2">Пробную неделю можно дать и тому, кто уже зарегистрирован: кнопка «Дать пробную неделю» у человека в списке ниже.</p>
+      </Card>
+
       <Card title={`Люди · ${people.length}`}>
         <ul className="divide-y divide-line">
           {people.map((p) => {
@@ -199,6 +237,13 @@ async function Owner() {
                     <div className="mt-1 text-sm">
                       Claude: сутки <b>{usd(s.day)}</b> · 30 дней <b>{usd(s.month)}</b> · запросов {s.calls}
                     </div>
+                    {p.trial && (
+                      <div className="mt-1.5 inline-flex rounded-full bg-accent/15 px-2.5 py-0.5 text-xs font-semibold text-accent-ink">
+                        Пробная неделя до {day(p.trial.until)}: {AI_MODELS[p.trial.model].short}
+                        {p.trial.limitUsd != null ? `, $${p.trial.limitUsd} в сутки` : ""}
+                      </div>
+                    )}
+                    {p.trialEnded && <div className="mt-0.5 text-xs text-ink-3">Пробная неделя закончилась {day(p.trialEnded)}</div>}
                   </div>
                 </div>
                 {own ? (
@@ -218,7 +263,11 @@ async function Owner() {
                       defaultLabel={`Как у новых: ${defaultShort}`}
                       defaultLimit={settings.defaultLimitUsd}
                       models={models.map((m) => ({ id: m.id, label: AI_MODELS[m.id].short }))}
+                      caption={p.trial ? "После пробной недели:" : undefined}
                     />
+                    {!p.blocked && (
+                      <TrialButton userId={p.id} on={p.trial != null} label={p.trial ? "Закончить пробную неделю сейчас" : `Дать пробную неделю: ${trialWhat}`} />
+                    )}
                     <BlockButton userId={p.id} blocked={p.blocked} name={p.name} />
                   </div>
                 )}

@@ -4,7 +4,7 @@ import { Fragment, Suspense } from "react";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { hasAiKey } from "@/lib/ai/client";
-import { AI_MODELS, AI_TASKS, choiceLabel, dailyBudget, maxBudget, modelFor, personChoice, resolveLimit, type AiTask } from "@/lib/ai/models";
+import { AI_MODELS, AI_TASKS, accessOf, activeTrial, choiceLabel, dailyBudget, maxBudget, modelFor, personChoice, resolveLimit, type AiTask } from "@/lib/ai/models";
 import { getAppSettings } from "@/lib/app-settings-server";
 import { aiDefaultsOf } from "@/lib/app-settings";
 import { formatDayRu, formatTimeIn, localDate, nowMs } from "@/lib/utils/dates";
@@ -120,10 +120,17 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
 
   // What the owner gave this person (the owner himself picks per task below).
   const appSettings = profile.is_admin ? null : await getAppSettings();
-  const access = { isAdmin: profile.is_admin, model: profile.ai_model ?? null, limitUsd: profile.ai_limit_usd ?? null };
+  const access = accessOf(profile);
+  const nowAt = nowMs();
+  // After a welcome week: the model and limit the person had without it.
+  const usual = { ...access, trialUntil: null };
   const myAi = appSettings
-    ? { model: personChoice(access, aiDefaultsOf(appSettings)), limit: resolveLimit(profile.ai_settings, access, aiDefaultsOf(appSettings)) }
-    : { model: "off" as const, limit: 0 };
+    ? {
+        model: personChoice(access, aiDefaultsOf(appSettings)),
+        limit: resolveLimit(profile.ai_settings, usual, aiDefaultsOf(appSettings)),
+        trial: activeTrial(access, nowAt),
+      }
+    : { model: "off" as const, limit: 0, trial: null };
 
   const timezones = timezoneOptions([profile.timezone]);
   const stats = (run?.stats ?? {}) as { days?: number; nights?: number; activities?: number; warnings?: string[] };
@@ -363,6 +370,12 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/settings">
             <p>
               {myAi.model === "off" ? (
                 <>Claude для вашего аккаунта выключен: советы дня, разбор еды и планы не составляются. Данные часов, очки и графики работают.</>
+              ) : myAi.trial ? (
+                <>
+                  🎁 У вас пробная неделя до {formatDayRu(localDate(profile.timezone, new Date(myAi.trial.until)))}: советы, разбор еды и планы составляет{" "}
+                  <b>{AI_MODELS[myAi.trial.model].label}</b>
+                  {myAi.trial.limitUsd != null ? `, лимит — $${myAi.trial.limitUsd} в сутки` : ""}. Потом включится {choiceLabel(myAi.model)}, лимит — ${myAi.limit} в сутки.
+                </>
               ) : (
                 <>
                   Советы, разбор еды и планы составляет <b>{choiceLabel(myAi.model)}</b>. Лимит — ${myAi.limit} в сутки.
