@@ -18,6 +18,7 @@ import {
   type PaceStatus,
   type Verdict,
 } from "./model";
+import { KIND_TITLE } from "./texts";
 
 /** One saved goal (table goals). */
 export interface GoalRow {
@@ -69,7 +70,7 @@ export function goalRowOf(r: Record<string, unknown>): GoalRow | null {
     start_date: String(r.start_date),
     target_date: (r.target_date as string | null) ?? null,
     wording: (r.wording as string | null) ?? null,
-    title: (r.title as string | null) ?? null,
+    title: (r.title as string | null) ?? KIND_TITLE[r.kind],
     params: ((r.params as GoalParams | null) ?? {}) as GoalParams,
     created_at: String(r.created_at ?? ""),
   };

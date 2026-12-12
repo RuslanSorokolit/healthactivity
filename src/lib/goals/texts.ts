@@ -24,6 +24,22 @@ export const KIND_LABEL: Record<GoalKind, string> = {
   custom: "Своя цель",
 };
 
+/** Default title with a verb, for goals saved without one (older weight goals) and for the manual list. */
+export const KIND_TITLE: Record<GoalKind, string> = {
+  body_age: "Омолодить тело",
+  weight: "Прийти к весу",
+  body_fat: "Снизить процент жира",
+  vo2max: "Поднять выносливость",
+  rhr: "Снизить пульс покоя",
+  hrv: "Поднять HRV",
+  steps: "Больше ходить",
+  sleep: "Спать дольше",
+  training: "Тренироваться регулярно",
+  alcohol: "Пить меньше алкоголя",
+  water: "Пить больше воды",
+  custom: "Своя цель",
+};
+
 export const KIND_EMOJI: Record<GoalKind, string> = {
   body_age: "🧬",
   weight: "⚖️",

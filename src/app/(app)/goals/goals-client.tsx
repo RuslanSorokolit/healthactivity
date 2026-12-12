@@ -7,26 +7,15 @@ import { archiveGoal, logGoalResult, parseGoalText, previewGoal, saveGoal } from
 import type { GoalCardModel } from "@/lib/goals/card";
 import type { GoalDraft } from "@/lib/goals/draft";
 import type { GoalKind } from "@/lib/goals/model";
+import { KIND_LABEL, KIND_TITLE } from "@/lib/goals/texts";
 import { buttonClass } from "@/components/button-class";
 import { Spinner } from "@/components/submit-button";
 import { Card } from "@/components/ui";
 
 const EXAMPLES = ["Возраст тела 35 лет", "Похудеть до 85 кг к лету", "10 000 шагов в день", "Спать по 7,5 часа", "Подтягиваться 10 раз"];
 
-const KIND_OPTIONS: Array<{ kind: GoalKind; label: string; title: string }> = [
-  { kind: "body_age", label: "Возраст тела", title: "Омолодить тело" },
-  { kind: "weight", label: "Вес", title: "Прийти к весу" },
-  { kind: "body_fat", label: "Жир в теле", title: "Снизить процент жира" },
-  { kind: "vo2max", label: "Выносливость (VO2max)", title: "Поднять выносливость" },
-  { kind: "rhr", label: "Пульс покоя", title: "Снизить пульс покоя" },
-  { kind: "steps", label: "Шаги в день", title: "Больше ходить" },
-  { kind: "sleep", label: "Сон за ночь", title: "Спать дольше" },
-  { kind: "training", label: "Тренировки в неделю", title: "Тренироваться регулярно" },
-  { kind: "alcohol", label: "Алкоголь в неделю", title: "Пить меньше алкоголя" },
-  { kind: "water", label: "Вода в день", title: "Пить больше воды" },
-  { kind: "hrv", label: "HRV", title: "Поднять HRV" },
-  { kind: "custom", label: "Своя цель", title: "Своя цель" },
-];
+const KIND_ORDER: GoalKind[] = ["body_age", "weight", "body_fat", "vo2max", "rhr", "steps", "sleep", "training", "alcohol", "water", "hrv", "custom"];
+const KIND_OPTIONS = KIND_ORDER.map((kind) => ({ kind, label: KIND_LABEL[kind], title: KIND_TITLE[kind] }));
 
 /** What the number field means for each measure. */
 const NUMBER_HINT: Record<GoalKind, string> = {
