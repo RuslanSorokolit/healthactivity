@@ -10,6 +10,7 @@ import { loadChallenges, settleList } from "@/lib/challenges/server";
 import { buildViews, timeLeftText, type ChallengeView, type PlayerView } from "@/lib/challenges/view";
 import { METRICS, listMetrics } from "@/lib/challenges/rules";
 import { nowMs, plural } from "@/lib/utils/dates";
+import { withFirstFrame } from "@/lib/video-client";
 import { Card, Notice, PageSkeleton, Split } from "@/components/ui";
 import { Avatar } from "@/components/game";
 import { timeAgo } from "../../game/feed";
@@ -250,7 +251,7 @@ function ProofItem({ p, v, canVote, now, tz }: { p: PlayerView; v: ChallengeView
       {p.proof_url && (
         <div className="mt-2.5 overflow-hidden rounded-2xl border border-line bg-black/30">
           {p.proof_type === "video" ? (
-            <video src={p.proof_url} controls playsInline preload="metadata" className="max-h-96 w-full" />
+            <video src={withFirstFrame(p.proof_url)} controls playsInline preload="metadata" className="max-h-96 w-full" />
           ) : (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={p.proof_url} alt={`Доказательство: ${p.is_me ? "ваше" : p.name}`} loading="lazy" className="max-h-96 w-full object-contain" />

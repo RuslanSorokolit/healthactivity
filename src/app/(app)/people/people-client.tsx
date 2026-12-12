@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { useActionState, useMemo, useRef, useState, useTransition } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Camera, Check, Upload, X } from "lucide-react";
 import type { FormState } from "@/app/actions/auth";
@@ -10,6 +10,7 @@ import { METRICS, METRIC_KEYS, TEAM_DEFAULTS, autoTitle, comboTitle, defaultTarg
 import { plural } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/num";
 import { resizeImage } from "@/lib/image-client";
+import { videoPoster, withFirstFrame } from "@/lib/video-client";
 import { Avatar } from "@/components/game";
 import { SubmitButton, Spinner, buttonClass } from "@/components/submit-button";
 import { Notice } from "@/components/ui";
@@ -133,24 +134,42 @@ export function ProofUpload({ id, userId, proof, replacing }: { id: string; user
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [poster, setPoster] = useState<string | null>(null);
+  const previewRef = useRef<string | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [state, setState] = useState<FormState>({});
 
   const accept = proof === "photo" ? "image/*" : proof === "video" ? "video/*" : "image/*,video/*";
   const what = proof === "photo" ? "фото" : proof === "video" ? "видео" : "фото или видео";
+  const isVideo = file?.type.startsWith("video/") ?? false;
 
   function choose(f: File | null) {
     setState({});
-    if (preview) URL.revokeObjectURL(preview);
+    if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+    const url = f ? URL.createObjectURL(f) : null;
+    previewRef.current = url;
     setFile(f);
-    setPreview(f ? URL.createObjectURL(f) : null);
+    setPreview(url);
+    setPoster(null);
+    // iPhone shows a black box for a picked video; draw its first frame as the cover.
+    if (url && f?.type.startsWith("video/")) {
+      void videoPoster(url).then((p) => {
+        if (p && previewRef.current === url) setPoster(p);
+      });
+    }
   }
+
+  useEffect(
+    () => () => {
+      if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+    },
+    [],
+  );
 
   async function send() {
     if (!file) return;
     setState({});
-    const isVideo = file.type.startsWith("video/");
     if (proof === "photo" && isVideo) return setState({ error: "Здесь нужно фото." });
     if (proof === "video" && !isVideo) return setState({ error: "Здесь нужно видео." });
     try {
@@ -191,16 +210,46 @@ export function ProofUpload({ id, userId, proof, replacing }: { id: string; user
 
   return (
     <div className="space-y-3">
-      <input ref={input} type="file" accept={accept} className="sr-only" onChange={(e) => choose(e.target.files?.[0] ?? null)} />
+      <input
+        ref={input}
+        type="file"
+        accept={accept}
+        className="sr-only"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          // Cleared so the same file can be picked again; closing the picker keeps the current choice.
+          e.target.value = "";
+          if (f) choose(f);
+        }}
+      />
       {!file ? (
         <button type="button" onClick={() => input.current?.click()} className={clsx(buttonClass(replacing ? "secondary" : "primary"), "w-full")}>
           <Camera aria-hidden className="size-4" /> {replacing ? `Прислать другое ${what}` : `Добавить ${what}`}
         </button>
       ) : (
         <>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm text-ink-2">{isVideo ? "Выбрано видео" : "Выбрано фото"}</p>
+            <button
+              type="button"
+              disabled={busy != null}
+              onClick={() => choose(null)}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-line-2 bg-surface-2 px-3 text-sm font-medium text-ink-2 transition hover:bg-surface-3 hover:text-ink active:scale-[0.98] disabled:opacity-60"
+            >
+              <X aria-hidden className="size-4" /> Убрать
+            </button>
+          </div>
           <div className="overflow-hidden rounded-2xl border border-line bg-black/30">
-            {file.type.startsWith("video/") ? (
-              <video src={preview ?? undefined} controls playsInline preload="metadata" className="max-h-80 w-full" />
+            {isVideo ? (
+              <video
+                key={preview ?? ""}
+                src={preview ? withFirstFrame(preview) : undefined}
+                poster={poster ?? undefined}
+                controls
+                playsInline
+                preload="metadata"
+                className="max-h-80 w-full"
+              />
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={preview ?? undefined} alt="Ваше доказательство" className="max-h-80 w-full object-contain" />
@@ -214,7 +263,7 @@ export function ProofUpload({ id, userId, proof, replacing }: { id: string; user
             <button type="button" disabled={busy != null} onClick={send} className={clsx(buttonClass("primary"), "flex-1")}>
               {busy ? <Spinner /> : <Upload aria-hidden className="size-4" />} {busy ?? "Отправить"}
             </button>
-            <button type="button" disabled={busy != null} onClick={() => choose(null)} className={buttonClass("secondary")}>
+            <button type="button" disabled={busy != null} onClick={() => input.current?.click()} className={buttonClass("secondary")}>
               Другой файл
             </button>
           </div>
