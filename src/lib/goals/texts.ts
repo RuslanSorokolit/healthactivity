@@ -67,8 +67,37 @@ export function unitAfter(kind: GoalKind, v: number, customUnit?: string | null)
     case "water":
       return "л";
     case "custom":
-      return customUnit ?? "";
+      return customUnitAfter(r, customUnit);
   }
+}
+
+/** Common words for custom goals, so the number agrees: «4 раза», «25 минут», «1,5 километра». */
+const CUSTOM_UNITS: Array<[string, string, string]> = [
+  ["раз", "раза", "раз"],
+  ["повторение", "повторения", "повторений"],
+  ["подтягивание", "подтягивания", "подтягиваний"],
+  ["отжимание", "отжимания", "отжиманий"],
+  ["приседание", "приседания", "приседаний"],
+  ["минута", "минуты", "минут"],
+  ["секунда", "секунды", "секунд"],
+  ["час", "часа", "часов"],
+  ["день", "дня", "дней"],
+  ["неделя", "недели", "недель"],
+  ["километр", "километра", "километров"],
+  ["метр", "метра", "метров"],
+  ["круг", "круга", "кругов"],
+  ["страница", "страницы", "страниц"],
+  ["книга", "книги", "книг"],
+  ["стакан", "стакана", "стаканов"],
+  ["тренировка", "тренировки", "тренировок"],
+  ["шаг", "шага", "шагов"],
+];
+
+function customUnitAfter(v: number, unit?: string | null): string {
+  const u = (unit ?? "").trim();
+  const forms = CUSTOM_UNITS.find((f) => f.includes(u.toLowerCase()));
+  if (!forms) return u;
+  return Number.isInteger(v) ? plural(v, forms) : forms[1];
 }
 
 /** «43 года», «85,5 кг», «7 ч 30 мин», «10 000 шагов», «2,5 л». */
@@ -135,23 +164,24 @@ export function verdictText(a: Assessment, o: { today: string; deadline: string 
     case "ambitious":
       if (o.deadline) {
         return `К ${day(o.deadline, o.today)} получится только по максимуму, без пропусков. ${
-          real ? `Спокойным темпом цель будет ${real}.` : `Спокойным темпом к этой дате будет около ${v(a.atDeadline)}.`
+          real ? `Спокойным темпом цель будет ${real}.` : `Спокойным темпом к этой дате реально выйти на ${v(a.atDeadline)}.`
         }`;
       }
-      return `Получится только по максимуму, без пропусков: ${fast}. Спокойным темпом за год будет около ${v(a.bestYear)}.`;
+      return `Получится только по максимуму, без пропусков: ${fast}. Спокойным темпом через год реально выйти на ${v(a.bestYear)}.`;
     case "unrealistic": {
       if (o.deadline) {
         const target = real ? ` Сама цель реальна ${real}.` : fast ? ` Сама цель достижима только по максимуму: ${fast}.` : "";
-        return `К ${day(o.deadline, o.today)} не успеть даже по максимуму: к этой дате реально около ${v(a.atDeadline)}.${target}`;
+        return `К ${day(o.deadline, o.today)} не успеть даже по максимуму: к этой дате реально выйти на ${v(a.atDeadline)}.${target}`;
       }
+      const best = a.bestEver != null && a.bestYear != null && a.bestEver !== a.bestYear ? `, а по максимуму — примерно на ${v(a.bestEver)}` : "";
       let need = "";
       if (a.kind === "body_age") {
         need =
           o.vo2Needed != null
-            ? ` Для ${v(a.target)} нужна выносливость (VO2max) около ${fmt(o.vo2Needed)}${o.vo2Now != null ? ` при нынешних ${fmt(o.vo2Now, 1)}` : ""}: такая бывает у спортсменов, которые годами тренируют выносливость.`
-            : ` Даже выносливость уровня спортсменов не опускает возраст тела так низко.`;
+            ? ` Чтобы выйти на ${v(a.target)}, нужна выносливость (VO2max) около ${fmt(o.vo2Needed)}${o.vo2Now != null ? ` при нынешних ${fmt(o.vo2Now, 1)}` : ""}: такая бывает у спортсменов, которые годами тренируют выносливость.`
+            : ` Так низко возраст тела не опускается даже у спортсменов с отличной выносливостью.`;
       }
-      return `Даже по максимуму за 3 года не выходит: реально около ${v(a.bestYear)} через год и около ${v(a.bestEver)} через 3 года.${need}`;
+      return `Даже по максимуму за 3 года не получается. Спокойным темпом через год реально выйти на ${v(a.bestYear)}${best}.${need}`;
     }
   }
 }

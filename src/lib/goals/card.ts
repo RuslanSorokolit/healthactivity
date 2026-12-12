@@ -104,7 +104,7 @@ export function cardOf(o: {
     label: KIND_LABEL[kind],
     title: draft.title,
     wording: draft.wording || null,
-    nowText: kind === "custom" ? (lastResult != null ? v(lastResult) : "—") : `${v(a.now)}${a.now != null ? perText(kind) : ""}`,
+    nowText: kind === "custom" ? (lastResult != null ? v(lastResult) : "—") : v(a.now),
     targetText: draft.target != null ? `${v(draft.target)}${perText(kind)}` : "—",
     deadlineText: draft.deadline ? formatDayRu(draft.deadline, { year: draft.deadline.slice(0, 4) !== today.slice(0, 4) }) : null,
     verdict: a.verdict,

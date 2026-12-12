@@ -463,6 +463,17 @@ function weeksTo(spec: GoalSpec, data: GoalData, dir: Direction, pace: Pace, eps
 
 const MILESTONE_WEEKS = [4, 13, 26, 52, 104];
 
+/** The best value anywhere on the path within the horizon (body age climbs again as the years pass). */
+function bestOnPath(kind: GoalKind, data: GoalData, target: number, dir: Direction, pace: Pace): number | null {
+  let best: number | null = null;
+  for (let w = 0; w <= HORIZON_WEEKS; w += 4) {
+    const v = valueAt(kind, data, target, w, pace);
+    if (v == null) return best;
+    if (best == null || (dir === "down" ? v < best : v > best)) best = v;
+  }
+  return best;
+}
+
 export function assessGoal(spec: GoalSpec, data: GoalData): Assessment {
   const now = currentValue(spec.kind, data);
   const dir = directionOf(spec, now);
@@ -529,7 +540,7 @@ export function assessGoal(spec: GoalSpec, data: GoalData): Assessment {
     milestones,
     atDeadline: deadlineWeeks != null ? round(at(deadlineWeeks, "real") ?? now, digits) : null,
     bestYear: round(at(52, "real") ?? now, digits),
-    bestEver: round(at(HORIZON_WEEKS, "fast") ?? now, digits),
+    bestEver: round(bestOnPath(spec.kind, data, target, dir, "fast") ?? now, digits),
   };
 
   if (spec.kind === "body_age" && data.bodyAge) {

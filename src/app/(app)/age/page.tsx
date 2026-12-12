@@ -156,18 +156,18 @@ async function BodyAge() {
                     <div className="mt-4 rounded-2xl border border-accent/25 bg-accent-wash px-3.5 py-3 text-sm">
                       <p>Если делать всё это спокойным темпом, возраст тела будет примерно:</p>
                       <ul className="tabular mt-1.5 space-y-0.5">
-                        {state.outlook.map((o) => {
-                          const age = shownAge(o.age, o.delta);
-                          return (
-                            <li key={o.weeks}>
-                              {o.weeks === 13 ? "через 3 месяца" : o.weeks === 26 ? "через полгода" : "через год"} —{" "}
-                              <b className="text-accent-ink">
-                                {fmt(age)} {YEARS(age)}
-                              </b>
-                            </li>
-                          );
-                        })}
+                        {outlookRows(state.outlook).map((o) => (
+                          <li key={o.weeks}>
+                            {o.weeks === 13 ? "через 3 месяца" : o.weeks === 26 ? "через полгода" : "через год"} —{" "}
+                            <b className="text-accent-ink">
+                              {fmt(o.shown)} {YEARS(o.shown)}
+                            </b>
+                          </li>
+                        ))}
                       </ul>
+                      {outlookRows(state.outlook).length < state.outlook.length && (
+                        <p className="mt-1 text-xs text-ink-2">Дальше возраст тела держится на этом уровне, хотя по паспорту годы идут.</p>
+                      )}
                       <Link href={`/goals?text=${encodeURIComponent(goalText(state.outlook.at(-1)!))}`} className="mt-2.5 inline-block font-semibold text-accent-ink">
                         Поставить цель по возрасту тела →
                       </Link>
@@ -357,6 +357,16 @@ async function BodyAge() {
       </Split>
     </div>
   );
+}
+
+/** The outlook as shown: whole years, a repeated number only once. */
+function outlookRows(outlook: Array<{ weeks: number; age: number; delta: number }>) {
+  const rows: Array<{ weeks: number; shown: number }> = [];
+  for (const o of outlook) {
+    const shown = shownAge(o.age, o.delta);
+    if (!rows.length || rows[rows.length - 1].shown !== shown) rows.push({ weeks: o.weeks, shown });
+  }
+  return rows;
 }
 
 /** Prefilled text for «Цели»: «Возраст тела 33 года». */

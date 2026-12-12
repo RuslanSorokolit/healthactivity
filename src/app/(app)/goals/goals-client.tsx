@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { Info, Pencil, Plus, Sparkles, X } from "lucide-react";
 import { archiveGoal, logGoalResult, parseGoalText, previewGoal, saveGoal } from "@/app/actions/goals";
 import type { GoalCardModel } from "@/lib/goals/card";
@@ -58,34 +58,41 @@ const toNumber = (s: string): number | null => {
 };
 const numText = (v: number | null) => (v == null ? "" : String(v).replace(".", ","));
 
-export function GoalsClient({ cards, prefill, ai }: { cards: GoalCardModel[]; prefill: string; ai: boolean }) {
+export function GoalsClient({ cards, prefill, ai, aside }: { cards: GoalCardModel[]; prefill: string; ai: boolean; aside: ReactNode }) {
   const [drafts, setDrafts] = useState<Array<{ key: number; card: GoalCardModel; replaceId: string | null }>>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const keyRef = useRef(1);
   const add = (card: GoalCardModel, replaceId: string | null = null) => setDrafts((d) => [...d, { key: keyRef.current++, card, replaceId }]);
   const drop = (key: number) => setDrafts((d) => d.filter((x) => x.key !== key));
 
+  // Phones: the form, the goals, then «Как считаем». Laptops: the form and «Как считаем» side by side,
+  // the goals in two columns under them.
   return (
-    <>
-      <NewGoal ai={ai} prefill={prefill} hasGoals={cards.length > 0} onCards={(cs) => cs.forEach((c) => add(c))} />
-
-      {drafts.map((d) => (
-        <DraftEditor key={d.key} initial={d.card} replaceId={d.replaceId} onDone={() => drop(d.key)} />
-      ))}
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(320px,1fr)] lg:gap-5">
+      <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-1 lg:space-y-5">
+        <NewGoal ai={ai} prefill={prefill} hasGoals={cards.length > 0} onCards={(cs) => cs.forEach((c) => add(c))} />
+        {drafts.map((d) => (
+          <DraftEditor key={d.key} initial={d.card} replaceId={d.replaceId} onDone={() => drop(d.key)} />
+        ))}
+      </div>
 
       {cards.length > 0 && (
-        <h2 className="px-1 pt-1 text-xs font-bold uppercase tracking-[0.08em] text-ink-head">
-          {cards.length === 1 ? "Ваша цель" : "Ваши цели"}
-        </h2>
+        <div className="min-w-0 lg:col-span-2 lg:row-start-2">
+          <h2 className="mb-3 px-1 pt-1 text-xs font-bold uppercase tracking-[0.08em] text-ink-head">{cards.length === 1 ? "Ваша цель" : "Ваши цели"}</h2>
+          <div className="gap-5 lg:columns-2 [&>*]:mb-4 [&>*]:break-inside-avoid lg:[&>*]:mb-5">
+            {cards.map((c) =>
+              editing === c.id ? (
+                <DraftEditor key={c.id} initial={c} replaceId={c.id} onDone={() => setEditing(null)} />
+              ) : (
+                <SavedGoal key={c.id} card={c} onEdit={() => setEditing(c.id)} />
+              ),
+            )}
+          </div>
+        </div>
       )}
-      {cards.map((c) =>
-        editing === c.id ? (
-          <DraftEditor key={c.id} initial={c} replaceId={c.id} onDone={() => setEditing(null)} />
-        ) : (
-          <SavedGoal key={c.id} card={c} onEdit={() => setEditing(c.id)} />
-        ),
-      )}
-    </>
+
+      <div className="min-w-0 space-y-4 lg:col-start-2 lg:row-start-1">{aside}</div>
+    </div>
   );
 }
 
@@ -380,7 +387,6 @@ function LogResult({ id, unit }: { id: string; unit: string | null }) {
 /** The forecast part of a goal card (the same for a draft and a saved goal). */
 export function GoalBody({ card, saved = false }: { card: GoalCardModel; saved?: boolean }) {
   const tone = TONE[card.tone];
-  const nextIdx = 0;
   return (
     <div>
       <div className="flex items-start gap-3">
@@ -409,7 +415,7 @@ export function GoalBody({ card, saved = false }: { card: GoalCardModel; saved?:
         </div>
       </div>
 
-      {card.share != null && (
+      {card.share != null && card.share >= 0.01 && (
         <div className="mt-3">
           <div className="h-2 overflow-hidden rounded-full bg-surface-3">
             <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(2, Math.round(card.share * 100))}%` }} />
@@ -426,7 +432,7 @@ export function GoalBody({ card, saved = false }: { card: GoalCardModel; saved?:
           <p className="mb-1.5 text-xs font-bold uppercase tracking-[0.08em] text-ink-3">Вехи спокойным темпом</p>
           <ol className="flex flex-wrap gap-1.5">
             {card.milestones.map((m, i) => (
-              <li key={m.date} className={clsx("rounded-xl px-3 py-1.5 text-[13px]", i === nextIdx ? "bg-accent-wash" : "bg-surface-2")}>
+              <li key={m.date} className={clsx("rounded-xl px-3 py-1.5 text-[13px]", i === 0 ? "bg-accent-wash" : "bg-surface-2")}>
                 <span className="text-ink-2">{m.when}</span> <b className="tabular">{m.value}</b>
               </li>
             ))}

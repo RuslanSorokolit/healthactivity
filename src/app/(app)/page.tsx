@@ -883,11 +883,11 @@ function GoalsCard({ goals, today }: { goals: GoalRow[]; today: string }) {
                   {now != null ? valueText(g.kind, now, unit) : "—"} → <b className="text-accent-ink">{g.target_value != null ? `${valueText(g.kind, g.target_value, unit)}${perText(g.kind)}` : "—"}</b>
                   {next && (
                     <>
-                      {" "}· к {formatDayRu(next.d)} — {valueText(g.kind, next.v, unit)}
+                      {" "}· {next.v === g.target_value ? `цель к ${formatDayRu(next.d)}` : `к ${formatDayRu(next.d)} — ${valueText(g.kind, next.v, unit)}`}
                     </>
                   )}
                 </p>
-                {share != null && (
+                {share != null && share >= 0.01 && (
                   <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-3">
                     <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(2, Math.round(share * 100))}%` }} />
                   </div>

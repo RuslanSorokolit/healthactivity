@@ -9,7 +9,7 @@ import { cardOf } from "@/lib/goals/card";
 import { customNow, loadGoalData, loadGoals, saveLast, viewOf, type GoalRow } from "@/lib/goals/server";
 import { GOAL_SOURCES, KIND_LABEL } from "@/lib/goals/texts";
 import type { GoalDraft } from "@/lib/goals/draft";
-import { Card, PageHeader, PageSkeleton, Split } from "@/components/ui";
+import { Card, PageHeader, PageSkeleton } from "@/components/ui";
 import { GoalsClient } from "./goals-client";
 
 export const metadata: Metadata = { title: "Цели" };
@@ -51,9 +51,7 @@ async function Goals({ searchParams }: { searchParams: PageProps<"/goals">["sear
   return (
     <div className="space-y-4 lg:space-y-5">
       <PageHeader eyebrow="Своими словами" title="Цели" subtitle="Напишите, чего хотите добиться. Приложение посчитает по вашим данным, реально ли это и к какому сроку" />
-      <Split aside={<MethodCard />}>
-        <GoalsClient cards={cards} prefill={prefill} ai={hasAiKey()} />
-      </Split>
+      <GoalsClient cards={cards} prefill={prefill} ai={hasAiKey()} aside={<MethodCard />} />
     </div>
   );
 }
