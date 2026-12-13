@@ -98,6 +98,15 @@ function HealthyWeightBlock({ h, weightKg, text, goalKg }: { h: HealthyWeight; w
   const max = Math.ceil(Math.max(...marks) + 4);
   const now = pos(weightKg, min, max);
   const goal = goalKg ? pos(goalKg, min, max) : null;
+  const lo = pos(h.lo, min, max);
+  const hi = pos(h.hi, min, max);
+  const mid = (lo + hi) / 2;
+  // A goal next to the green part is named in its label instead of a second label that would overlap.
+  const mergeGoal = goal != null && Math.abs(goal - mid) < 22;
+  // Striped part: how far today's weight is from the healthy range (only when there is something to lose).
+  const gap: [number, number] | null = weightKg > h.hi ? [hi, now] : null;
+  const nowPill = text.nowTone === "good" ? "bg-white text-page" : "bg-warning text-[#1f1500]";
+  const nowDot = text.nowTone === "good" ? "bg-white" : "bg-warning";
   return (
     <div className="mb-3 rounded-2xl border border-line bg-surface-2 px-4 py-3.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -111,20 +120,40 @@ function HealthyWeightBlock({ h, weightKg, text, goalKg }: { h: HealthyWeight; w
         <span className="ml-1 text-sm font-medium text-ink-2">кг</span>
       </div>
 
-      <div className="relative mt-2 pt-5 pb-5" role="img" aria-label={`Здоровый вес ${h.lo}–${h.hi} кг, сейчас ${fmt(weightKg)} кг${goalKg ? `, цель ${fmt(goalKg)} кг` : ""}`}>
-        <Pin at={now} className="top-0 text-xs font-semibold text-ink">
-          сейчас {fmt(weightKg)}
+      <div
+        className="relative mt-2 mb-2 pt-9 pb-5"
+        role="img"
+        aria-label={`Здоровый вес ${h.lo}–${h.hi} кг, вы сейчас ${fmt(weightKg)} кг${goalKg ? `, цель ${fmt(goalKg)} кг` : ""}`}
+      >
+        {/* Today's weight: a filled badge with a pointer, so it never looks like the goal or the norm. */}
+        <Pin at={now} className={clsx("top-0 rounded-full px-2.5 py-0.5 text-xs font-bold shadow-[0_2px_10px_rgba(0,0,0,0.45)]", nowPill)}>
+          вы сейчас · {fmt(weightKg)} кг
         </Pin>
-        <div className="relative h-2 rounded-full bg-white/[0.07]">
-          <span className="absolute inset-y-0 rounded-full bg-good/85" style={{ left: `${pos(h.lo, min, max)}%`, width: `${pos(h.hi, min, max) - pos(h.lo, min, max)}%` }} />
-          {goal != null && <span aria-hidden className="absolute -top-1 h-4 w-0.5 -translate-x-1/2 rounded-full bg-white/70" style={{ left: `${goal}%` }} />}
+        <span aria-hidden className={clsx("absolute top-[16px] size-2 -translate-x-1/2 rotate-45 rounded-[1px]", nowPill)} style={{ left: `${now}%` }} />
+        <div className="relative h-2.5 rounded-full bg-white/[0.07]">
+          <span className="absolute inset-y-0 rounded-full bg-good" style={{ left: `${lo}%`, width: `${hi - lo}%` }} />
+          {gap && (
+            <span
+              aria-hidden
+              className="absolute inset-y-0 rounded-full"
+              style={{
+                left: `${gap[0]}%`,
+                width: `${gap[1] - gap[0]}%`,
+                background: "repeating-linear-gradient(135deg, rgba(251, 191, 36, 0.6) 0 4px, rgba(251, 191, 36, 0.18) 4px 8px)",
+              }}
+            />
+          )}
+          {goal != null && <span aria-hidden className="absolute -top-1 h-[18px] w-0.5 -translate-x-1/2 rounded-full bg-white/80" style={{ left: `${goal}%` }} />}
           <span
             aria-hidden
-            className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_0_3px_var(--surface-2),0_1px_6px_rgba(0,0,0,0.5)]"
+            className={clsx("absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_3px_var(--surface-2)]", nowDot)}
             style={{ left: `${now}%` }}
           />
         </div>
-        {goal != null && (
+        <Pin at={mid} className="bottom-0 text-xs font-medium text-good-ink">
+          {mergeGoal && goalKg ? `здоровый вес, цель ${fmt(goalKg)}` : "здоровый вес"}
+        </Pin>
+        {goal != null && !mergeGoal && (
           <Pin at={goal} className="bottom-0 text-xs text-ink-2">
             цель {fmt(goalKg)}
           </Pin>
