@@ -89,6 +89,8 @@ export interface Vital {
   /** Short comparison with the personal norm, e.g. "выше нормы". */
   trend?: string | null;
   trendTone?: "good" | "ok" | "low" | null;
+  /** A quiet extra line, e.g. from when the value is. */
+  note?: string | null;
   color: string;
   icon: LucideIcon;
 }
@@ -177,6 +179,7 @@ function VitalTile({ vital: v }: { vital: Vital }) {
           {v.trend}
         </div>
       )}
+      {v.note && <div className="mt-0.5 text-xs leading-snug text-ink-3">{v.note}</div>}
     </div>
   );
 }

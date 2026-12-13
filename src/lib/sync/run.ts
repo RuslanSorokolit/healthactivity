@@ -5,6 +5,7 @@ import { createAdminClient } from "../supabase/admin";
 import { GarminAuthError, GarminClient, jwtExpiry, type GarminToken } from "../sources/garmin/client";
 import { fetchGarminRange } from "../sources/garmin/adapter";
 import { garminProblemIsTemporary, garminProblemText } from "../sources/garmin/problems";
+import { garminFreshness } from "../sources/garmin/freshness";
 import { syncXiaomi } from "../sources/xiaomi/sync";
 import { persistBatch } from "./persist";
 import { loadActivities, loadDays, loadWeights, dailyWeights } from "../data/days";
@@ -188,6 +189,8 @@ async function syncUser(userId: string, trigger: SyncTrigger): Promise<SyncOutco
     stats.weights = batch.body.length;
     if (batch.warnings.length) stats.warnings = batch.warnings;
     if (batch.notes?.length) stats.notes = batch.notes;
+    // How far Garmin has got with today's upload: «Обновить» checks again while it is catching up.
+    stats.fresh = garminFreshness(batch, today);
     // Which request failed, with what and after how long: for diagnosing Garmin trouble later.
     if (client.failures.length) stats.garmin_errors = client.failures;
     // Garmin failed on its side: the hourly dispatcher runs this sync again within the hour.

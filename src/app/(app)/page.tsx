@@ -47,6 +47,7 @@ import { ageTone } from "@/components/body-age";
 import { DismissAboutButton } from "./settings/about/about-form";
 import { aboutGaps, gapsText } from "@/lib/profile/about";
 import { garminProblemText } from "@/lib/sources/garmin/problems";
+import { BB_LAG_MS } from "@/lib/sources/garmin/freshness";
 
 export const metadata: Metadata = { title: "Сегодня" };
 // Server actions on this page sync the tracker and call Claude.
@@ -162,6 +163,13 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
   };
   // Garmin knows only what the watch has uploaded through the phone app; show up to when.
   const watchUntil = conn && t?.data_until ? t.data_until : null;
+  // Garmin works Body Battery out a few minutes after the upload: until then its value is older
+  // than the rest of the numbers, and the tile says from when.
+  const bbUploadAt = t?.upload_at ?? t?.data_until ?? null;
+  const bbLagNote =
+    conn && t?.body_battery_now_at && bbUploadAt && Date.parse(bbUploadAt) - Date.parse(t.body_battery_now_at) > BB_LAG_MS
+      ? `значение на ${formatTimeIn(profile.timezone, t.body_battery_now_at)}`
+      : null;
   const sleepMin = t?.sleep?.total_min ?? null;
   const vitals: Vital[] = t
     ? [
@@ -186,6 +194,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
               icon: BatteryMedium,
               ...trendOf("body_battery"),
               trend: `утром ${t.body_battery_wake}`,
+              note: bbLagNote,
             }
           : { key: "steps", label: "Шаги", value: fmt(t.steps), color: "var(--m-steps)", icon: Footprints, trend: stepGoal ? `цель ${fmt(stepGoal)}` : null },
       ]

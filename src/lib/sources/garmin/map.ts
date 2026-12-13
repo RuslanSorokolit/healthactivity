@@ -282,6 +282,9 @@ export function mapBodyBattery(report: unknown): DailyMetricRow | null {
   // bodyBatteryValuesArray: [[timestamp, level], ...] or [[timestamp, status, level, version], ...]
   let high: number | null = null;
   let low: number | null = null;
+  // The last point and its time: Garmin works Body Battery out on its servers some minutes after
+  // the watch uploads, so this time shows how far the value has caught up.
+  let last: { at: number; level: number } | null = null;
   const values = pick(report, "bodyBatteryValuesArray");
   if (Array.isArray(values)) {
     for (const entry of values) {
@@ -290,6 +293,8 @@ export function mapBodyBattery(report: unknown): DailyMetricRow | null {
       if (level == null || level < 0 || level > 100) continue;
       high = high == null ? level : Math.max(high, level);
       low = low == null ? level : Math.min(low, level);
+      const at = num(entry[0]);
+      if (at != null && at > 1e11 && (!last || at >= last.at)) last = { at, level };
     }
   }
   if (charged == null && drained == null && high == null) return null;
@@ -300,7 +305,26 @@ export function mapBodyBattery(report: unknown): DailyMetricRow | null {
     body_battery_drained: drained,
     body_battery_high: high,
     body_battery_low: low,
+    extras: last ? { body_battery_latest: last.level, body_battery_latest_at: new Date(last.at).toISOString() } : {},
   };
+}
+
+// ---------------------------------------------------------------------------
+// One day's summary in the older format (usersummary/daily): the few fields the v2 summary lacks
+// ---------------------------------------------------------------------------
+
+/**
+ * Body Battery at waking (Garmin's own number; the day's high is often later, after a rest) and
+ * when the phone last uploaded the watch's data to Garmin.
+ */
+export function mapDayDetails(json: unknown, date: string): DailyMetricRow | null {
+  if (!isObj(json)) return null;
+  const extras = compact({
+    body_battery_at_wake: gauge(pick(json, "bodyBatteryAtWakeTime")),
+    garmin_upload_at: toIsoInstant(pick(json, "lastSyncTimestampGMT")),
+  });
+  if (!Object.keys(extras).length) return null;
+  return { date, source: "garmin", extras };
 }
 
 // ---------------------------------------------------------------------------

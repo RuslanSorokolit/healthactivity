@@ -7,6 +7,7 @@ import {
   mapActivity,
   mapBodyBattery,
   mapDailySummary,
+  mapDayDetails,
   mapFitnessAge,
   mapHrv,
   mapVo2Max,
@@ -150,6 +151,7 @@ export async function fetchGarminRange(
           // Summary values (if any) are more reliable for high/low; keep only charge/drain here.
           daily.push({ ...mapped, body_battery_high: undefined, body_battery_low: undefined, extras: {
             bb_high_from_report: mapped.body_battery_high, bb_low_from_report: mapped.body_battery_low,
+            bb_latest_from_report: mapped.extras?.body_battery_latest, bb_latest_at: mapped.extras?.body_battery_latest_at,
           } });
           batch.raw.push({ kind: "body_battery", record_key: mapped.date, record_date: mapped.date, payload: compactBodyBattery(report) });
         }
@@ -229,14 +231,35 @@ export async function fetchGarminRange(
     });
   }
 
+  // 8. Recent days in the older one-day format: Body Battery at waking and the time of the phone's
+  // last upload (the v2 summary has neither). Short ranges only: one request per day.
+  if (daysBetween(start, end) <= 6) {
+    await optional("day_details", async () => {
+      for (const day of dateRange(start, end)) {
+        const row = mapDayDetails(await client.get("/usersummary-service/usersummary/daily", { calendarDate: day }), day);
+        if (row) daily.push(row);
+      }
+    });
+  }
+
   // Report-derived Body Battery high/low only fill gaps left by the summary.
   const merged = mergeDaily(daily);
   for (const row of merged) {
-    const ex = row.extras ?? {};
+    const ex = (row.extras ??= {});
     if (row.body_battery_high == null && typeof ex.bb_high_from_report === "number") row.body_battery_high = ex.bb_high_from_report;
     if (row.body_battery_low == null && typeof ex.bb_low_from_report === "number") row.body_battery_low = ex.bb_low_from_report;
+    // The current Body Battery: the report's last point, which comes with its time. The summary's
+    // «latest» has no time, so it stays only where the report has no points.
+    if (typeof ex.bb_latest_from_report === "number") {
+      ex.body_battery_latest = ex.bb_latest_from_report;
+      ex.body_battery_latest_at = ex.bb_latest_at;
+    } else if (ex.body_battery_latest != null) {
+      ex.body_battery_latest_at = null;
+    }
     delete ex.bb_high_from_report;
     delete ex.bb_low_from_report;
+    delete ex.bb_latest_from_report;
+    delete ex.bb_latest_at;
   }
   batch.daily = merged;
   batch.calls = client.calls;

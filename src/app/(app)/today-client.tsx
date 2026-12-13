@@ -6,19 +6,37 @@ import { useRouter } from "next/navigation";
 import { Check, RefreshCw, Sparkles } from "lucide-react";
 import { generateRecommendation, syncNow, toggleTask } from "@/app/actions/today";
 import type { FormState } from "@/app/actions/auth";
+import type { SyncState } from "@/lib/sources/garmin/freshness";
 import { SubmitButton } from "@/components/submit-button";
 import { Notice } from "@/components/ui";
 
 export function SyncButton() {
-  const [state, action] = useActionState<FormState, FormData>(syncNow, {});
+  const [state, action, running] = useActionState<SyncState, FormData>(syncNow, {});
+  const [, startTransition] = useTransition();
+  // Garmin is still working on a fresh upload from the watch: check again by itself after a pause.
+  // A new press by the person replaces the state and with it this timer.
+  useEffect(() => {
+    if (!state.recheck) return;
+    const id = setTimeout(() => {
+      const fd = new FormData();
+      fd.set("attempt", String(state.attempt ?? 1));
+      if (state.fp) fd.set("fp", state.fp);
+      startTransition(() => action(fd));
+    }, state.recheck * 1000);
+    return () => clearTimeout(id);
+  }, [state, action]);
   return (
     <form action={action} className="flex flex-col items-end gap-1">
       <SubmitButton variant="secondary" pendingText="Обновляю…" className="min-h-10 px-3 text-sm" aria-label="Обновить данные с часов">
-        <RefreshCw aria-hidden className="size-4" />
+        <RefreshCw aria-hidden className={clsx("size-4", running && "animate-spin")} />
         <span className="hidden sm:inline">Обновить</span>
       </SubmitButton>
       {state.error && <span className="max-w-56 text-right text-xs text-critical-ink">{state.error}</span>}
-      {state.ok && <span className="max-w-56 text-right text-xs text-ink-2">{state.ok}</span>}
+      {state.ok && (
+        <span aria-live="polite" className="max-w-56 text-right text-xs text-ink-2">
+          {running && state.recheck ? "Проверяю ещё раз…" : state.ok}
+        </span>
+      )}
     </form>
   );
 }

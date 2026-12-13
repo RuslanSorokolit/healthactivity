@@ -57,7 +57,11 @@ export interface DayRecord {
   body_battery_wake: number | null;
   /** Latest Body Battery the tracker has uploaded for the day, and up to when it has uploaded. */
   body_battery_now: number | null;
+  /** When Garmin worked out that Body Battery value (it lags the upload by a few minutes). */
+  body_battery_now_at: string | null;
   data_until: string | null;
+  /** When the phone last uploaded the watch's data to Garmin. */
+  upload_at: string | null;
   spo2_avg: number | null;
   respiration_avg: number | null;
   /** VO2max measured by the watch that day (ml/kg/min), and which tracker it came from. */
@@ -90,7 +94,7 @@ function toNum(v: unknown): number | null {
 }
 
 function emptyDay(date: string): DayRecord {
-  const d = { date, sleep: null, hrv_status: null, body_battery_wake: null, body_battery_now: null, data_until: null, vo2max: null, vo2max_source: null, fitness_age_garmin: null } as Record<string, unknown>;
+  const d = { date, sleep: null, hrv_status: null, body_battery_wake: null, body_battery_now: null, body_battery_now_at: null, data_until: null, upload_at: null, vo2max: null, vo2max_source: null, fitness_age_garmin: null } as Record<string, unknown>;
   for (const f of DAY_FIELDS) if (!(f in d)) d[f] = null;
   return d as unknown as DayRecord;
 }
@@ -116,8 +120,12 @@ export function mergeDays(dailyRows: Row[], sleepRows: Row[]): DayRecord[] {
     }
     const extras = (r.extras ?? {}) as Row;
     if (d.body_battery_wake == null) d.body_battery_wake = toNum(extras.body_battery_at_wake) ?? null;
-    if (d.body_battery_now == null) d.body_battery_now = toNum(extras.body_battery_latest);
+    if (d.body_battery_now == null) {
+      d.body_battery_now = toNum(extras.body_battery_latest);
+      if (d.body_battery_now != null && typeof extras.body_battery_latest_at === "string") d.body_battery_now_at = extras.body_battery_latest_at;
+    }
     if (d.data_until == null && typeof extras.data_until === "string") d.data_until = extras.data_until;
+    if (d.upload_at == null && typeof extras.garmin_upload_at === "string") d.upload_at = extras.garmin_upload_at;
     const vo2 = toNum(extras.vo2max);
     if (d.vo2max == null && vo2 != null && vo2 >= 10 && vo2 <= 95) {
       d.vo2max = vo2;
