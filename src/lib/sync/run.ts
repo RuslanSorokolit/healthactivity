@@ -565,7 +565,7 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
   // Smart-scale analysis (fat, muscle, visceral fat…) when the person has such a scale.
   const age = profile.birth_year ? Number(today.slice(0, 4)) - profile.birth_year : null;
   const bodyComposition = await loadComposition(db, userId, addDays(today, -90), today)
-    .then((points) => compositionForPrompt(points, today, profile.sex, age))
+    .then((points) => compositionForPrompt(points, today, profile.sex, age, profile.height_cm))
     .catch((err) => {
       console.error("[advice] body composition failed", err);
       return null;

@@ -245,7 +245,7 @@ export async function runWeekly(db: SupabaseClient, profile: Profile, today: str
   // Smart-scale analysis: fat vs muscle over 30 days (null without a scale).
   const passportAge = profile.birth_year ? Number(today.slice(0, 4)) - profile.birth_year : null;
   const compositionBlock = await loadComposition(db, userId, addDays(today, -90), today)
-    .then((points) => compositionForPrompt(points, today, profile.sex, passportAge))
+    .then((points) => compositionForPrompt(points, today, profile.sex, passportAge, profile.height_cm))
     .catch(() => null);
   const extras = { numbers, learned: learned.preferences.map((p) => p.text), body_age: bodyAgeBlock, body_composition: compositionBlock };
   const workBlock = numbers.work || thisWeekGoal ? { last_week: numbers.work ?? null, new_week_goal: (thisWeekGoal?.text as string | undefined) ?? null } : null;

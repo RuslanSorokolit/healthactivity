@@ -150,7 +150,16 @@ async function Body() {
         </Card>
       )}
 
-      {composition.length > 0 && <CompositionCard points={composition} today={today} sex={profile.sex ?? null} age={age} />}
+      {composition.length > 0 && (
+        <CompositionCard
+          points={composition}
+          today={today}
+          sex={profile.sex ?? null}
+          age={age}
+          heightCm={profile.height_cm != null ? Number(profile.height_cm) : null}
+          goalKg={goal?.target_value ?? null}
+        />
+      )}
 
       <Card title="Фото «до и после»" action={<span className="pt-0.5 text-xs text-ink-3">видите только вы</span>}>
         <ProgressPhotos photos={photos} today={today} />

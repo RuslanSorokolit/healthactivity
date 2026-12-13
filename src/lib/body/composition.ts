@@ -26,10 +26,12 @@ export interface CompositionPoint {
   skeletal_muscle_kg: number | null;
   metabolic_age: number | null;
   body_score: number | null;
+  /** The scale app's own «ideal weight» (Xiaomi: from height only), when it sends one. */
+  ideal_weight_kg?: number | null;
 }
 
 const COLS =
-  "id, source, date, measured_at, weight_kg, body_fat_pct, muscle_mass_kg, bmi, body_water_pct, visceral_fat, bmr_kcal, bone_mass_kg, protein_pct, skeletal_muscle_kg, metabolic_age, body_score";
+  "id, source, date, measured_at, weight_kg, body_fat_pct, muscle_mass_kg, bmi, body_water_pct, visceral_fat, bmr_kcal, bone_mass_kg, protein_pct, skeletal_muscle_kg, metabolic_age, body_score, extras";
 
 const n = (v: unknown) => (v == null || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 
@@ -63,6 +65,7 @@ export async function loadComposition(db: SupabaseClient, userId: string, from: 
     skeletal_muscle_kg: n(r.skeletal_muscle_kg),
     metabolic_age: n(r.metabolic_age),
     body_score: n(r.body_score),
+    ideal_weight_kg: n((r.extras as Record<string, unknown> | null)?.ideal_weight_kg),
   }));
 }
 
@@ -99,6 +102,187 @@ export function waterZone(pct: number | null, sex: string | null | undefined): Z
 }
 
 export const ZONE_LABEL: Record<Zone, string> = { low: "ниже нормы", normal: "норма", high: "выше нормы", very_high: "намного выше нормы" };
+
+// ---------------------------------------------------------------------------
+// Range bars for the «Состав тела» card: where the reading sits against the norm
+// ---------------------------------------------------------------------------
+
+/** good = the norm, warn = a bit off, bad = far off, neutral = nothing to fix. */
+export type Tone = "good" | "warn" | "bad" | "neutral";
+
+export interface Gauge {
+  /** Ends of the bar and its colored parts, in the reading's own units. */
+  min: number;
+  max: number;
+  bands: { from: number; to: number; tone: Tone }[];
+  /** Where the marker goes (clamped to the bar). */
+  at: number;
+  /** «выше нормы», «больше, чем у 8 из 10 мужчин»… and its color. */
+  status: string;
+  tone: Tone;
+  /** «норма 8–20%», «с учётом роста»… */
+  norm: string;
+}
+
+const dec = (v: number, digits = 1) => String(Math.round(v * 10 ** digits) / 10 ** digits).replace(".", ",");
+
+function gauge(min: number, max: number, cuts: { to: number; tone: Tone }[], value: number, status: string, tone: Tone, norm: string): Gauge {
+  const bands: Gauge["bands"] = [];
+  let from = min;
+  for (const c of cuts) {
+    const to = Math.min(c.to, max);
+    if (to > from) bands.push({ from, to, tone: c.tone });
+    from = to;
+  }
+  if (from < max) bands.push({ from, to: max, tone: cuts.at(-1)?.tone ?? "neutral" });
+  return { min, max, bands, at: Math.min(max, Math.max(min, value)), status, tone, norm };
+}
+
+const ZONE_TONE: Record<Zone, Tone> = { low: "warn", normal: "good", high: "warn", very_high: "bad" };
+const STATUS: Record<Zone, string> = { low: "ниже нормы", normal: "в норме", high: "выше нормы", very_high: "намного выше нормы" };
+
+/** Body fat %: low · normal · high · very high for the person's sex and age (Gallagher 2000). */
+export function fatGauge(pct: number | null, sex: string | null | undefined, age: number | null | undefined): Gauge | null {
+  const r = fatRange(sex, age);
+  const z = fatZone(pct, sex, age);
+  if (pct == null || !r || !z) return null;
+  const [lo, hi, vh] = r;
+  return gauge(lo - 6, vh + 10, [{ to: lo, tone: "warn" }, { to: hi, tone: "good" }, { to: vh, tone: "warn" }, { to: Infinity, tone: "bad" }], pct, STATUS[z], ZONE_TONE[z], `норма ${lo}–${hi}%`);
+}
+
+/** Visceral fat level of the scale: 1–9 normal, 10–14 high, 15+ very high. */
+export function visceralGauge(v: number | null): Gauge | null {
+  const z = visceralZone(v);
+  if (v == null || !z) return null;
+  return gauge(1, 20, [{ to: 9.5, tone: "good" }, { to: 14.5, tone: "warn" }, { to: Infinity, tone: "bad" }], v, STATUS[z], ZONE_TONE[z], "норма от 1 до 9");
+}
+
+/** Body water %: low is the only side worth a word (more water usually means more muscle). */
+export function waterGauge(pct: number | null, sex: string | null | undefined): Gauge | null {
+  const z = waterZone(pct, sex);
+  if (pct == null || !z) return null;
+  const [lo, hi] = sex === "male" ? [50, 65] : [45, 60];
+  return gauge(lo - 10, hi + 10, [{ to: lo, tone: "warn" }, { to: hi, tone: "good" }, { to: Infinity, tone: "neutral" }], pct, STATUS[z], z === "low" ? "warn" : z === "normal" ? "good" : "neutral", `норма ${lo}–${hi}%`);
+}
+
+/** Protein share of body weight, as the scale estimates it: 16–20% normal, more is fine. */
+export function proteinGauge(pct: number | null): Gauge | null {
+  if (pct == null) return null;
+  const z: Zone = pct < 16 ? "low" : pct <= 20 ? "normal" : "high";
+  return gauge(6, 26, [{ to: 16, tone: "warn" }, { to: Infinity, tone: "good" }], pct, z === "high" ? "выше нормы, это хорошо" : STATUS[z], z === "low" ? "warn" : "good", "норма 16–20%");
+}
+
+/**
+ * Fat-free mass index (fat-free mass / height²) percentiles of adults aged 25–69 with a BMI of
+ * 18.5–30, measured by bioimpedance (NHANES III; Kudsk et al., JPEN 2017, table 1). Dividing by
+ * height² compares people of different height fairly, which BMI can't do for muscle.
+ */
+const FFMI_PCT: Record<"male" | "female", [number, number][]> = {
+  male: [[10, 16.807], [25, 17.891], [50, 19.16], [75, 20.378], [90, 21.428], [95, 22.013]],
+  female: [[10, 14.444], [25, 15.11], [50, 15.962], [75, 16.868], [90, 17.663], [95, 18.162]],
+};
+
+/** Percentile (5–97) of the person's fat-free mass index among adults of the same sex. */
+export function musclePercentile(fatFreeKg: number, heightCm: number | null | undefined, sex: string | null | undefined): number | null {
+  const h = Number(heightCm);
+  if ((sex !== "male" && sex !== "female") || !Number.isFinite(h) || h < 120 || fatFreeKg <= 0) return null;
+  const ffmi = fatFreeKg / (h / 100) ** 2;
+  const t = FFMI_PCT[sex];
+  if (ffmi <= t[0][1]) return Math.max(5, 10 - ((t[0][1] - ffmi) / (t[1][1] - t[0][1])) * 15);
+  for (let i = 1; i < t.length; i++) {
+    const [p0, v0] = t[i - 1];
+    const [p1, v1] = t[i];
+    if (ffmi <= v1) return p0 + ((ffmi - v0) / (v1 - v0)) * (p1 - p0);
+  }
+  return 97;
+}
+
+/** Muscle against other people of the same sex, height taken into account. */
+export function muscleGauge(weightKg: number, fatPct: number | null, heightCm: number | null | undefined, sex: string | null | undefined): Gauge | null {
+  if (fatPct == null) return null;
+  const p = musclePercentile(weightKg * (1 - fatPct / 100), heightCm, sex);
+  if (p == null) return null;
+  const who = sex === "male" ? "мужчин" : "женщин";
+  const tenths = Math.min(9, Math.floor(p / 10));
+  const [status, tone]: [string, Tone] =
+    p >= 60 ? [`больше, чем у ${tenths} из 10 ${who}`, "good"] : p >= 40 ? [`как у большинства ${who}`, "good"] : p >= 10 ? ["меньше среднего", "neutral"] : ["мало", "warn"];
+  return gauge(0, 100, [{ to: 10, tone: "warn" }, { to: 40, tone: "neutral" }, { to: Infinity, tone: "good" }], p, status, tone, "с учётом роста");
+}
+
+// ---------------------------------------------------------------------------
+// Healthy weight from the person's own muscle
+// ---------------------------------------------------------------------------
+
+export interface HealthyWeight {
+  /** Weight range with today's fat-free mass and a healthy fat %: [lo, hi] kg, rounded inwards. */
+  lo: number;
+  hi: number;
+  /** The fat % the ends stand for: the middle and the top of the healthy range. */
+  fatLo: number;
+  fatHi: number;
+  fatFreeKg: number;
+}
+
+/**
+ * The weight at which body fat is healthy while the muscle (all fat-free mass) stays as it is:
+ * fat-free mass / (1 − fat %). The range runs from the middle of the healthy fat range to its
+ * top. BMI-based «ideal weights» (the scale's own 70 kg for 180 cm) assume an average amount of
+ * muscle, so they are far too low for muscular people.
+ */
+export function healthyWeightRange(weightKg: number, fatPct: number | null, sex: string | null | undefined, age: number | null | undefined): HealthyWeight | null {
+  const r = fatRange(sex, age);
+  if (fatPct == null || !r || weightKg <= 0) return null;
+  const fatFreeKg = weightKg * (1 - fatPct / 100);
+  const fatLo = Math.round((r[0] + r[1]) / 2);
+  const fatHi = r[1];
+  const lo = Math.ceil(fatFreeKg / (1 - fatLo / 100));
+  const hi = Math.floor(fatFreeKg / (1 - fatHi / 100));
+  return { lo: Math.min(lo, hi), hi, fatLo, fatHi, fatFreeKg: r1(fatFreeKg)! };
+}
+
+export interface HealthyWeightText {
+  /** «Сейчас 94,3 кг — на 9 кг больше.» */
+  now: string;
+  nowTone: Tone;
+  /** About the weight goal, when there is one. */
+  goal: string | null;
+  /** Why the scale's own number is lower, when it sends one. */
+  scale: string | null;
+}
+
+/** Plain words for the healthy-weight block (decimal comma, no abbreviations). */
+export function healthyWeightText(h: HealthyWeight, weightKg: number, fatPct: number, sex: string | null | undefined, age: number | null | undefined, goalKg: number | null, scaleIdealKg: number | null): HealthyWeightText {
+  const z = fatZone(fatPct, sex, age);
+  const over = weightKg - h.hi;
+  let now: string;
+  let nowTone: Tone;
+  if (z === "low") {
+    now = `Сейчас ${dec(weightKg)} кг: жира меньше нормы, худеть не нужно.`;
+    nowTone = "warn";
+  } else if (over >= 1) {
+    now = `Сейчас ${dec(weightKg)} кг — на ${Math.round(over)} кг выше здорового веса.`;
+    nowTone = "warn";
+  } else {
+    now = `Сейчас ${dec(weightKg)} кг — это здоровый вес.`;
+    nowTone = "good";
+  }
+
+  let goal: string | null = null;
+  if (goalKg != null && goalKg > 0) {
+    const g = `${dec(goalKg)} кг`;
+    const fatAtGoal = 100 * (1 - h.fatFreeKg / goalKg);
+    const low = fatRange(sex, age)?.[0] ?? 0;
+    if (goalKg >= h.lo - 0.5 && goalKg <= h.hi + 0.5) goal = `Ваша цель ${g} — как раз в этом диапазоне.`;
+    else if (goalKg < h.lo) goal = fatAtGoal < low ? `Ваша цель ${g} слишком низкая для ваших мышц: так будут уходить мышцы, а не жир.` : `Ваша цель ${g} — спортивная форма: жира будет около ${Math.round(fatAtGoal)}%.`;
+    else if (weightKg > goalKg) goal = `Ваша цель ${g} — хороший первый шаг к здоровому весу.`;
+  }
+
+  const scale =
+    scaleIdealKg != null && scaleIdealKg < h.lo - 3
+      ? `Весы советуют ${dec(scaleIdealKg)} кг: они считают только по росту и не видят мышцы.`
+      : null;
+  return { now, nowTone, goal, scale };
+}
 
 const fatKg = (p: CompositionPoint) => (p.body_fat_pct != null ? (p.weight_kg * p.body_fat_pct) / 100 : null);
 const r1 = (v: number | null) => (v == null ? null : Math.round(v * 10) / 10);
@@ -170,10 +354,12 @@ export function dedupeWeighings<T extends { source: string; measured_at: string;
 }
 
 /** The advice block: latest analysis, zones and the 30-day change (null without scale data). */
-export function compositionForPrompt(points: CompositionPoint[], today: string, sex: string | null | undefined, age: number | null | undefined) {
+export function compositionForPrompt(points: CompositionPoint[], today: string, sex: string | null | undefined, age: number | null | undefined, heightCm?: number | null) {
   const latest = points.at(-1);
   if (!latest || latest.date < addDays(today, -45)) return null;
   const change = compositionChange(points, today, 30);
+  const healthy = healthyWeightRange(latest.weight_kg, latest.body_fat_pct, sex, age);
+  const musclePct = latest.body_fat_pct != null ? musclePercentile(latest.weight_kg * (1 - latest.body_fat_pct / 100), heightCm, sex) : null;
   return {
     date: latest.date,
     days_ago: Math.round((Date.parse(today) - Date.parse(latest.date)) / 86_400_000),
@@ -189,6 +375,8 @@ export function compositionForPrompt(points: CompositionPoint[], today: string, 
     protein_pct: latest.protein_pct,
     bmr_kcal_scale: latest.bmr_kcal,
     metabolic_age_scale: latest.metabolic_age,
+    healthy_weight_kg: healthy ? { from: healthy.lo, to: healthy.hi } : null,
+    muscle_percentile: musclePct != null ? Math.round(musclePct) : null,
     change_30d: change,
     weighings_30d: points.filter((p) => p.date > addDays(today, -30)).length,
   };
