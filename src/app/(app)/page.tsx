@@ -138,6 +138,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
   const t = days.find((d) => d.date === today);
   const y = days.find((d) => d.date === addDays(today, -1));
   const components = ((score?.components as { list?: ReadinessComponent[] } | null)?.list ?? []) as ReadinessComponent[];
+  const missing = ((score?.components as { missing?: string[] } | null)?.missing ?? []) as string[];
   const nowTs = nowMs();
   const hour = localHour(profile.timezone);
   const mealsToday = (mealsRes.data ?? []).map((m) => ({ ...m, status: effectiveStatus(m.status, m.updated_at, nowTs) }));
@@ -159,8 +160,23 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
   const trendOf = (key: string): Pick<Vital, "trend" | "trendTone"> => {
     const c = comp(key);
     if (!c) return {};
+    // A value left out of the score (Apple's resting pulse before the day is over) gets no colour.
+    if (c.weight === 0 && c.key !== "load") return { trend: c.note.split(":")[0], trendTone: null };
     return { trend: c.note.split(":")[0], trendTone: c.score >= 70 ? "good" : c.score >= 50 ? "ok" : "low" };
   };
+  // The night hasn't arrived though the watch usually sends one: the score is preliminary.
+  const waitSleep = score?.readiness != null && missing.includes("sleep") && !t?.sleep;
+  const sleepMorning = hour < 14;
+  const preliminary = waitSleep ? (sleepMorning ? "Ждём сон с часов" : "Оценка без сна") : null;
+  const sleepWaitNote = !waitSleep
+    ? undefined
+    : !sleepMorning
+      ? "Сна за прошлую ночь нет: часы были сняты или сон ещё не отправлен. Готовность посчитана только по пульсу, поэтому она неточная."
+      : viaShortcut
+        ? "Сон за эту ночь ещё не пришёл, поэтому готовность пока посчитана только по пульсу. Часы передают сон на iPhone не сразу после пробуждения: через 15–30 минут нажмите «Обновить»."
+        : conn
+          ? "Сон за эту ночь ещё не пришёл, поэтому готовность пока посчитана только по пульсу. Синхронизируйте часы в Garmin Connect и нажмите кнопку обновления вверху."
+          : "Сон за эту ночь ещё не пришёл, поэтому готовность пока посчитана только по пульсу. Синхронизируйте часы с телефоном: данные придут сами.";
   // Garmin knows only what the watch has uploaded through the phone app; show up to when.
   const watchUntil = conn && t?.data_until ? t.data_until : null;
   // Garmin works Body Battery out a few minutes after the upload: until then its value is older
@@ -180,7 +196,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
           unit: sleepMin != null ? "ч" : undefined,
           color: "var(--m-sleep)",
           icon: Moon,
-          ...(comp("sleep") ? trendOf("sleep") : { trend: t.sleep?.score != null ? `оценка ${t.sleep.score}` : null }),
+          ...(comp("sleep") ? trendOf("sleep") : { trend: t.sleep?.score != null ? `оценка ${t.sleep.score}` : waitSleep ? (sleepMorning ? "ещё не пришёл" : "нет за ночь") : null }),
         },
         { key: "hrv", label: "HRV", value: t.hrv_ms != null ? Math.round(t.hrv_ms) : "—", unit: t.hrv_ms != null ? "мс" : undefined, color: "var(--m-hrv)", icon: Activity, ...(comp("hrv") ? trendOf("hrv") : { trend: hrvStatus(t.hrv_status) }) },
         { key: "rhr", label: "Пульс покоя", value: t.resting_hr ?? y?.resting_hr ?? "—", unit: "уд/мин", color: "var(--m-heart)", icon: Heart, ...trendOf("rhr") },
@@ -201,7 +217,9 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
     : [];
   const heroNote = score?.calibrating
     ? "Калибровка: личная норма считается по 28 дням, точность растёт с каждым днём."
-    : !score && connected
+    : sleepWaitNote
+      ? sleepWaitNote
+      : !score && connected
       ? conn
         ? "Сегодняшних данных пока нет: синхронизируйте часы с Garmin Connect и нажмите «Обновить»."
         : "Сегодняшних данных пока нет: отправьте данные с iPhone и нажмите «Обновить»."
@@ -656,7 +674,22 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
         </Link>
       )}
 
-      <ReadinessHero score={score?.readiness ?? null} components={components} dayType={content ? DAY_TYPE[content.day_type] : null} note={heroNote} vitals={vitals} />
+      <ReadinessHero
+        score={score?.readiness ?? null}
+        components={components}
+        dayType={content ? DAY_TYPE[content.day_type] : null}
+        note={heroNote}
+        vitals={vitals}
+        preliminary={preliminary}
+        action={
+          waitSleep && viaShortcut ? (
+            <a href={SHORTCUT_RUN_URL} className={`${buttonClass("secondary")} min-h-10 px-4 text-sm`}>
+              <RefreshCw aria-hidden className="size-4" />
+              Обновить
+            </a>
+          ) : null
+        }
+      />
 
       <BalancedColumns items={cards.map((c) => ({ key: c.key, node: c.node, column: columnOf[c.key] }))} />
     </div>

@@ -41,7 +41,7 @@ export function scoreRow(userId: string, s: ScoredDay) {
     date: s.date,
     readiness: s.readiness.score,
     calibrating: s.readiness.calibrating,
-    components: { list: s.readiness.components, limiting: s.readiness.limiting },
+    components: { list: s.readiness.components, limiting: s.readiness.limiting, missing: s.readiness.missing },
     baseline: s.readiness.baseline,
     load: s.load,
     computed_at: new Date().toISOString(),
