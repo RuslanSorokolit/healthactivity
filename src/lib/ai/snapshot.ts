@@ -124,6 +124,8 @@ export function buildSnapshot(input: SnapshotInput) {
           score: input.scored.readiness.score,
           calibrating: input.scored.readiness.calibrating,
           limiting: input.scored.readiness.limiting,
+          // "sleep": the night hasn't arrived, the score stands on the heart alone.
+          preliminary_without: input.scored.readiness.missing.length ? input.scored.readiness.missing : null,
           components: input.scored.readiness.components.map((c) => ({
             key: c.key,
             score: c.score,

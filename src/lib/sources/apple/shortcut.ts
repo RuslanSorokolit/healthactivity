@@ -325,7 +325,7 @@ export interface ShortcutResult {
   water: Array<{ date: string; ml: number }>;
 }
 
-interface Pair {
+export interface Pair {
   stamp: Stamp;
   value: number;
 }
@@ -476,6 +476,55 @@ export function nightsFrom(intervals: Interval[]): SleepRow[] {
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
+export type HrvWindow = "sleep" | "night" | "day";
+
+/** Before this local hour, a sample with no night around it still counts as a night one. */
+const NIGHT_UNTIL = "09:00:00";
+
+/**
+ * The day's HRV from Apple's samples. The watch measures HRV every couple of hours, day and
+ * night, and daytime readings are much lower (moving, talking, coffee). Readiness compares
+ * like with like, as Garmin, Oura and Whoop do: the night's average. So a day's value is the
+ * average of the samples taken during that night's sleep (window "sleep"); while the night
+ * hasn't reached the phone yet, of the samples between midnight and 9:00 ("night"). A day with
+ * daytime readings only (the watch was off at night) keeps their average marked "day", which
+ * readiness leaves out. Samples without a time (hand-built shortcuts) give the day's average.
+ */
+export function hrvByNight(pairs: Pair[], nights: SleepRow[]): Array<{ date: string; hrv_ms: number; window: HrvWindow | null; day_avg: number }> {
+  const windows = nights
+    .map((n) => ({ date: n.date, s: Date.parse(n.start_at ?? ""), e: Date.parse(n.end_at ?? "") }))
+    .filter((w) => Number.isFinite(w.s) && Number.isFinite(w.e));
+  const nightDates = new Set(nights.map((n) => n.date));
+  const all = new Map<string, number[]>();
+  const inNight = new Map<string, { list: number[]; window: HrvWindow }>();
+  const untimed = new Set<string>();
+  for (const p of pairs) {
+    const date = p.stamp.date;
+    all.set(date, [...(all.get(date) ?? []), p.value]);
+    if (p.stamp.ms == null) {
+      untimed.add(date);
+      continue;
+    }
+    const w = windows.find((x) => p.stamp.ms! >= x.s && p.stamp.ms! <= x.e);
+    const key = w ? w.date : !nightDates.has(date) && (p.stamp.time ?? "99") < NIGHT_UNTIL ? date : null;
+    if (!key) continue;
+    const cur = inNight.get(key) ?? { list: [], window: w ? "sleep" : "night" };
+    cur.list.push(p.value);
+    inNight.set(key, cur);
+  }
+  const avg = (v: number[]) => Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10;
+  const out: Array<{ date: string; hrv_ms: number; window: HrvWindow | null; day_avg: number }> = [];
+  for (const date of new Set([...all.keys(), ...inNight.keys()])) {
+    const dayList = all.get(date) ?? [];
+    const night = inNight.get(date);
+    const dayAvg = dayList.length ? avg(dayList) : avg(night!.list);
+    if (night) out.push({ date, hrv_ms: avg(night.list), window: night.window, day_avg: dayAvg });
+    else if (untimed.has(date)) out.push({ date, hrv_ms: dayAvg, window: null, day_avg: dayAvg });
+    else out.push({ date, hrv_ms: dayAvg, window: "day", day_avg: dayAvg });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
 /**
  * Turns the shortcut's text into unified rows. `today` is the person's local date.
  * Day totals (steps, energy, minutes) come grouped by day; the oldest day of a list may
@@ -529,16 +578,19 @@ export function parseShortcut(body: string, timeZone: string, today: string): Sh
     counts[name] = keep.length;
   }
 
-  const AVGS: Array<[ShortcutSection, "resting_hr" | "hrv_ms"]> = [
-    ["rhr", "resting_hr"],
-    ["hrv", "hrv_ms"],
-  ];
-  for (const [name, col] of AVGS) {
-    const sec = sections.get(name);
-    if (!sec) continue;
+  // Sleep first: the nights tell which HRV samples were taken in sleep.
+  const sleepSec = sections.get("sleep");
+  const unknownWords = new Set<string>();
+  const allNights = sleepSec ? nightsFrom(sleepIntervals(sleepSec, problems, unknownWords)).filter((n) => ok(n.date)) : [];
+
+  // Resting heart rate: Apple keeps one value per day and works it out again as the day goes on.
+  // Today's value is so far only from the night (lower than a whole day's), so it is marked
+  // as not final; readiness leaves it out until the day is over.
+  const rhrSec = sections.get("rhr");
+  if (rhrSec) {
     const acc = new Map<string, { sum: number; n: number }>();
-    for (const p of pairsOf(sec, problems, name)) {
-      if (!ok(p.stamp.date) || p.value <= 0 || p.value > MAX_VALUE[name]) continue;
+    for (const p of pairsOf(rhrSec, problems, "rhr")) {
+      if (!ok(p.stamp.date) || p.value <= 0 || p.value > MAX_VALUE.rhr) continue;
       const a = acc.get(p.stamp.date) ?? { sum: 0, n: 0 };
       a.sum += p.value;
       a.n += 1;
@@ -546,12 +598,25 @@ export function parseShortcut(body: string, timeZone: string, today: string): Sh
     }
     for (const [date, a] of acc) {
       const d = day(date);
-      if (col === "hrv_ms") {
-        d.hrv_ms = Math.round((a.sum / a.n) * 10) / 10;
-        d.hrv_method = "sdnn";
-      } else d.resting_hr = Math.round(a.sum / a.n);
+      d.resting_hr = Math.round(a.sum / a.n);
+      d.extras = { ...(d.extras ?? {}), rhr_partial: date >= today };
     }
-    counts[name] = acc.size;
+    counts.rhr = acc.size;
+  }
+
+  const hrvSec = sections.get("hrv");
+  if (hrvSec) {
+    const rows = hrvByNight(
+      pairsOf(hrvSec, problems, "hrv").filter((p) => ok(p.stamp.date) && p.value > 0 && p.value <= MAX_VALUE.hrv),
+      allNights,
+    );
+    for (const r of rows) {
+      const d = day(r.date);
+      d.hrv_ms = r.hrv_ms;
+      d.hrv_method = "sdnn";
+      d.extras = { ...(d.extras ?? {}), hrv_window: r.window, hrv_day_avg: r.day_avg };
+    }
+    counts.hrv = rows.length;
   }
 
   // VO2max (Cardio Fitness): the day's value goes into extras.
@@ -572,13 +637,10 @@ export function parseShortcut(body: string, timeZone: string, today: string): Sh
   const batch = emptyBatch();
   batch.daily = [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
 
-  const sleepSec = sections.get("sleep");
-  const unknownWords = new Set<string>();
   if (sleepSec) {
-    const nights = nightsFrom(sleepIntervals(sleepSec, problems, unknownWords)).filter((n) => ok(n.date));
     if (unknownWords.size) problems.push("sleep_unknown_stage");
     // The oldest night may be cut by the window; it was sent complete on an earlier day.
-    batch.sleep = nights.length >= 2 ? nights.slice(1) : nights;
+    batch.sleep = allNights.length >= 2 ? allNights.slice(1) : allNights;
     counts.sleep = batch.sleep.length;
   }
 

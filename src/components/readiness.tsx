@@ -24,19 +24,21 @@ const RING: Record<keyof typeof TONE, { stops: string[]; glow: string }> = {
   low: { stops: ["#fb923c", "#f87171", "#f43f5e"], glow: "rgba(248, 113, 113, 0.32)" },
   none: { stops: ["#3a414d", "#3a414d"], glow: "transparent" },
 };
+/** A preliminary score (the night hasn't arrived): the arc is grey, so it doesn't read as a verdict. */
+const RING_MUTED = { stops: ["#5b6472", "#8a93a3"], glow: "transparent" };
 
 /** Ring meter: the arc carries the score in the tone's gradient; the track is a faint line. */
-export function ReadinessRing({ score, size = 132, label = "из 100" }: { score: number | null; size?: number; label?: string }) {
+export function ReadinessRing({ score, size = 132, label = "из 100", muted = false }: { score: number | null; size?: number; label?: string; muted?: boolean }) {
   const { text, tone } = readinessLabel(score);
-  const ring = RING[tone];
+  const ring = muted ? RING_MUTED : RING[tone];
   const stroke = Math.max(10, Math.round(size * 0.08));
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const frac = score == null ? 0 : Math.max(0.02, Math.min(1, score / 100));
-  const id = `ring-${tone}-${size}`;
+  const id = `ring-${muted ? "muted" : tone}-${size}`;
   const big = size >= 150;
   return (
-    <div className="relative shrink-0" style={{ width: size, height: size }} role="img" aria-label={`Готовность ${score ?? "нет данных"} из 100: ${text}`}>
+    <div className="relative shrink-0" style={{ width: size, height: size }} role="img" aria-label={`Готовность ${score ?? "нет данных"} из 100: ${muted ? "предварительно" : text}`}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90" style={{ filter: `drop-shadow(0 0 ${Math.round(size / 10)}px ${ring.glow})` }}>
         <defs>
           <linearGradient id={id} x1="0" y1="1" x2="1" y2="0">
@@ -105,6 +107,8 @@ export function ReadinessHero({
   dayType,
   note,
   vitals,
+  preliminary,
+  action,
 }: {
   score: number | null;
   components: ReadinessComponent[];
@@ -112,6 +116,10 @@ export function ReadinessHero({
   /** Status text that replaces the usual hint (no data yet, calibrating…). */
   note?: ReactNode;
   vitals: Vital[];
+  /** Headline of a preliminary score (no sleep yet): the ring turns grey and the verdict is held back. */
+  preliminary?: string | null;
+  /** A button under the hint (e.g. send the data from the iPhone again). */
+  action?: ReactNode;
 }) {
   const { text, tone } = readinessLabel(score);
   return (
@@ -119,15 +127,16 @@ export function ReadinessHero({
     // From xl the numbers move to a third column on the right.
     <section className="hero-card relative overflow-hidden rounded-[28px] p-5 sm:p-6 lg:grid lg:grid-cols-[auto_minmax(0,1fr)] lg:items-center lg:gap-x-9 lg:gap-y-6 lg:p-8 xl:grid-cols-[auto_minmax(0,1fr)_minmax(340px,400px)] xl:gap-9">
       <div className="flex justify-center">
-        <ReadinessRing score={score} size={176} label="готовность" />
+        <ReadinessRing score={score} size={176} label={preliminary ? "предварительно" : "готовность"} muted={Boolean(preliminary)} />
       </div>
       <div className="mt-4 text-center lg:mt-0 lg:text-left">
-        <div className="inline-flex items-center gap-2 text-[13px] font-semibold" style={{ color: TONE[tone].color }}>
+        <div className="inline-flex items-center gap-2 text-[13px] font-semibold" style={{ color: preliminary ? "var(--ink-2)" : TONE[tone].color }}>
           <span aria-hidden className="size-2 rounded-full bg-current shadow-[0_0_0_4px_color-mix(in_srgb,currentColor_20%,transparent)]" />
-          {TONE_WORD[tone]}
+          {preliminary ? "Предварительная оценка" : TONE_WORD[tone]}
         </div>
-        <h2 className="mt-1.5 text-2xl font-bold tracking-tight lg:text-[30px] lg:leading-tight">{score == null ? "Ждём данные с часов" : text}</h2>
+        <h2 className="mt-1.5 text-2xl font-bold tracking-tight lg:text-[30px] lg:leading-tight">{preliminary ?? (score == null ? "Ждём данные с часов" : text)}</h2>
         <div className="mt-1.5 text-[15px] leading-relaxed text-ink-2">{note ?? TONE_HINT[tone]}</div>
+        {action && <div className="mt-3 flex justify-center lg:justify-start">{action}</div>}
         {(dayType || components.length > 0) && (
           <details className="group mt-3">
             <summary className="flex cursor-pointer list-none flex-wrap items-center justify-center gap-2 lg:justify-start [&::-webkit-details-marker]:hidden">
@@ -215,6 +224,8 @@ export function ReadinessComponents({ components }: { components: ReadinessCompo
     <ul className="divide-y divide-line">
       {components.map((c) => {
         const tone = c.score >= 70 ? "good" : c.score >= 50 ? "ok" : "low";
+        // Shown for information but not in the score (Apple's resting pulse before the day is over): grey bar.
+        const color = c.weight > 0 || c.key === "load" ? TONE[tone].color : "var(--ink-3)";
         const norm = formatNorm(c);
         return (
           <li key={c.key} className="py-2.5">
@@ -226,8 +237,8 @@ export function ReadinessComponents({ components }: { components: ReadinessCompo
               </span>
             </div>
             <div className="mt-1.5 flex items-center gap-2">
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full" style={{ background: `color-mix(in srgb, ${TONE[tone].color} 16%, transparent)` }}>
-                <div className={clsx("h-full rounded-full")} style={{ width: `${c.score}%`, background: TONE[tone].color }} />
+              <div className="h-1.5 flex-1 overflow-hidden rounded-full" style={{ background: `color-mix(in srgb, ${color} 16%, transparent)` }}>
+                <div className={clsx("h-full rounded-full")} style={{ width: `${c.score}%`, background: color }} />
               </div>
               <span className="tabular w-7 text-right text-xs text-ink-2">{c.score}</span>
             </div>

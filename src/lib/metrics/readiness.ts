@@ -14,6 +14,10 @@ export interface ReadinessDay {
   hrv_baseline_low?: number | null;
   hrv_baseline_high?: number | null;
   resting_hr?: number | null;
+  /** The day isn't over and the tracker's resting heart rate is so far only from the night (Apple). */
+  resting_hr_partial?: boolean | null;
+  /** HRV from daytime readings only (the watch was off at night): not comparable, left out. */
+  hrv_daytime?: boolean | null;
   sleep_score?: number | null;
   sleep_min?: number | null;
   sleep_need_min?: number | null;
@@ -40,6 +44,11 @@ export interface ReadinessResult {
   components: ReadinessComponent[];
   /** Components that pulled the score down most, worst first. */
   limiting: ComponentKey[];
+  /**
+   * What the tracker usually gives but hasn't given for this day yet ("sleep": no night,
+   * though most recent days had one). The score is then preliminary.
+   */
+  missing: ComponentKey[];
   baseline: Record<string, Baseline | null>;
 }
 
@@ -74,15 +83,15 @@ export function computeReadiness(
   cycle?: CycleShift | null,
 ): ReadinessResult {
   const prior = history.filter((d) => d.date < today.date).slice(-28);
-  const hrvBase = baselineOf(prior.map((d) => d.hrv_ms), 3);
-  const rhrBase = baselineOf(prior.map((d) => d.resting_hr), 1.5);
+  const hrvBase = baselineOf(prior.map((d) => (d.hrv_daytime ? null : d.hrv_ms)), 3);
+  const rhrBase = baselineOf(prior.map((d) => (d.resting_hr_partial ? null : d.resting_hr)), 1.5);
   const sleepBase = baselineOf(prior.map((d) => d.sleep_min), 25);
   const bbBase = baselineOf(prior.map((d) => d.body_battery_wake), 6);
 
   const components: ReadinessComponent[] = [];
 
   // HRV: higher than usual is good. Falls back to the tracker's own "balanced" range.
-  if (today.hrv_ms != null) {
+  if (today.hrv_ms != null && !today.hrv_daytime) {
     let z: number | null = null;
     let base: number | null = null;
     if (hrvBase) {
@@ -119,16 +128,21 @@ export function computeReadiness(
     const z = (expected - today.resting_hr) / rhrBase.sd;
     const diff = round(today.resting_hr - expected, 0);
     const cycleNote = cycle && Math.abs(cycle.rhr) >= 0.5 ? ` (норма с поправкой на фазу цикла: ${cycle.rhr > 0 ? "+" : "−"}${String(Math.abs(round(cycle.rhr, 1))).replace(".", ",")})` : "";
+    // Apple's value for a day that isn't over is only from the night, lower than a whole day's
+    // norm: it is shown, but left out of the score until the day is over.
+    const partial = Boolean(today.resting_hr_partial);
     components.push({
       key: "rhr",
       label: "Пульс покоя",
       score: fromZ(z),
-      weight: WEIGHTS.rhr,
+      weight: partial ? 0 : WEIGHTS.rhr,
       value: today.resting_hr,
       unit: "уд/мин",
       baseline: round(expected, 0),
       deltaPct: pct(today.resting_hr, expected),
-      note: (diff >= 5 ? `на ${diff} выше нормы: недосып, стресс, алкоголь или начало болезни` : diff >= 3 ? `на ${diff} выше нормы` : diff <= -3 ? "ниже нормы: хороший знак" : "в пределах нормы") + cycleNote,
+      note: partial
+        ? "пока только за ночь: часы уточнят его к вечеру, поэтому в оценку он не входит"
+        : (diff >= 5 ? `на ${diff} выше нормы: недосып, стресс, алкоголь или начало болезни` : diff >= 3 ? `на ${diff} выше нормы` : diff <= -3 ? "ниже нормы: хороший знак" : "в пределах нормы") + cycleNote,
     });
   }
 
@@ -197,8 +211,13 @@ export function computeReadiness(
   }
 
   const calibrating = !hrvBase && !rhrBase;
+  // No night yet, though the tracker gave one on most of the last 7 days: the score stands on
+  // the heart alone and is shown as preliminary (sleep usually arrives later in the morning).
+  const missing: ComponentKey[] = [];
+  const nightsLately = prior.slice(-7).filter((d) => d.sleep_min != null || d.sleep_score != null).length;
+  if (today.sleep_min == null && today.sleep_score == null && nightsLately >= 3) missing.push("sleep");
   const limiting = components
-    .filter((c) => c.score < 60)
+    .filter((c) => c.score < 60 && (c.weight > 0 || c.key === "load"))
     .sort((a, b) => a.score - b.score)
     .map((c) => c.key);
 
@@ -207,6 +226,7 @@ export function computeReadiness(
     calibrating,
     components,
     limiting,
+    missing,
     baseline: { hrv: hrvBase, rhr: rhrBase, sleep: sleepBase, body_battery: bbBase },
   };
 }

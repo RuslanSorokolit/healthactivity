@@ -42,9 +42,13 @@ export interface DayRecord {
   intensity_vigorous_min: number | null;
   floors: number | null;
   resting_hr: number | null;
+  /** Apple works the day's resting heart rate out again as the day goes on: true while it is only from the night. */
+  resting_hr_partial: boolean;
   min_hr: number | null;
   max_hr: number | null;
   hrv_ms: number | null;
+  /** HRV from daytime readings only (Apple, the watch was off at night): not comparable with night values. */
+  hrv_daytime: boolean;
   hrv_status: string | null;
   hrv_weekly_avg: number | null;
   hrv_baseline_low: number | null;
@@ -94,7 +98,7 @@ function toNum(v: unknown): number | null {
 }
 
 function emptyDay(date: string): DayRecord {
-  const d = { date, sleep: null, hrv_status: null, body_battery_wake: null, body_battery_now: null, body_battery_now_at: null, data_until: null, upload_at: null, vo2max: null, vo2max_source: null, fitness_age_garmin: null } as Record<string, unknown>;
+  const d = { date, sleep: null, resting_hr_partial: false, hrv_daytime: false, hrv_status: null, body_battery_wake: null, body_battery_now: null, body_battery_now_at: null, data_until: null, upload_at: null, vo2max: null, vo2max_source: null, fitness_age_garmin: null } as Record<string, unknown>;
   for (const f of DAY_FIELDS) if (!(f in d)) d[f] = null;
   return d as unknown as DayRecord;
 }
@@ -114,11 +118,15 @@ export function mergeDays(dailyRows: Row[], sleepRows: Row[]): DayRecord[] {
   const sortedDaily = [...dailyRows].sort((a, b) => rank(String(a.source)) - rank(String(b.source)));
   for (const r of sortedDaily) {
     const d = get(String(r.date)) as unknown as Record<string, unknown>;
+    const had = { rhr: d.resting_hr != null, hrv: d.hrv_ms != null };
     for (const f of DAY_FIELDS) {
       if (d[f] != null) continue;
       d[f] = f === "hrv_status" ? ((r[f] as string | null) ?? null) : toNum(r[f]);
     }
     const extras = (r.extras ?? {}) as Row;
+    // Flags describe the value of the source that gave it.
+    if (!had.rhr && d.resting_hr != null) d.resting_hr_partial = extras.rhr_partial === true;
+    if (!had.hrv && d.hrv_ms != null) d.hrv_daytime = extras.hrv_window === "day";
     if (d.body_battery_wake == null) d.body_battery_wake = toNum(extras.body_battery_at_wake) ?? null;
     if (d.body_battery_now == null) {
       d.body_battery_now = toNum(extras.body_battery_latest);
@@ -286,6 +294,8 @@ export function toReadinessDay(d: DayRecord): ReadinessDay {
     hrv_baseline_low: d.hrv_baseline_low,
     hrv_baseline_high: d.hrv_baseline_high,
     resting_hr: d.resting_hr,
+    resting_hr_partial: d.resting_hr_partial,
+    hrv_daytime: d.hrv_daytime,
     sleep_score: d.sleep?.score ?? null,
     sleep_min: d.sleep?.total_min ?? null,
     sleep_need_min: d.sleep?.need_min ?? null,
