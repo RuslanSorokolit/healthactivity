@@ -26,7 +26,7 @@ import { AutoRefresh, RecommendButton, SyncButton, TaskList } from "./today-clie
 import { DayCheckin } from "./focus/work-client";
 import { EVENING_HOUR, eveningBlock, isCheckedIn, type CheckinRow } from "@/lib/work/rules";
 import { balanceColumns, type ColumnCard } from "@/lib/layout/balance";
-import { ADVICE_EMPTY, PLAN_LINK, PROGRESS_STRIP, SEX_CARD, WEEKLY_LINK, adviceHeight, bodyAgeHeight, checkinHeight, cycleHeight, foodHeight, goalsHeight, hangoverHeight, nightHeight, tasksHeight } from "@/lib/layout/today-heights";
+import { ADVICE_EMPTY, WAIST_CARD, PLAN_LINK, PROGRESS_STRIP, SEX_CARD, WEEKLY_LINK, adviceHeight, bodyAgeHeight, checkinHeight, cycleHeight, foodHeight, goalsHeight, hangoverHeight, nightHeight, tasksHeight } from "@/lib/layout/today-heights";
 import { customNow, loadGoals, type GoalRow } from "@/lib/goals/server";
 import { KIND_EMOJI, VERDICT, perText, valueText } from "@/lib/goals/texts";
 import { MealCapture } from "./food/food-client";
@@ -48,6 +48,8 @@ import { DismissAboutButton } from "./settings/about/about-form";
 import { aboutGaps, gapsText } from "@/lib/profile/about";
 import { garminProblemText } from "@/lib/sources/garmin/problems";
 import { BB_LAG_MS } from "@/lib/sources/garmin/freshness";
+import { loadWaist, waistDue } from "@/lib/body/waist";
+import { WaistForm } from "./body/body-client";
 
 export const metadata: Metadata = { title: "Сегодня" };
 // Server actions on this page sync the tracker and call Claude.
@@ -94,7 +96,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
     pendingActions(supabase, userId).catch(() => ({ invites: 0, reviews: 0 })),
     supabase.from("alcohol_drinks").select("std_drinks, kcal, created_at").eq("user_id", userId).eq("date", addDays(today, -1)),
   ]);
-  const [cycle, weeklyRes, water, anyWeightRes, weekGoalRes, goals] = await Promise.all([
+  const [cycle, weeklyRes, water, anyWeightRes, weekGoalRes, goals, waistPoints] = await Promise.all([
     loadCycle(supabase, userId, today, { sex: profile.sex ?? null }).catch(() => null),
     weekdayIndex(today) <= 2
       ? supabase.from("recommendations").select("content").eq("user_id", userId).eq("kind", "weekly").eq("date", weekStart(today)).maybeSingle()
@@ -106,7 +108,10 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
       : supabase.from("body_measurements").select("id").eq("user_id", userId).not("weight_kg", "is", null).limit(1),
     supabase.from("week_goals").select("text, status").eq("user_id", userId).eq("week_of", weekStart(today)).maybeSingle(),
     loadGoals(supabase, userId).catch(() => [] as GoalRow[]),
+    loadWaist(supabase, userId, addDays(today, -40), today).catch(() => []),
   ]);
+  // Weekly waist reminder: only for people who measure it, a week after the last time (gives up after 4 weeks).
+  const waistReminder = waistDue(waistPoints, today);
   const checkins = (checkinRes.data ?? []) as CheckinRow[];
   const checkinToday = checkins.find((c) => c.date === today) ?? null;
   const weekly = (weeklyRes.data?.content ?? null) as { headline?: string; summary?: string } | null;
@@ -520,6 +525,21 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
       </p>
     </Card>
   );
+  const waistNode = waistReminder?.remind ? (
+    <Card
+      title="Пора измерить талию"
+      action={
+        <Link href="/body#waist" className="pt-0.5 text-sm font-semibold text-accent-ink">
+          Динамика →
+        </Link>
+      }
+    >
+      <p className="mb-3 text-sm leading-snug text-ink-2">
+        Прошлый замер — {fmt(waistReminder.last.value, 1)} см, {formatDayRu(waistReminder.last.date)}. Талия раз в неделю лучше всего показывает, уходит ли висцеральный жир.
+      </p>
+      <WaistForm placeholder={fmt(waistReminder.last.value, 1)} />
+    </Card>
+  ) : null;
   const bodyAgeNode = bodyAge || connected ? <BodyAgeCard cache={bodyAge} /> : null;
   const goalsNode = goals.length ? <GoalsCard goals={goals} today={today} /> : null;
   const progressNode = <ProgressStrip stats={statsRes.data} today={pointsRes.data} me={{ id: userId, name: profile.display_name, avatar: profile.avatar ?? null }} />;
@@ -556,6 +576,7 @@ async function Today({ searchParams }: { searchParams: PageProps<"/">["searchPar
     goalQuestion: checkinBlock.kind === "today" ? Boolean(checkinToday?.goal) : checkinBlock.kind === "yesterday" && Boolean(checkinBlock.goal),
   });
   add(checkinNode, { key: "checkin", height: checkinH, mainHeight: checkinH - 16, prefer: "side" });
+  add(waistNode, { key: "waist", height: WAIST_CARD, prefer: "side" });
   const bodyAgeH = bodyAgeHeight({ cache: Boolean(bodyAge), lever: Boolean(bodyAge?.levers[0]) });
   add(bodyAgeNode, { key: "body-age", height: bodyAgeH, mainHeight: bodyAgeH - 20, prefer: "main" });
   add(goalsNode, { key: "goals", height: goalsHeight(goals.length), prefer: "side" });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fatGauge, healthyWeightRange, healthyWeightText, muscleGauge, musclePercentile, proteinGauge, visceralGauge, waterGauge } from "../body/composition";
+import { changeSince, fatGauge, healthyWeightRange, healthyWeightText, muscleGauge, musclePercentile, proteinGauge, visceralGauge, waterGauge } from "../body/composition";
+import { waistDue, waistForPrompt, waistGauge, waistNorm, type WaistPoint } from "../body/waist";
 
 describe("composition norms on the card", () => {
   it("healthy weight comes from the person's own fat-free mass, not from height", () => {
@@ -47,11 +48,71 @@ describe("composition norms on the card", () => {
     expect(fat.bands.map((b) => b.tone)).toEqual(["warn", "good", "warn", "bad"]);
     expect(fat.bands[0].from).toBe(fat.min);
     expect(fat.bands.at(-1)!.to).toBe(fat.max);
-    expect(visceralGauge(11)).toMatchObject({ status: "выше нормы", tone: "warn", norm: "норма от 1 до 9" });
+    expect(visceralGauge(11)).toMatchObject({ status: "выше нормы на 2", tone: "warn", norm: "норма до 9" });
+    expect(visceralGauge(9)).toMatchObject({ status: "в норме", tone: "good" });
+    expect(visceralGauge(16)).toMatchObject({ status: "намного выше нормы", tone: "bad" });
     expect(visceralGauge(30)!.at).toBe(20);
     expect(waterGauge(54.4, "male")).toMatchObject({ status: "в норме", tone: "good", norm: "норма 50–65%" });
     expect(proteinGauge(13.5)).toMatchObject({ status: "ниже нормы", tone: "warn" });
     expect(proteinGauge(21)!.status).toBe("выше нормы, это хорошо");
     expect(fatGauge(20, null, 36)).toBeNull();
+  });
+
+  it("change over a month compares whole readings: a month ago, or the first one with less history", () => {
+    // Ruslan's visceral fat: 12 in October, 11 for a month, 10 today.
+    const v = [
+      { date: "2026-10-22", value: 12 },
+      { date: "2026-10-30", value: 11 },
+      { date: "2026-11-11", value: 11 },
+      { date: "2026-12-13", value: 11 },
+      { date: "2026-12-16", value: 10 },
+    ];
+    expect(changeSince(v, "2026-12-16")).toEqual({ before: 11, now: 10, beforeDate: "2026-11-11", span: "month" });
+    // Two weeks of history: against the first reading.
+    expect(changeSince([{ date: "2026-12-01", value: 98 }, { date: "2026-12-15", value: 96 }], "2026-12-16")).toMatchObject({ before: 98, now: 96, span: "first" });
+    // Less than a week, or nothing within two months back: no line.
+    expect(changeSince([{ date: "2026-12-12", value: 98 }, { date: "2026-12-15", value: 96 }], "2026-12-16")).toBeNull();
+    expect(changeSince([{ date: "2026-08-01", value: 99 }, { date: "2026-12-15", value: 96 }], "2026-12-16")).toBeNull();
+    expect(changeSince([], "2026-12-16")).toBeNull();
+  });
+});
+
+const wp = (date: string, cm: number, weight: number | null = null): WaistPoint => ({ id: date, source: "manual", date, measured_at: `${date}T01:00:00Z`, waist_cm: cm, weight_kg: weight });
+
+describe("waist", () => {
+  it("norm is half the height (NICE), WHO cut-offs without a height", () => {
+    expect(waistNorm("male", 180)).toEqual({ max: 90, high: 108, by: "height" });
+    expect(waistNorm("female", "165")).toEqual({ max: 83, high: 99, by: "height" });
+    expect(waistNorm("male", null)).toEqual({ max: 94, high: 102, by: "sex" });
+    expect(waistNorm("female", null)).toEqual({ max: 80, high: 88, by: "sex" });
+    expect(waistNorm(null, null)).toBeNull();
+  });
+
+  it("the bar says how far above the norm the waist is", () => {
+    expect(waistGauge(96, "male", 180)).toMatchObject({ status: "выше нормы на 6 см", tone: "warn", norm: "норма до 90 см — половина роста" });
+    expect(waistGauge(88, "male", 180)).toMatchObject({ status: "в норме", tone: "good" });
+    expect(waistGauge(110, "male", 180)).toMatchObject({ status: "намного выше нормы, на 20 см", tone: "bad" });
+    expect(waistGauge(96, null, null)).toBeNull();
+  });
+
+  it("reminds a week after the last measurement and gives up after four weeks", () => {
+    expect(waistDue([], "2026-12-16")).toBeNull();
+    expect(waistDue([wp("2026-12-12", 96)], "2026-12-16")).toMatchObject({ daysSince: 4, due: false, remind: false, nextDate: "2026-12-19" });
+    expect(waistDue([wp("2026-12-09", 96)], "2026-12-16")).toMatchObject({ daysSince: 7, due: true, remind: true });
+    expect(waistDue([wp("2026-11-10", 96)], "2026-12-16")).toMatchObject({ due: true, remind: false });
+  });
+
+  it("gives the advice the latest waist, its zone and the change", () => {
+    const pts = [wp("2026-11-10", 98, 94), wp("2026-11-24", 97), wp("2026-12-15", 96)];
+    expect(waistForPrompt(pts, "2026-12-16", "male", 180)).toEqual({
+      cm: 96,
+      days_ago: 1,
+      norm_max_cm: 90,
+      zone: "high",
+      change_cm: -2,
+      change_days: 35,
+      measurements_60d: 3,
+    });
+    expect(waistForPrompt([wp("2026-09-01", 98)], "2026-12-16", "male", 180)).toBeNull();
   });
 });

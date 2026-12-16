@@ -64,6 +64,9 @@ export function cycleHeight(known: boolean): number {
   return known ? 316 : 294;
 }
 
+/** «Пора измерить талию»: a line and the one-field form. */
+export const WAIST_CARD = 214;
+
 /** «Укажите ваш пол». */
 export const SEX_CARD = 190;
 

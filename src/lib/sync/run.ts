@@ -34,6 +34,7 @@ import { goalsForPrompt, goalRowOf, refreshGoals, GOAL_COLS, type GoalRow } from
 import { bodyAgeForPrompt, readBodyAgeCache } from "../body-age/cache";
 import { workForPrompt } from "../work/server";
 import { compositionForPrompt, loadComposition } from "../body/composition";
+import { loadWaist, waistForPrompt } from "../body/waist";
 import { STALE_LOOKBACK_DAYS, earliestStale } from "./stale";
 
 export type SyncTrigger = "cron" | "cron_retry" | "cron_refresh" | "manual" | "connect" | "push";
@@ -574,6 +575,11 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
       return null;
     });
 
+  // Waist measured with a tape («Талия» on the weight page).
+  const waist = await loadWaist(db, userId, addDays(today, -90), today)
+    .then((points) => waistForPrompt(points, today, profile.sex, profile.height_cm))
+    .catch(() => null);
+
   const yContent = yRecRes.data?.content as { tasks?: Array<{ id: string; title: string }> } | undefined;
   const yState = (yRecRes.data?.task_state ?? {}) as Record<string, boolean>;
 
@@ -614,6 +620,7 @@ export async function writeRecommendation(db: SupabaseClient, profile: Profile, 
     cycle: advice.cycle,
     body_age: bodyAge,
     body_composition: bodyComposition,
+    waist,
     water,
     work,
   });

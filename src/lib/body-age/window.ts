@@ -46,7 +46,7 @@ export interface BodyAgeData {
   days: DayRecord[];
   activities: BodyAgeActivity[];
   /** Weighings, sorted by time (waist when it was measured; fat and visceral fat from smart scales). */
-  weights: Array<{ date: string; weight_kg: number; waist_cm: number | null; body_fat_pct?: number | null; visceral_fat?: number | null }>;
+  weights: Array<{ date: string; weight_kg: number | null; waist_cm: number | null; body_fat_pct?: number | null; visceral_fat?: number | null }>;
   /** Private alcohol log; null when the person does not keep one. */
   drinks: Array<{ date: string; std_drinks: number }> | null;
 }
@@ -159,10 +159,10 @@ function inputOn(data: BodyAgeData, date: string, byDate: Map<string, DayRecord>
   let composition: BodyAgeInput["composition"] = null;
   for (const w of data.weights) {
     if (w.date > date || w.date < weightFrom) continue;
-    weightKg = w.weight_kg;
+    if (w.weight_kg != null) weightKg = w.weight_kg;
     if (w.waist_cm != null) waistCm = w.waist_cm;
     const fat = w.body_fat_pct;
-    if (w.date >= compFrom && fat != null && fat >= 3 && fat <= 60) {
+    if (w.weight_kg != null && w.date >= compFrom && fat != null && fat >= 3 && fat <= 60) {
       const v = w.visceral_fat;
       composition = { fatPct: fat, visceral: v != null && v >= 1 && v <= 60 ? v : null, date: w.date };
     }

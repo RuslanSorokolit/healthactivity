@@ -13,6 +13,8 @@ import { ProgressPhotos, type ProgressPhoto } from "./progress-photos";
 import { photoUrl } from "@/lib/photos";
 import { dedupeWeighings, loadComposition } from "@/lib/body/composition";
 import { CompositionCard } from "./composition-card";
+import { loadWaist } from "@/lib/body/waist";
+import { WaistCard } from "./waist-card";
 
 export const metadata: Metadata = { title: "Вес" };
 
@@ -33,11 +35,12 @@ const signed = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(rou
 async function Body() {
   const { supabase, userId, today, profile } = await requireUser();
   const from = addDays(today, -179);
-  const [allPoints, goalRes, photosRes, composition] = await Promise.all([
+  const [allPoints, goalRes, photosRes, composition, waist] = await Promise.all([
     loadWeights(supabase, userId, from, today),
     supabase.from("goals").select("target_value, start_value, start_date, target_date, rate_per_week").eq("user_id", userId).eq("kind", "weight").eq("active", true).maybeSingle(),
     supabase.from("body_photos").select("id, taken_on, path, weight_kg").eq("user_id", userId).order("taken_on").order("created_at").limit(200),
     loadComposition(supabase, userId, addDays(today, -365), today).catch(() => []),
+    loadWaist(supabase, userId, addDays(today, -365), today).catch(() => []),
   ]);
   // The scale app may also write the same weighing to Apple Health or Garmin: show it once.
   const points = dedupeWeighings(allPoints);
@@ -160,6 +163,10 @@ async function Body() {
           goalKg={goal?.target_value ?? null}
         />
       )}
+
+      <div id="waist" className="scroll-mt-6">
+        <WaistCard points={waist} today={today} sex={profile.sex ?? null} heightCm={profile.height_cm != null ? Number(profile.height_cm) : null} />
+      </div>
 
       <Card title="Фото «до и после»" action={<span className="pt-0.5 text-xs text-ink-3">видите только вы</span>}>
         <ProgressPhotos photos={photos} today={today} />
