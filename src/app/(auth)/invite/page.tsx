@@ -60,7 +60,7 @@ async function Invite({ searchParams }: { searchParams: PageProps<"/invite">["se
             <h1 className="mt-3 text-2xl font-bold">Вас зовут в группу «{info.name}»</h1>
             {info.members.length > 0 && <p className="mt-1 text-sm text-white/85">Уже в группе: {info.members.join(", ")}</p>}
             <p className="mt-3 text-sm text-white/90">
-              Соревнуйтесь по очкам за шаги, сон и тренировки, собирайте награды и серии 🔥. Вес, еда и пульс видны только вам.
+              Следите друг за другом: шаги, сон, тренировки и готовность, плюс очки, серии 🔥 и награды. Вес, еда, алкоголь и цикл видны только вам, пока вы сами не решите их показать.
             </p>
           </div>
         </section>

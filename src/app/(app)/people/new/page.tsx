@@ -54,7 +54,7 @@ async function NewChallenge({ searchParams }: { searchParams: PageProps<"/people
       {people.length === 0 ? (
         <Card title="Пока некого вызвать">
           <p className="mb-3 text-sm text-ink-2">В приложении пока нет никого, кроме вас. Пригласите близких по ссылке, и их можно будет вызвать.</p>
-          <Link href={groups.length ? "/game/league" : "/game/league?new=1"} className={clsx(buttonClass("primary"), "w-full")}>
+          <Link href={groups.length ? `/people/group?id=${groups[0].id}#add` : "/people/group?new=1"} className={clsx(buttonClass("primary"), "w-full")}>
             {groups.length ? "Открыть ссылку-приглашение" : "Создать группу"}
           </Link>
         </Card>

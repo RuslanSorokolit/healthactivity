@@ -34,7 +34,7 @@ async function Join({ searchParams }: { searchParams: PageProps<"/join">["search
   if (!group) return <Notice tone="error">Группа не найдена: возможно, ссылку обновили. Попросите новую.</Notice>;
   const { data: members } = await admin.from("group_members").select("user_id").eq("group_id", group.id);
   const ids = (members ?? []).map((m) => m.user_id as string);
-  if (ids.includes(userId)) redirect(`/game/league?group=${group.id}`);
+  if (ids.includes(userId)) redirect(`/people/group?id=${group.id}`);
   const { data: people } = ids.length ? await admin.from("profiles").select("display_name").in("id", ids) : { data: [] };
   const names = (people ?? []).map((p) => p.display_name as string).filter(Boolean);
 
@@ -45,7 +45,7 @@ async function Join({ searchParams }: { searchParams: PageProps<"/join">["search
         <h2 className="mt-4 text-xl font-semibold">{group.name}</h2>
         {names.length > 0 && <p className="mt-1 text-sm text-ink-2">В группе: {names.join(", ")}</p>}
         <p className="mt-4 max-w-sm text-sm text-ink-2">
-          Участники соревнуются по очкам усилий и видят серии, награды и тренировки друг друга. Вес, еда и пульс остаются только вашими.
+          Участники видят очки, серии и награды друг друга, а ещё шаги, тренировки, сон и готовность. Вес, еда, алкоголь и цикл скрыты, пока вы сами их не включите. Что показывать, можно поменять на странице группы.
         </p>
         <div className="mt-5 w-full max-w-xs">
           <JoinGroupForm code={code} />

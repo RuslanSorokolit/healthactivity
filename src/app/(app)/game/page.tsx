@@ -258,7 +258,7 @@ async function Overview() {
           <Card
             title={group ? `${group.emoji} ${group.name}: неделя` : "Соревнуйтесь с близкими"}
             action={
-              <Link href="/game/league" className="inline-flex items-center text-sm text-accent-ink">
+              <Link href={group ? "/game/league" : "/people/group?new=1"} className="inline-flex items-center text-sm text-accent-ink">
                 {group ? "Весь рейтинг" : "Создать группу"}
                 <ChevronRight className="size-4" />
               </Link>
@@ -276,7 +276,15 @@ async function Overview() {
                   </li>
                 ))}
                 {myRank > 3 && <li className="px-2 text-sm text-ink-2">Вы на {myRank}-м месте</li>}
-                {board.length === 1 && <li className="px-2 text-sm text-ink-2">Пока вы одни: пригласите близких на странице рейтинга.</li>}
+                {board.length === 1 && (
+                  <li className="px-2 text-sm text-ink-2">
+                    Пока вы одни:{" "}
+                    <Link href={`/people/group?id=${group.id}#add`} className="text-accent-ink">
+                      добавьте близких
+                    </Link>
+                    .
+                  </li>
+                )}
               </ol>
             ) : (
               <p className="text-sm text-ink-2">

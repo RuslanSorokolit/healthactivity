@@ -180,3 +180,25 @@ export function reminderMessage(c: ChallengeRef, r: ChallengeReminder): PushMess
       };
   }
 }
+
+/** Someone invited this person into a group (they still have to say yes). */
+export function groupInviteMessage(group: { id: string; name: string; emoji: string }, from: string): PushMessage {
+  return {
+    kind: "challenges",
+    title: `${from} зовёт вас в группу ${group.emoji}`,
+    body: clip(`«${group.name}». Откройте, чтобы вступить или отказаться.`),
+    url: "/people",
+    tag: `grp-${group.id}`,
+  };
+}
+
+/** The invited person joined: whoever invited them hears about it. */
+export function groupJoinedMessage(group: { id: string; name: string; emoji: string }, who: string): PushMessage {
+  return {
+    kind: "challenges",
+    title: `${who} теперь в группе ${group.emoji}`,
+    body: clip(`«${group.name}»: посмотрите, как дела у всех.`),
+    url: `/people/group?id=${group.id}`,
+    tag: `grp-${group.id}`,
+  };
+}

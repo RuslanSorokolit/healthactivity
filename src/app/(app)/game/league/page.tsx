@@ -1,18 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import clsx from "clsx";
-import { Plus } from "lucide-react";
+import { ChevronRight, Plus, Users } from "lucide-react";
 import { requireUser } from "@/lib/auth";
-import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
-import { loadBoard, loadFeed, loadGroups, loadPeople, type BoardRow } from "@/lib/game/queries";
+import { loadBoard, loadFeed, loadGroups, type BoardRow } from "@/lib/game/queries";
 import { addDays, formatMinutes, plural, weekStart } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/num";
 import { nowMs } from "@/lib/utils/dates";
 import { Card, Notice, PageSkeleton } from "@/components/ui";
+import { buttonClass } from "@/components/button-class";
 import { Avatar, Bubbles, Flame, GAME_GRADIENT, PointsBars, daysWord, pointsWord } from "@/components/game";
-import { CreateGroupForm, InviteShare, LeaveGroupButton, RemoveMemberButton, ResetInviteButton } from "../game-client";
 import { FeedList } from "../feed";
 
 export const metadata: Metadata = { title: "Рейтинг" };
@@ -28,51 +27,24 @@ export default function LeaguePage({ searchParams }: PageProps<"/game/league">) 
 const PERIODS = { week: "Эта неделя", last: "Прошлая", month: "30 дней" } as const;
 type Period = keyof typeof PERIODS;
 
-async function origin() {
-  const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
-  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-  return `${proto}://${host}`;
-}
-
 async function League({ searchParams }: { searchParams: PageProps<"/game/league">["searchParams"] }) {
   const { supabase, userId, today, profile } = await requireUser();
   const sp = await searchParams;
+  // Groups are created and managed in «Люди» now; old links land there.
+  if (sp.new === "1") redirect("/people/group?new=1");
   const [groups, feed] = await Promise.all([loadGroups(supabase, userId), loadFeed(supabase, userId, 60)]);
   const group = groups.find((g) => g.id === sp.group) ?? groups[0] ?? null;
   const period: Period = sp.period === "last" || sp.period === "month" ? sp.period : "week";
-  const showCreate = sp.new === "1" || !group;
+  const showCreate = !group;
   const now = nowMs();
 
   const monday = weekStart(today);
   const range: [string, string] =
     period === "week" ? [monday, addDays(monday, 6)] : period === "last" ? [addDays(monday, -7), addDays(monday, -1)] : [addDays(today, -29), today];
 
-  let board: BoardRow[] = [];
-  let members: Array<{ user_id: string; role: string; name: string; avatar: string | null }> = [];
-  let ownerAdmin = false;
-  if (group) {
-    const [b, m, people] = await Promise.all([
-      loadBoard(supabase, group.id, range[0], range[1]).catch(() => []),
-      supabase.from("group_members").select("user_id, role, joined_at").eq("group_id", group.id).order("joined_at"),
-      loadPeople(supabase),
-    ]);
-    board = b;
-    members = (m.data ?? []).map((x) => ({ user_id: x.user_id, role: x.role, name: people.get(x.user_id)?.name ?? "Участник", avatar: people.get(x.user_id)?.avatar ?? null }));
-    const ownerId = members.find((x) => x.role === "owner")?.user_id;
-    if (ownerId === userId) ownerAdmin = profile.is_admin;
-    else if (ownerId && hasAdminKey()) {
-      const { data } = await createAdminClient().from("profiles").select("is_admin").eq("id", ownerId).maybeSingle();
-      ownerAdmin = Boolean(data?.is_admin);
-    }
-  }
-  const linkNote = ownerAdmin
-    ? "По ссылке можно сразу создать аккаунт и вступить, даже если человек ещё не пользуется приложением."
-    : "По этой ссылке вступают те, у кого уже есть аккаунт. Новых людей регистрирует администратор.";
-  const isOwner = group?.role === "owner";
-  const memberIds = new Set(members.map((m) => m.user_id));
-  const groupFeed = group && !showCreate ? feed.filter((f) => memberIds.has(f.user_id)).slice(0, 40) : feed.slice(0, 40);
-  const link = group ? `${await origin()}/join?code=${group.invite_code}` : "";
+  const board: BoardRow[] = group ? await loadBoard(supabase, group.id, range[0], range[1]).catch(() => []) : [];
+  const memberIds = new Set(board.map((m) => m.user_id));
+  const groupFeed = group ? feed.filter((f) => memberIds.has(f.user_id)).slice(0, 40) : feed.slice(0, 40);
   const elapsed = period === "week" ? Math.min(7, Math.round((Date.parse(today) - Date.parse(monday)) / 86_400_000) + 1) : period === "last" ? 7 : 30;
 
   return (
@@ -94,7 +66,7 @@ async function League({ searchParams }: { searchParams: PageProps<"/game/league"
             </Link>
           ))}
           {groups.length < 5 && (
-            <Link href="/game/league?new=1" aria-label="Новая группа" className={clsx("inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1.5 text-sm", sp.new === "1" ? "border-accent text-accent-ink" : "border-dashed border-line text-ink-2")}>
+            <Link href="/people/group?new=1" aria-label="Новая группа" className="inline-flex shrink-0 items-center gap-1 rounded-full border border-dashed border-line px-3 py-1.5 text-sm text-ink-2">
               <Plus className="size-4" /> Группа
             </Link>
           )}
@@ -102,28 +74,21 @@ async function League({ searchParams }: { searchParams: PageProps<"/game/league"
       )}
 
       {showCreate && (
-        <Card title={groups.length ? "Новая группа" : "Соревнуйтесь с близкими"}>
-          {!groups.length && (
-            <ul className="mb-4 space-y-1.5 text-sm text-ink-2">
-              <li>🏆 Рейтинг недели по очкам усилий: шаги к своей цели, активные минуты, сон, задачи дня, дневник еды.</li>
-              <li>⚖️ Честно для всех: каждый идёт к своим целям, поэтому новичок может обойти атлета, а Apple Watch и Garmin считаются одинаково.</li>
-              <li>🔒 Участники видят только очки, серии, награды и то, чем вы решили поделиться в настройках. Вес, еда и пульс остаются вашими.</li>
-              <li>👏 Лента тренировок и наград с реакциями.</li>
-            </ul>
-          )}
-          <CreateGroupForm compact={groups.length > 0} />
+        <Card title="Соревнуйтесь с близкими">
+          <ul className="mb-4 space-y-1.5 text-sm text-ink-2">
+            <li>🏆 Рейтинг недели по очкам усилий: шаги к своей цели, активные минуты, сон, задачи дня, дневник еды.</li>
+            <li>⚖️ Честно для всех: каждый идёт к своим целям, поэтому новичок может обойти атлета, а Apple Watch и Garmin считаются одинаково.</li>
+            <li>📊 В группе видно показатели друг друга: шаги, сон, готовность. Каждый сам выбирает, что показывать.</li>
+            <li>👏 Лента тренировок и наград с реакциями.</li>
+          </ul>
+          <Link href="/people/group?new=1" className={clsx(buttonClass("primary"), "w-full")}>
+            <Plus aria-hidden className="size-4" /> Создать группу в разделе «Люди»
+          </Link>
         </Card>
       )}
 
       {group && !showCreate && (
         <>
-          {sp.created === "1" && (
-            <Card title="Группа создана! Пригласите близких">
-              <p className="mb-3 text-sm text-ink-2">Отправьте ссылку в мессенджере. {linkNote}</p>
-              <InviteShare link={link} groupName={group.name} />
-            </Card>
-          )}
-
           <Card
             title={
               <>
@@ -158,11 +123,29 @@ async function League({ searchParams }: { searchParams: PageProps<"/game/league"
               </ol>
             )}
             {board.length === 1 && (
-              <p className="mt-3 text-sm text-ink-2">В группе пока только вы. Ссылка-приглашение ниже, в карточке группы.</p>
+              <p className="mt-3 text-sm text-ink-2">
+                В группе пока только вы.{" "}
+                <Link href={`/people/group?id=${group.id}#add`} className="font-medium text-accent-ink">
+                  Добавить людей
+                </Link>
+              </p>
             )}
             <p className="mt-3 text-xs text-ink-3">Очки усилий считаются от личных целей каждого. Столбики: очки по дням, зелёные — норма дня выполнена.</p>
           </Card>
         </>
+      )}
+
+      {group && !showCreate && (
+        <Link href={`/people/group?id=${group.id}`} className="card flex items-center gap-3 rounded-2xl p-4 transition-colors hover:bg-surface-2">
+          <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-surface-2">
+            <Users className="size-5 text-accent-ink" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-semibold leading-snug">Участники, приглашения и показатели группы</span>
+            <span className="block text-xs text-ink-2">Теперь в разделе «Люди»: добавить человека, посмотреть сон и шаги всех, выйти из группы</span>
+          </span>
+          <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
+        </Link>
       )}
 
       {/* The feed under a group shows only that group's people, so friends' news don't look like family news. */}
@@ -170,31 +153,6 @@ async function League({ searchParams }: { searchParams: PageProps<"/game/league"
         <FeedList items={groupFeed} meId={userId} now={now} tz={profile.timezone} />
       </Card>
 
-      {group && !showCreate && (
-        <Card title="Участники и приглашение">
-          <ul className="mb-4 divide-y divide-line">
-            {members.map((m) => (
-              <li key={m.user_id} className="flex items-center gap-3 py-2">
-                <Avatar id={m.user_id} name={m.name} avatar={m.avatar} size={32} />
-                <span className="min-w-0 flex-1 truncate text-sm">
-                  {m.user_id === userId ? "Вы" : m.name}
-                  {m.role === "owner" && <span className="ml-2 text-xs text-ink-3">создатель</span>}
-                </span>
-                {isOwner && m.user_id !== userId && <RemoveMemberButton groupId={group.id} userId={m.user_id} name={m.name} />}
-              </li>
-            ))}
-          </ul>
-          <div className="mb-1 flex items-center justify-between gap-3">
-            <span className="text-sm text-ink-2">Ссылка-приглашение</span>
-            {isOwner && <ResetInviteButton groupId={group.id} />}
-          </div>
-          <InviteShare link={link} groupName={group.name} />
-          <p className="mt-2 text-xs text-ink-3">{linkNote} Если ссылка попала не туда, нажмите «Новая ссылка»: старая перестанет работать.</p>
-          <div className="mt-4 border-t border-line pt-3">
-            <LeaveGroupButton groupId={group.id} owner={isOwner} alone={members.length <= 1} />
-          </div>
-        </Card>
-      )}
     </div>
   );
 }

@@ -53,7 +53,8 @@ export async function createGroup(_prev: FormState, formData: FormData): Promise
   const { error: mErr } = await admin.from("group_members").insert({ group_id: group.id, user_id: userId, role: "owner" });
   if (mErr) return { error: mErr.message };
   revalidatePath("/game", "layout");
-  redirect(`/game/league?group=${group.id}&created=1`);
+  revalidatePath("/people", "layout");
+  redirect(`/people/group?id=${group.id}&created=1`);
 }
 
 export async function joinGroup(code: string): Promise<FormState> {
@@ -79,8 +80,11 @@ export async function joinGroup(code: string): Promise<FormState> {
       { onConflict: "user_id,dedupe_key", ignoreDuplicates: true },
     );
   }
+  // Came by the link while also invited by name: the invitation is answered.
+  await admin.from("group_invites").delete().eq("group_id", group.id).eq("user_id", userId);
   revalidatePath("/game", "layout");
-  redirect(`/game/league?group=${group.id}`);
+  revalidatePath("/people", "layout");
+  redirect(`/people/group?id=${group.id}${already ? "" : "&joined=1"}`);
 }
 
 async function ownerOf(groupId: string, userId: string) {
@@ -101,7 +105,8 @@ export async function leaveGroup(groupId: string): Promise<FormState> {
     await admin.from("group_members").update({ role: "owner" }).eq("group_id", groupId).eq("user_id", rest[0].user_id);
   }
   revalidatePath("/game", "layout");
-  redirect("/game/league");
+  revalidatePath("/people", "layout");
+  redirect("/people");
 }
 
 export async function removeMember(groupId: string, memberId: string): Promise<void> {

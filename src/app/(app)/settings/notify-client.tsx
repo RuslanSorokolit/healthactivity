@@ -37,7 +37,7 @@ async function registration(): Promise<ServiceWorkerRegistration> {
 }
 
 const KINDS: Array<{ kind: NotifyKind; title: string; text: string }> = [
-  { kind: "challenges", title: "Вызовы", text: "Вас вызвали, кто-то принял вызов, нужно оценить доказательство, итоги" },
+  { kind: "challenges", title: "Вызовы и группы", text: "Вас вызвали или пригласили в группу, кто-то принял вызов, нужно оценить доказательство, итоги" },
   { kind: "morning", title: "Утренний совет", text: "Когда план на день готов (после синхронизации часов)" },
   { kind: "evening", title: "Вечернее напоминание об отбое", text: "В 21:00: во сколько сегодня лечь по плану" },
 ];

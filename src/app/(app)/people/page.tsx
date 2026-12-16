@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import clsx from "clsx";
-import { Eye, Swords, Trophy, Users } from "lucide-react";
+import { ChevronRight, Eye, Plus, Swords, Trophy, Users } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { loadChallenges, settleList, type Challenge } from "@/lib/challenges/server";
 import { buildViews, type ChallengeView } from "@/lib/challenges/view";
 import { METRICS, listMetrics } from "@/lib/challenges/rules";
 import { loadBoard, loadGroups, type BoardRow, type GroupInfo } from "@/lib/game/queries";
+import { loadMyInvites } from "@/lib/groups/server";
 import { addDays, nowMs, plural, weekStart } from "@/lib/utils/dates";
 import { Card, Notice, PageHeader, PageSkeleton, Split } from "@/components/ui";
 import { buttonClass } from "@/components/button-class";
@@ -16,6 +17,7 @@ import { Avatar } from "@/components/game";
 import { ChallengeCard, ChallengeMark, periodText } from "./challenge-ui";
 import { RespondButtons } from "./people-client";
 import { PeopleList, type DirectoryPerson } from "./people-list";
+import { InviteAnswer } from "./group/group-client";
 
 export const metadata: Metadata = { title: "Люди" };
 
@@ -48,7 +50,11 @@ async function People() {
   const now = nowMs();
   const monday = weekStart(today);
 
-  const [groups, loaded] = await Promise.all([loadGroups(supabase, userId), loadChallenges(supabase, userId).catch(() => null)]);
+  const [groups, loaded, groupInvites] = await Promise.all([
+    loadGroups(supabase, userId),
+    loadChallenges(supabase, userId).catch(() => null),
+    loadMyInvites(supabase, admin, userId).catch(() => []),
+  ]);
   let challenges: Challenge[] = loaded ?? [];
   if (admin && challenges.length && (await settleList(admin, challenges, now))) challenges = await loadChallenges(supabase, userId);
 
@@ -117,6 +123,63 @@ async function People() {
   const finished = views.filter((v) => !isOpen(v) && (v.me.status === "accepted" || v.me.status === "left") && v.c.status === "finished").slice(0, 8);
 
   const bigGroups = groups.filter((g) => g.members > 2);
+  const groupsCard = (
+    <Card
+      title="Мои группы"
+      eyebrow={<><Users aria-hidden className="size-3.5" /> Семья и друзья</>}
+      action={
+        groups.length > 0 && groups.length < 5 ? (
+          <Link href="/people/group?new=1" className="inline-flex items-center gap-1 text-sm text-accent-ink">
+            <Plus aria-hidden className="size-4" /> Новая
+          </Link>
+        ) : undefined
+      }
+    >
+      {groups.length > 0 ? (
+        <ul className="-my-1 divide-y divide-line">
+          {groups.map((g, i) => {
+            const mates = (boards[i] ?? []).filter((r) => !r.is_me);
+            return (
+              <li key={g.id}>
+                <Link href={`/people/group?id=${g.id}`} className="flex items-center gap-3 py-2.5">
+                  <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-2xl">
+                    {g.emoji}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold">{g.name}</span>
+                    <span className="block truncate text-xs text-ink-2">
+                      {mates.length === 0
+                        ? "Пока только вы: добавьте близких"
+                        : `${g.members} ${plural(g.members, ["участник", "участника", "участников"])}: вы, ${mates.map((m) => m.display_name).join(", ")}`}
+                    </span>
+                  </span>
+                  {mates.length > 0 && (
+                    <span aria-hidden className="flex shrink-0 -space-x-2.5">
+                      {mates.slice(0, 3).map((m) => (
+                        <span key={m.user_id} className="rounded-full ring-2 ring-surface">
+                          <Avatar id={m.user_id} name={m.display_name} avatar={m.avatar} size={30} />
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                  <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <>
+          <p className="mb-3 text-sm text-ink-2">
+            Создайте группу «Семья» или «Друзья»: участники видят шаги, сон, готовность и тренировки друг друга. Каждый сам выбирает, что показывать.
+          </p>
+          <Link href="/people/group?new=1" className={clsx(buttonClass("primary"), "w-full")}>
+            <Plus aria-hidden className="size-4" /> Создать группу
+          </Link>
+        </>
+      )}
+    </Card>
+  );
   const peopleCard =
     people.length === 0 ? (
       <Card title="Здесь будут ваши близкие" eyebrow={<><Users aria-hidden className="size-3.5" /> Люди</>}>
@@ -125,7 +188,7 @@ async function People() {
           <li>📈 Вы увидите, как идут дела у каждого на этой неделе.</li>
           <li>⚔️ Бросайте вызовы: например, «Кто сделает больше шагов за неделю» или своё задание вроде «Научиться жонглировать» с фото или видео.</li>
         </ul>
-        <Link href={groups.length ? "/game/league" : "/game/league?new=1"} className={clsx(buttonClass("primary"), "w-full")}>
+        <Link href={groups.length ? `/people/group?id=${groups[0].id}#add` : "/people/group?new=1"} className={clsx(buttonClass("primary"), "w-full")}>
           {groups.length ? "Открыть ссылку-приглашение" : "Создать группу и пригласить"}
         </Link>
       </Card>
@@ -153,14 +216,14 @@ async function People() {
         )}
         <p className="mt-3 text-xs text-ink-3">
           Очки начисляются за выполнение личных целей, поэтому соревноваться честно, даже если у вас разные часы и разная форма. Шаги и тренировки другого
-          человека видны, только если вы с ним в одной группе и он разрешил это в настройках.
+          человека видны, только если вы с ним в одной группе и он это показывает.
           {groups.length === 0 && (
             <>
               {" "}
-              <Link href="/game/league?new=1" className="text-accent-ink underline-offset-2 hover:underline">
+              <Link href="/people/group?new=1" className="text-accent-ink underline-offset-2 hover:underline">
                 Создайте группу
               </Link>
-              , чтобы видеть общую ленту и бросать вызовы всей семье.
+              , чтобы видеть показатели друг друга и бросать вызовы всей семье.
             </>
           )}
         </p>
@@ -186,7 +249,43 @@ async function People() {
         </div>
       )}
       {/* Phones: the people list first, unless someone is waiting for an answer. */}
-      <Split aside={peopleCard} sticky asideFirst={invites.length === 0 && reviews.length === 0}>
+      <Split
+        aside={
+          <>
+            {groupsCard}
+            {peopleCard}
+          </>
+        }
+        asideFirst={invites.length === 0 && reviews.length === 0 && groupInvites.length === 0}
+      >
+        {groupInvites.length > 0 && (
+          <Card title="Вас приглашают в группу" eyebrow={<><Users aria-hidden className="size-3.5" /> Приглашение</>}>
+            <ul className="space-y-3">
+              {groupInvites.map((gi) => (
+                <li key={gi.group_id} className="rounded-2xl border border-accent/30 bg-accent-wash p-3.5">
+                  <div className="flex items-start gap-3">
+                    <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-2xl">
+                      {gi.emoji}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold leading-snug">«{gi.name}»</span>
+                      <span className="mt-0.5 block text-xs text-ink-2">
+                        Зовёт {gi.from}
+                        {gi.members.length > 0 && ` · в группе: ${gi.members.join(", ")}`}
+                      </span>
+                    </span>
+                  </div>
+                  <p className="mb-3 mt-2 text-xs text-ink-3">
+                    Участники группы видят шаги, тренировки, сон и готовность друг друга. Ваши вес, еда, алкоголь и цикл останутся скрытыми. Что показывать,
+                    можно поменять в любой момент на странице группы.
+                  </p>
+                  <InviteAnswer groupId={gi.group_id} />
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+
         {invites.length > 0 && (
           <Card title="Вас вызвали" eyebrow={<><Swords aria-hidden className="size-3.5" /> Новый вызов</>}>
             <ul className="space-y-3">

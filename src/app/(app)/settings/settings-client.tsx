@@ -413,9 +413,9 @@ export function RevokeInvite({ code }: { code: string }) {
 }
 
 const SHARE_OPTIONS = [
-  { key: "steps", label: "Шаги и активные минуты" },
-  { key: "workouts", label: "Тренировки (вид, длительность, дистанция)" },
-  { key: "sleep", label: "Сон (средняя длительность и рекорды)" },
+  { key: "steps", label: "Награды и рекорды за шаги" },
+  { key: "workouts", label: "Тренировки (вид, длительность, дистанция, фото)" },
+  { key: "sleep", label: "Награды и рекорды сна" },
 ] as const;
 
 export function GameSettingsForm({
@@ -472,14 +472,17 @@ export function GameSettingsForm({
         </label>
       </fieldset>
       <fieldset className="space-y-2">
-        <legend className="mb-1 text-sm text-ink-2">Что видят участники ваших групп, кроме очков, серий и наград</legend>
+        <legend className="mb-1 text-sm text-ink-2">Что попадает в ленту ваших групп, кроме очков, серий и общих наград</legend>
         {SHARE_OPTIONS.map((o) => (
           <label key={o.key} className="flex min-h-10 cursor-pointer items-center justify-between gap-3 rounded-xl border border-line px-3">
             <span className="text-sm">{o.label}</span>
             <input type="checkbox" name={`share_${o.key}`} defaultChecked={share[o.key]} className="size-5 accent-[var(--accent)]" />
           </label>
         ))}
-        <p className="text-xs text-ink-2">Вес, еда, пульс, HRV и готовность никогда не показываются другим.</p>
+        <p className="text-xs text-ink-2">
+          Какие показатели видят участники группы (шаги, сон, готовность, вес и другие), каждый выбирает сам для каждой группы: раздел «Люди» → группа → «Что вы
+          показываете группе».
+        </p>
       </fieldset>
       <Result state={state} />
       <SubmitButton pendingText="Сохраняю…">Сохранить</SubmitButton>
