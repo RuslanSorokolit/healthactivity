@@ -64,6 +64,8 @@ export interface SnapshotInput {
   water?: unknown;
   /** Smart-scale analysis: fat %, muscle, visceral fat, water, 30-day change (null without a scale). */
   body_composition?: unknown;
+  /** Waist measured with a tape (the best home sign of visceral fat): latest, zone, change over a month. */
+  waist?: unknown;
   /** Energy and work: today's main task and drive, yesterday's productivity, the week's goal (private). */
   work?: unknown;
 }
@@ -235,6 +237,7 @@ export function buildSnapshot(input: SnapshotInput) {
     cycle: input.cycle ?? null,
     body_age: input.body_age ?? null,
     body_composition: input.body_composition ?? null,
+    waist: input.waist ?? null,
     water: input.water ?? null,
     work: input.work ?? null,
   };

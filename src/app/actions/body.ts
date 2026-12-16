@@ -58,6 +58,47 @@ export async function deleteWeight(id: string): Promise<void> {
   refresh();
 }
 
+const WaistSchema = z.object({ waist_cm: num(40, 200).refine((v) => v != null, "Введите талию в сантиметрах") });
+
+/**
+ * «Талия»: a measurement without a weight. Today's earlier waist-only entry is corrected instead
+ * of adding a second one (a typo fixed a minute later).
+ */
+export async function addWaist(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase, userId, today } = await requireUser();
+  const parsed = WaistSchema.safeParse({ waist_cm: formData.get("waist_cm") });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Проверьте число." };
+  const waist = parsed.data.waist_cm!;
+  const { data: same } = await supabase
+    .from("body_measurements")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("source", "manual")
+    .eq("date", today)
+    .is("weight_kg", null)
+    .not("waist_cm", "is", null)
+    .order("measured_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const { error } = same
+    ? await supabase.from("body_measurements").update({ waist_cm: waist, measured_at: new Date().toISOString() }).eq("id", same.id).eq("user_id", userId)
+    : await supabase.from("body_measurements").insert({ user_id: userId, source: "manual", date: today, measured_at: new Date().toISOString(), waist_cm: waist });
+  if (error) return { error: "Не получилось сохранить. Попробуйте ещё раз." };
+  refresh();
+  return { ok: "Записано. Следующий замер — через неделю." };
+}
+
+/** Removes a waist measurement; when it came with a weight, only the waist is cleared. */
+export async function deleteWaist(id: string): Promise<void> {
+  const { supabase, userId } = await requireUser();
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return;
+  const { data: row } = await supabase.from("body_measurements").select("id, weight_kg").eq("id", id).eq("user_id", userId).eq("source", "manual").maybeSingle();
+  if (!row) return;
+  if (row.weight_kg != null) await supabase.from("body_measurements").update({ waist_cm: null }).eq("id", id).eq("user_id", userId);
+  else await supabase.from("body_measurements").delete().eq("id", id).eq("user_id", userId).eq("source", "manual");
+  refresh();
+}
+
 const GoalSchema = z.object({
   target: num(30, 300).refine((v) => v != null, "Введите целевой вес"),
   target_date: z.preprocess((v) => (v === "" ? null : v), z.string().refine(isIsoDate).nullable()),

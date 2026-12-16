@@ -7,6 +7,7 @@ import { METRIC_COLORS } from "@/lib/metric-colors";
 import { addDays, dateRange, formatDayRu } from "@/lib/utils/dates";
 import { round } from "@/lib/utils/num";
 import {
+  changeSince,
   compositionChange,
   fatGauge,
   fatRange,
@@ -29,7 +30,7 @@ const SOURCE_LABEL: Record<string, string> = { xiaomi: "весы Xiaomi", garmin
 
 /** Bar colors: green is the norm, yellow a bit off, red far off, gray nothing to fix. */
 const TONE_BG: Record<Tone, string> = { good: "var(--good)", warn: "var(--warning)", bad: "var(--critical)", neutral: "var(--ink-3)" };
-const TONE_TEXT: Record<Tone, string> = { good: "text-good-ink", warn: "text-warning", bad: "text-critical-ink", neutral: "text-ink-2" };
+export const TONE_TEXT: Record<Tone, string> = { good: "text-good-ink", warn: "text-warning", bad: "text-critical-ink", neutral: "text-ink-2" };
 
 const pos = (v: number, min: number, max: number) => Math.min(100, Math.max(0, ((v - min) / (max - min)) * 100));
 
@@ -44,7 +45,7 @@ function Pin({ at, className, children }: { at: number; className?: string; chil
 }
 
 /** Thin bar split into the norm zones, the zone of the reading lit up, a white dot for the reading. */
-function RangeBar({ g, label }: { g: Gauge; label: string }) {
+export function RangeBar({ g, label }: { g: Gauge; label: string }) {
   const at = pos(g.at, g.min, g.max);
   return (
     <div className="relative mt-2.5 h-3" role="img" aria-label={`${label}: ${g.status}, ${g.norm}`}>
@@ -67,7 +68,39 @@ function RangeBar({ g, label }: { g: Gauge; label: string }) {
   );
 }
 
-function Tile({ label, value, unit, extra, gauge, note }: { label: string; value: string; unit?: string; extra?: string; gauge?: Gauge | null; note?: string }) {
+/** «за месяц: 11 → 10»: green when it went down (less is better for these), yellow when up. */
+export interface Trend {
+  text: string;
+  tone: Tone;
+}
+
+/** Change of a «less is better» reading (visceral fat, waist) as a short line, or null. */
+export function lowerIsBetterTrend(points: Array<{ date: string; value: number }>, today: string, unit = ""): Trend | null {
+  const c = changeSince(points, today, 30);
+  if (!c) return null;
+  const when = c.span === "month" ? "за месяц" : `с ${formatDayRu(c.beforeDate)}`;
+  const u = unit ? ` ${unit}` : "";
+  if (Math.abs(c.now - c.before) < 0.05) return { text: `${when} без изменений, ${fmt(c.now)}${u}`, tone: "neutral" };
+  return { text: `${when}: ${fmt(c.before)} → ${fmt(c.now)}${u}`, tone: c.now < c.before ? "good" : "warn" };
+}
+
+export function Tile({
+  label,
+  value,
+  unit,
+  extra,
+  gauge,
+  note,
+  trend,
+}: {
+  label: string;
+  value: string;
+  unit?: string;
+  extra?: string;
+  gauge?: Gauge | null;
+  note?: string;
+  trend?: Trend | null;
+}) {
   return (
     <div className="min-w-0 rounded-2xl border border-line bg-surface-2 px-3.5 py-3">
       <div className="text-xs font-medium leading-snug text-ink-2">{label}</div>
@@ -87,6 +120,7 @@ function Tile({ label, value, unit, extra, gauge, note }: { label: string; value
       ) : (
         note && <div className="mt-1 text-xs leading-snug text-ink-3">{note}</div>
       )}
+      {trend && <div className={clsx("mt-1 text-xs font-medium leading-snug", trend.tone === "neutral" ? "text-ink-3" : TONE_TEXT[trend.tone])}>{trend.text}</div>}
     </div>
   );
 }
@@ -192,6 +226,10 @@ export function CompositionCard({
   const healthy = healthyWeightRange(latest.weight_kg, latest.body_fat_pct, sex, age);
   const healthyText = healthy && latest.body_fat_pct != null ? healthyWeightText(healthy, latest.weight_kg, latest.body_fat_pct, sex, age, goalKg, latest.ideal_weight_kg ?? null) : null;
   const muscle = muscleGauge(latest.weight_kg, latest.body_fat_pct, heightCm, sex);
+  // Visceral fat: the last reading of each day, to show where it went over a month.
+  const visceralByDay = new Map<string, number>();
+  for (const p of points) if (p.visceral_fat != null) visceralByDay.set(p.date, p.visceral_fat);
+  const visceralTrend = lowerIsBetterTrend([...visceralByDay].map(([date, value]) => ({ date, value })), today);
 
   // Fat % for the last 90 days (last reading of each day), with the healthy range as the band.
   const chartFrom = addDays(today, -89);
@@ -235,7 +273,7 @@ export function CompositionCard({
 
       <div className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
         <Tile label="Жир" value={fmt(latest.body_fat_pct)} unit="%" extra={fatKg != null ? `${fmt(fatKg)} кг` : undefined} gauge={fatGauge(latest.body_fat_pct, sex, age)} />
-        {latest.visceral_fat != null && <Tile label="Висцеральный жир" value={fmt(latest.visceral_fat, 0)} gauge={visceralGauge(latest.visceral_fat)} />}
+        {latest.visceral_fat != null && <Tile label="Висцеральный жир" value={fmt(latest.visceral_fat, 0)} gauge={visceralGauge(latest.visceral_fat)} trend={visceralTrend} />}
         {latest.muscle_mass_kg != null && (
           <Tile
             label="Мышцы"
@@ -269,7 +307,7 @@ export function CompositionCard({
         <div className="mt-2 space-y-2 leading-snug">
           <p>
             <b className="text-ink">Полоса под числом.</b> Зелёная часть — норма, белая точка — это вы. Цвет подписи: зелёный — в норме, жёлтый — чуть выше или ниже
-            нормы, красный — намного выше.
+            нормы, красный — намного выше. Строка «за месяц» зелёная, если показатель изменился в лучшую сторону.
           </p>
           {healthy && (
             <p>
@@ -278,8 +316,10 @@ export function CompositionCard({
             </p>
           )}
           <p>
-            <b className="text-ink">Висцеральный жир</b> — жир вокруг внутренних органов, самый вредный для сердца и обмена веществ. Хорошо уходит от ходьбы и кардио, если
-            меньше сахара и алкоголя.
+            <b className="text-ink">Висцеральный жир</b> — жир вокруг внутренних органов, самый вредный для сердца и обмена веществ. Число на весах — условный уровень:
+            одна единица примерно равна 10 см² такого жира на томографии. С 10 (около 100 см²) риски начинают расти, поэтому норма — до 9, цель — 9 и ниже.
+            {latest.source === "xiaomi" && " В приложении Xiaomi своя, более строгая шкала, поэтому там «высокий» может начинаться раньше."} Весы не видят этот жир
+            напрямую, а вычисляют по общему жиру, поэтому точнее всего следить по талии. Хорошо уходит от ходьбы и кардио, если меньше сахара и алкоголя.
           </p>
           <p>
             <b className="text-ink">Мышцы</b> — всё, что не жир и не кости, вместе с водой в мышцах. Сравниваем со взрослыми вашего пола с учётом роста (большое исследование

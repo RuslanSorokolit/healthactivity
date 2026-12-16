@@ -3,7 +3,7 @@
 import { useActionState, useTransition } from "react";
 import { Trash2 } from "lucide-react";
 import type { FormState } from "@/app/actions/auth";
-import { addWeight, clearWeightGoal, deleteWeight, setWeightGoal } from "@/app/actions/body";
+import { addWaist, addWeight, clearWeightGoal, deleteWaist, deleteWeight, setWeightGoal } from "@/app/actions/body";
 import { SubmitButton } from "@/components/submit-button";
 import { Notice } from "@/components/ui";
 
@@ -84,6 +84,41 @@ export function DeleteWeightButton({ id }: { id: string }) {
       disabled={pending}
       onClick={() => start(() => deleteWeight(id))}
       aria-label="Удалить запись"
+      className="flex size-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface-2 disabled:opacity-50"
+    >
+      <Trash2 className="size-4" />
+    </button>
+  );
+}
+
+/** «Талия»: one number in centimetres and a button (no weight needed). */
+export function WaistForm({ placeholder, buttonText = "Записать" }: { placeholder?: string; buttonText?: string }) {
+  const [state, action] = useActionState<FormState, FormData>(addWaist, {});
+  return (
+    <form action={action} className="space-y-2">
+      <div className="flex items-end gap-2">
+        <label className="block min-w-0 flex-1">
+          <span className="mb-1 block text-sm text-ink-2">Талия, см</span>
+          <input className="field" name="waist_cm" inputMode="decimal" placeholder={placeholder ?? "90"} required autoComplete="off" />
+        </label>
+        <SubmitButton variant="secondary" pendingText="Сохраняю…" className="shrink-0">
+          {buttonText}
+        </SubmitButton>
+      </div>
+      {state.error && <Notice tone="error">{state.error}</Notice>}
+      {state.ok && <Notice tone="ok">{state.ok}</Notice>}
+    </form>
+  );
+}
+
+export function DeleteWaistButton({ id }: { id: string }) {
+  const [pending, start] = useTransition();
+  return (
+    <button
+      type="button"
+      disabled={pending}
+      onClick={() => start(() => deleteWaist(id))}
+      aria-label="Удалить замер талии"
       className="flex size-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface-2 disabled:opacity-50"
     >
       <Trash2 className="size-4" />

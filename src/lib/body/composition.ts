@@ -124,9 +124,9 @@ export interface Gauge {
   norm: string;
 }
 
-const dec = (v: number, digits = 1) => String(Math.round(v * 10 ** digits) / 10 ** digits).replace(".", ",");
+export const dec = (v: number, digits = 1) => String(Math.round(v * 10 ** digits) / 10 ** digits).replace(".", ",");
 
-function gauge(min: number, max: number, cuts: { to: number; tone: Tone }[], value: number, status: string, tone: Tone, norm: string): Gauge {
+export function gauge(min: number, max: number, cuts: { to: number; tone: Tone }[], value: number, status: string, tone: Tone, norm: string): Gauge {
   const bands: Gauge["bands"] = [];
   let from = min;
   for (const c of cuts) {
@@ -150,11 +150,44 @@ export function fatGauge(pct: number | null, sex: string | null | undefined, age
   return gauge(lo - 6, vh + 10, [{ to: lo, tone: "warn" }, { to: hi, tone: "good" }, { to: vh, tone: "warn" }, { to: Infinity, tone: "bad" }], pct, STATUS[z], ZONE_TONE[z], `норма ${lo}–${hi}%`);
 }
 
-/** Visceral fat level of the scale: 1–9 normal, 10–14 high, 15+ very high. */
+/** The top of the normal visceral fat level: 10 on the scale ≈ 100 cm² on CT/MRI, where risk starts. */
+export const VISCERAL_NORM_MAX = 9;
+
+/**
+ * Visceral fat level of the scale: 1–9 normal, 10–14 high, 15+ very high (Tanita, Omron, Mi Fit).
+ * One level is about 10 cm² of visceral fat on an MRI cut; 100 cm² is where the Japanese obesity
+ * criteria put the start of metabolic risk. «Выше нормы на 1» tells how far the goal is.
+ */
 export function visceralGauge(v: number | null): Gauge | null {
   const z = visceralZone(v);
   if (v == null || !z) return null;
-  return gauge(1, 20, [{ to: 9.5, tone: "good" }, { to: 14.5, tone: "warn" }, { to: Infinity, tone: "bad" }], v, STATUS[z], ZONE_TONE[z], "норма от 1 до 9");
+  const status = z === "high" ? `выше нормы на ${dec(v - VISCERAL_NORM_MAX)}` : STATUS[z];
+  return gauge(1, 20, [{ to: 9.5, tone: "good" }, { to: 14.5, tone: "warn" }, { to: Infinity, tone: "bad" }], v, status, ZONE_TONE[z], `норма до ${VISCERAL_NORM_MAX}`);
+}
+
+export interface ChangeSince {
+  before: number;
+  now: number;
+  beforeDate: string;
+  /** month: against a reading about a month ago; first: against the first reading (less than a month of data). */
+  span: "month" | "first";
+}
+
+/**
+ * The latest reading against the one about `days` days ago (the last reading on or before that
+ * day, at most `days` more back), or against the first reading when there is less history (at
+ * least a week). Whole readings, not averages: the tile shows the same number as the latest one.
+ */
+export function changeSince(points: Array<{ date: string; value: number }>, today: string, days = 30): ChangeSince | null {
+  const sorted = [...points].sort((a, b) => a.date.localeCompare(b.date));
+  const now = sorted.at(-1);
+  if (!now) return null;
+  const cut = addDays(today, -days);
+  const base = sorted.filter((p) => p.date <= cut && p.date >= addDays(cut, -days)).at(-1);
+  if (base) return { before: base.value, now: now.value, beforeDate: base.date, span: "month" };
+  const first = sorted[0];
+  if (first.date > cut && first.date <= addDays(now.date, -7)) return { before: first.value, now: now.value, beforeDate: first.date, span: "first" };
+  return null;
 }
 
 /** Body water %: low is the only side worth a word (more water usually means more muscle). */

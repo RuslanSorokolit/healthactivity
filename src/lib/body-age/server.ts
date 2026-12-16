@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadActivities, loadDays, loadWeights } from "../data/days";
+import { loadWaist } from "../body/waist";
 import { addDays } from "../utils/dates";
 import { changeOver, computeBodyAge, leversFor, missingFor, type BodyAgeInput, type BodyAgeResult, type Lever, type Missing } from "./model";
 import { bodyAgeInputOn, bodyAgeSeries, type BodyAgeData, type BodyAgeProfile, type SeriesPoint } from "./window";
@@ -42,10 +43,12 @@ export async function loadBodyAgeData(
   historyDays = HISTORY_DAYS,
 ): Promise<BodyAgeData & { weightGoalKg: number | null; scaleAges: Array<{ date: string; value: number }> }> {
   const from = addDays(today, -(historyDays + 27));
-  const [days, activities, weights, drinksRes, goalRes] = await Promise.all([
+  const [days, activities, weights, waistOnly, drinksRes, goalRes] = await Promise.all([
     loadDays(db, userId, from, today),
     loadActivities(db, userId, from, today),
     loadWeights(db, userId, addDays(from, -180), today),
+    // Waist measured on its own («Талия»), without a weight.
+    loadWaist(db, userId, addDays(from, -180), today).catch(() => []),
     db.from("alcohol_drinks").select("date, std_drinks").eq("user_id", userId).gte("date", addDays(from, -90)).lte("date", today).order("date"),
     db.from("goals").select("target_value").eq("user_id", userId).eq("kind", "weight").eq("active", true).maybeSingle(),
   ]);
@@ -54,7 +57,12 @@ export async function loadBodyAgeData(
     profile,
     days,
     activities,
-    weights: weights.map((w) => ({ date: w.date, weight_kg: w.weight_kg, waist_cm: w.waist_cm, body_fat_pct: w.body_fat_pct, visceral_fat: w.visceral_fat ?? null })),
+    weights: [
+      ...weights.map((w) => ({ at: w.measured_at, date: w.date, weight_kg: w.weight_kg as number | null, waist_cm: w.waist_cm, body_fat_pct: w.body_fat_pct, visceral_fat: w.visceral_fat ?? null })),
+      ...waistOnly.filter((w) => w.weight_kg == null).map((w) => ({ at: w.measured_at, date: w.date, weight_kg: null, waist_cm: w.waist_cm, body_fat_pct: null, visceral_fat: null })),
+    ]
+      .sort((a, b) => a.at.localeCompare(b.at))
+      .map(({ at: _at, ...w }) => w),
     scaleAges: weights.filter((w) => w.metabolic_age != null).map((w) => ({ date: w.date, value: w.metabolic_age! })),
     drinks: drinks.length ? drinks : null,
     weightGoalKg: goalRes.data?.target_value != null ? Number(goalRes.data.target_value) : null,
