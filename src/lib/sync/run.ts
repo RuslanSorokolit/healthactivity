@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "../supabase/admin";
 import { GarminAuthError, GarminClient, jwtExpiry, type GarminToken } from "../sources/garmin/client";
 import { fetchGarminRange } from "../sources/garmin/adapter";
+import { garminTokenRelay } from "../sources/garmin/relay";
 import { garminProblemIsTemporary, garminProblemText } from "../sources/garmin/problems";
 import { garminFreshness } from "../sources/garmin/freshness";
 import { syncXiaomi } from "../sources/xiaomi/sync";
@@ -180,10 +181,13 @@ async function syncUser(userId: string, trigger: SyncTrigger): Promise<SyncOutco
     const client = new GarminClient(String(key), {
       token: await loadGarminToken(db, userId),
       onToken: (t) => db.rpc("set_source_token", { p_user: userId, p_source: "garmin", p_token: t?.value ?? null }),
+      // A new token is asked for through Washington first: Garmin often refuses Tokyo (relay.ts).
+      relay: garminTokenRelay({ userId }),
     });
     const batch = await fetchGarminRange(client, start, today);
     stats.calls = batch.calls;
     stats.token = client.tokenSource ?? "failed";
+    if (client.tokenVia) stats.token_via = client.tokenVia;
     stats.days = batch.daily.length;
     stats.nights = batch.sleep.length;
     stats.activities = batch.activities.length;
