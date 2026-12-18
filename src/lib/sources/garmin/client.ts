@@ -17,10 +17,14 @@ import "server-only";
  */
 
 export const GARMIN_BASE_URL = "https://personal.connectapi.garmin.com";
-const TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token";
+export const GARMIN_TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token";
+const TOKEN_PATH = GARMIN_TOKEN_PATH;
 /** Garmin's gateway itself gives up after ~8 s (HTTP 504); a longer wait only burns time. */
 const TIMEOUT_MS = 25_000;
-const USER_AGENT = "health-activities/1.0 (personal use)";
+export const GARMIN_USER_AGENT = "health-activities/1.0 (personal use)";
+const USER_AGENT = GARMIN_USER_AGENT;
+/** Header with Garmin's real status on an answer from the token relay (see relay.ts). */
+const RELAY_STATUS_HEADER = "x-garmin-status";
 /** Pauses before the 2nd and 3rd token attempt. Spaced out: Garmin limits token requests. */
 const TOKEN_RETRY_DELAYS = [2_000, 6_000];
 /** Pauses before repeating a data request that failed on Garmin's side. */
@@ -75,6 +79,8 @@ export interface GarminFailure {
   status: number;
   ms: number;
   attempt: number;
+  /** For the token: asked through the relay in another region, or straight from here. */
+  via?: "relay" | "direct";
 }
 
 type Fetch = typeof fetch;
@@ -85,6 +91,12 @@ export interface GarminClientOptions {
   token?: GarminToken | null;
   /** Called with every new token (to save it), and with null when Garmin rejects the key. */
   onToken?: (token: GarminToken | null) => unknown;
+  /**
+   * Asks for the token through a function in another region (relay.ts): it answers with Garmin's
+   * status and body, plus a header with Garmin's status. Token attempts alternate between the relay
+   * (first) and a direct request; a relay that does not work is skipped for the rest of the sync.
+   */
+  relay?: (() => Promise<Response>) | null;
   /** Total time this client may spend talking to Garmin. */
   budgetMs?: number;
   /** For tests. */
@@ -97,6 +109,8 @@ export class GarminClient {
   #fetch: Fetch;
   #token: GarminToken | null = null;
   #onToken?: (token: GarminToken | null) => unknown;
+  #relay: (() => Promise<Response>) | null;
+  #relayConfigured: boolean;
   #sleep: (ms: number) => Promise<void>;
   #now: () => number;
   #deadline: number;
@@ -110,12 +124,16 @@ export class GarminClient {
   calls = 0;
   /** "cached" = reused a saved token, "new" = exchanged the key, null = no token yet. */
   tokenSource: "cached" | "new" | null = null;
+  /** How the new token was obtained (null when none was exchanged). */
+  tokenVia: "relay" | "direct" | null = null;
   failures: GarminFailure[] = [];
 
   constructor(apiKey: string, options: GarminClientOptions = {}) {
     this.#apiKey = apiKey.trim();
     this.#fetch = options.fetch ?? fetch;
     this.#onToken = options.onToken;
+    this.#relay = options.relay ?? null;
+    this.#relayConfigured = Boolean(this.#relay);
     this.#sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.#now = options.now ?? Date.now;
     this.#deadline = this.#now() + (options.budgetMs ?? DEFAULT_BUDGET_MS);
@@ -133,33 +151,80 @@ export class GarminClient {
     return this.#now() + ms + 10_000 < this.#deadline;
   }
 
-  #note(path: string, phase: "token" | "data", status: number, started: number, attempt: number) {
-    if (this.failures.length < 30) this.failures.push({ path, phase, status, ms: Math.round(this.#now() - started), attempt });
+  #note(path: string, phase: "token" | "data", status: number, started: number, attempt: number, via?: "relay" | "direct") {
+    if (this.failures.length < 30) {
+      this.failures.push({ path, phase, status, ms: Math.round(this.#now() - started), attempt, ...(via ? { via } : {}) });
+    }
   }
 
-  async #exchangeOnce(attempt: number): Promise<string> {
+  /**
+   * The token request through the relay. Returns Garmin's answer (status = Garmin's), or null when
+   * the relay itself did not work (unreachable, not deployed, refused the call): then the relay is
+   * skipped for the rest of this sync and the caller asks Garmin directly.
+   */
+  async #viaRelay(attempt: number): Promise<{ res: Response; status: number } | null> {
+    const relay = this.#relay;
+    if (!relay) return null;
     const started = this.#now();
     let res: Response;
     try {
-      res = await this.#fetch(`${GARMIN_BASE_URL}${TOKEN_PATH}`, {
-        method: "POST",
-        headers: { Accept: "*/*", Authorization: `ApiKey ${this.#apiKey}`, "User-Agent": USER_AGENT },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-        cache: "no-store",
-      });
-    } catch (err) {
+      res = await relay();
+    } catch {
+      this.#relay = null;
+      this.#note("relay", "token", 0, started, attempt, "relay");
+      return null;
+    }
+    const header = res.headers.get(RELAY_STATUS_HEADER);
+    const status = header != null && /^\d{1,3}$/.test(header) ? Number(header) : null;
+    if (status == null) {
+      this.#relay = null;
+      this.#note("relay", "token", res.status, started, attempt, "relay");
+      await res.text().catch(() => "");
+      return null;
+    }
+    return { res, status };
+  }
+
+  async #exchangeOnce(attempt: number): Promise<string> {
+    // Odd attempts through the relay, even ones directly: one of the two networks may be refused.
+    let started = this.#now();
+    const relayed = attempt % 2 === 1 ? await this.#viaRelay(attempt) : null;
+    const via: "relay" | "direct" | undefined = this.#relayConfigured ? (relayed ? "relay" : "direct") : undefined;
+    if (!relayed) started = this.#now();
+    let res: Response;
+    let status: number;
+    if (relayed) {
       this.calls++;
-      this.#note(TOKEN_PATH, "token", 0, started, attempt);
-      throw new GarminApiError(0, TOKEN_PATH, err instanceof Error ? err.message : String(err), undefined, "token");
+      ({ res, status } = relayed);
+      if (status === 0) {
+        await res.text().catch(() => "");
+        this.#note(TOKEN_PATH, "token", 0, started, attempt, via);
+        throw new GarminApiError(0, TOKEN_PATH, "no answer (relay)", undefined, "token");
+      }
+    } else {
+      try {
+        res = await this.#fetch(`${GARMIN_BASE_URL}${TOKEN_PATH}`, {
+          method: "POST",
+          headers: { Accept: "*/*", Authorization: `ApiKey ${this.#apiKey}`, "User-Agent": USER_AGENT },
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+          cache: "no-store",
+        });
+      } catch (err) {
+        this.calls++;
+        this.#note(TOKEN_PATH, "token", 0, started, attempt, via);
+        throw new GarminApiError(0, TOKEN_PATH, err instanceof Error ? err.message : String(err), undefined, "token");
+      }
+      this.calls++;
+      status = res.status;
     }
-    this.calls++;
     const text = (await res.text().catch(() => "")).trim();
-    if (res.status === 400 || res.status === 401 || res.status === 403) throw new GarminAuthError();
-    if (!res.ok) {
-      this.#note(TOKEN_PATH, "token", res.status, started, attempt);
+    if (status === 400 || status === 401 || status === 403) throw new GarminAuthError();
+    if (status < 200 || status >= 300) {
+      this.#note(TOKEN_PATH, "token", status, started, attempt, via);
       const retry = Number(res.headers.get("retry-after"));
-      throw new GarminApiError(res.status, TOKEN_PATH, text, Number.isFinite(retry) && retry > 0 ? retry : undefined, "token");
+      throw new GarminApiError(status, TOKEN_PATH, text, Number.isFinite(retry) && retry > 0 ? retry : undefined, "token");
     }
+    this.tokenVia = relayed ? "relay" : "direct";
 
     // The response is the raw JWT as plain text (some proxies wrap it in JSON).
     let token = text;
@@ -172,7 +237,7 @@ export class GarminClient {
       }
     }
     token = token.replace(/^"|"$/g, "");
-    if (!token) throw new GarminApiError(res.status, TOKEN_PATH, "empty token", undefined, "token");
+    if (!token) throw new GarminApiError(status, TOKEN_PATH, "empty token", undefined, "token");
     return token;
   }
 

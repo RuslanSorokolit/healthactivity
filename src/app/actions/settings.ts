@@ -11,6 +11,7 @@ import { personName } from "@/lib/profile/name";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { GarminApiError, GarminAuthError, GarminClient } from "@/lib/sources/garmin/client";
+import { garminTokenRelay } from "@/lib/sources/garmin/relay";
 import { runUserSync } from "@/lib/sync/run";
 import { hashIngestKey, newIngestKey } from "@/lib/sources/apple/key";
 import { AI_MODELS, AI_TASKS, isAiModel, maxBudget, type AiSettings, type AiTask } from "@/lib/ai/models";
@@ -64,7 +65,8 @@ export async function connectGarmin(_prev: FormState, formData: FormData): Promi
   if (key.length < 16) return { error: "Вставьте ключ целиком." };
   if (expires && !isIsoDate(expires)) return { error: "Проверьте дату окончания ключа." };
 
-  const client = new GarminClient(key);
+  // The check asks for a token through Washington first: Garmin often refuses Tokyo (relay.ts).
+  const client = new GarminClient(key, { relay: garminTokenRelay({ key }) });
   try {
     await client.verify();
   } catch (err) {
